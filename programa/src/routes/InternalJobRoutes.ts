@@ -1,5 +1,6 @@
 import express, { Router } from 'express';
 
+import { isDemoMode } from '../config/demoMode';
 import { reminderEnv } from '../config/env';
 import { logger } from '../lib/logger';
 import { requireGoogleOidc } from '../middlewares/googleOidc';
@@ -18,6 +19,14 @@ const router = Router();
 // em SupplierDocumentAlert),
 // entao 5xx -> retry do Scheduler e seguro. A varredura do Pipedrive (IQ Indent) tem claim de execucao unica
 // (IndentIntegrationConfig.sweepLockedUntil) e upsert por negocio (pipedriveDealId).
+// Em DEMO_MODE nenhum job roda (2a camada: o servico demo tambem nao tem Cloud Scheduler nem as envs OIDC).
+router.use('/api/internal/jobs', (_req, res, next) => {
+  if (isDemoMode()) {
+    res.status(200).json({ skipped: 'demo_mode' });
+    return;
+  }
+  next();
+});
 router.use('/api/internal/jobs', requireGoogleOidc(), express.json({ limit: '16kb' }));
 
 const BRT_TIME_ZONE = 'America/Sao_Paulo';

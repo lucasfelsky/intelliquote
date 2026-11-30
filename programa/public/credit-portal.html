@@ -290,11 +290,15 @@
         // o proprio origin; em intelliquote.portal-comex.com (Firebase Hosting) o
         // firebase.json do Portal COMEX nao tem rewrite /api/** -> Cloud Run, entao
         // apontamos para o backend direto (CORS ja liberado).
+        // Hosts do Hosting do ambiente demo: o rewrite /api/** aponta para o servico
+        // demo, entao a API e a mesma origem (nunca a API de producao).
+        const DEMO_HOSTS = ['intelliquote-demo.web.app', 'intelliquote-demo.firebaseapp.com'];
         const apiBase = (() => {
           if (
             window.location.hostname.endsWith('.run.app') ||
             window.location.hostname === 'localhost' ||
-            window.location.hostname === '127.0.0.1'
+            window.location.hostname === '127.0.0.1' ||
+            DEMO_HOSTS.indexOf(window.location.hostname) !== -1
           ) {
             return `${window.location.origin}/api`;
           }

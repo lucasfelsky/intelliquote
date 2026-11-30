@@ -1,6 +1,7 @@
 import type { CookieOptions, Request, Response } from 'express';
 import { z } from 'zod';
 import { authEnv } from '../config/env';
+import { isDemoMode } from '../config/demoMode';
 import { AuthService } from '../services/AuthService';
 import {
   ACCESS_TOKEN_COOKIE_NAME,
@@ -29,6 +30,16 @@ export class AuthController {
       const result = await AuthService.login(data);
 
       setAuthCookies(res, result.accessToken, result.refreshToken);
+
+      // DEMO_MODE: o Hosting nao repassa cookie, entao os tokens vao no corpo (mesmo formato do refresh).
+      if (isDemoMode()) {
+        return res.status(200).json({
+          user: result.user,
+          accessToken: result.accessToken,
+          refreshToken: result.refreshToken,
+          expiresIn: Math.floor(getAccessTokenMaxAgeMs() / 1000),
+        });
+      }
 
       return res.status(200).json({
         user: result.user,

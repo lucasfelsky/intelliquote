@@ -2,6 +2,7 @@ import type { CookieOptions, Request, Response } from 'express';
 import { randomUUID } from 'crypto';
 import { getAuth } from 'firebase-admin/auth';
 import { authEnv } from '../config/env';
+import { isDemoMode } from '../config/demoMode';
 import { prisma } from '../lib/prisma';
 import { isUserRole, mapFirebaseRoleToInternal } from '../constants/roles';
 import { resolveFirebaseLoginRoleWithArea } from '../services/PortalAreaService';
@@ -38,6 +39,12 @@ const baseCookieOptions: CookieOptions = {
  */
 export class FirebaseAuthController {
   static async exchange(req: Request, res: Response): Promise<Response> {
+    // DEMO_MODE: a Auth do Firebase (compartilhada com o Portal COMEX) nao e tocada.
+    if (isDemoMode()) {
+      return res
+        .status(403)
+        .json({ message: 'Login Firebase desativado no ambiente de demonstracao.' });
+    }
     try {
       const header = req.headers.authorization;
       if (!header?.startsWith('Bearer ')) {

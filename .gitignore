@@ -19,6 +19,7 @@ programa/scripts/*.bak
 # plugin/alias). Ignorar apenas artefatos gerados (.js/.d.ts/tsbuildinfo).
 programa/web/node_modules/
 programa/web/dist/
+programa/web/dist-demo/
 programa/web/.env.local
 programa/web/*.tsbuildinfo
 programa/web/vite.config.js

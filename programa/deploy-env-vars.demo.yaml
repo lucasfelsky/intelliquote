@@ -1,0 +1,16 @@
+# AMBIENTE DE DEMONSTRACAO do IntelliQuote: nunca usar no deploy de producao.
+# Envs NAO secretas do servico `intelliquote-api-demo` (runbook de infra no PLAN da branch feat/ambiente-demo).
+# Os segredos (DATABASE_URL, DIRECT_URL, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET) entram via --set-secrets com os
+# secrets *_DEMO; nada secreto fica neste arquivo (repo publico).
+# Fica de fora DE PROPOSITO: INTERNAL_JOBS_* (sem Cloud Scheduler), PIPEDRIVE_* (integracao desligada),
+# SMTP_* (e-mail simulado) e INTELLIQUOTE_COMEX_CC_LIST.
+NODE_ENV: "production"
+DEMO_MODE: "true"
+MAILER_PROVIDER: "console"
+REMINDER_ENABLED: "false"
+CORS_ORIGINS: "https://intelliquote-demo.web.app,https://intelliquote-demo.firebaseapp.com"
+INTELLIQUOTE_PORTAL_URL: "https://intelliquote-demo.web.app"
+COOKIE_SECURE: "true"
+JWT_ACCESS_EXPIRES_IN: "15m"
+JWT_REFRESH_EXPIRES_IN: "7d"
+BACKEND_BUILD_TAG: "demo"

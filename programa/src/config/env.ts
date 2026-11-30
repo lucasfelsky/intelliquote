@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import { logger } from '../lib/logger';
+import { isDemoMode } from './demoMode';
 
 const authEnvSchema = z.object({
   NODE_ENV: z.string().optional(),
@@ -323,7 +324,8 @@ export function parsePipedriveEnv(source: Record<string, string | undefined>): P
   };
 }
 
-export const pipedriveEnv: PipedriveEnv = parsePipedriveEnv(process.env);
+// DEMO_MODE: integracao Pipedrive sempre desligada (configured=false), mesmo com envs setadas.
+export const pipedriveEnv: PipedriveEnv = parsePipedriveEnv(isDemoMode() ? {} : process.env);
 
 if (pipedriveEnv.configErrors.length > 0) {
   logger.error(

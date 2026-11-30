@@ -3,13 +3,26 @@ import { prisma } from '../lib/prisma';
 import { mailerEnv } from '../config/env';
 import { logger } from '../lib/logger';
 import { ConsoleMailer } from './ConsoleMailer';
+import { DemoMailer } from './DemoMailer';
 import { SmtpMailer } from './SmtpMailer';
 import type { Mailer, MailAttachment, MailMessage, MailSendResult } from './Mailer';
 import { loadComercialEmails } from '../services/CompanyProfileService';
+import { isDemoMode } from '../config/demoMode';
 
 let singleton: Mailer | null = null;
+let demoSingleton: Mailer | null = null;
+
+// Provider gravado no MailLog: em DEMO_MODE nada sai de verdade, entao `demo`.
+function currentMailProvider(): string {
+  return isDemoMode() ? 'demo' : mailerEnv.provider;
+}
 
 export function getMailer(): Mailer {
+  // Checado ANTES do singleton: em DEMO_MODE nunca devolve (nem constroi) o SmtpMailer.
+  if (isDemoMode()) {
+    if (!demoSingleton) demoSingleton = new DemoMailer();
+    return demoSingleton;
+  }
   if (singleton) return singleton;
   switch (mailerEnv.provider) {
     case 'console':
@@ -111,7 +124,7 @@ export async function sendAndLog(input: SendAndLogInput): Promise<MailSendResult
       try {
         await prisma.mailLog.create({
           data: {
-            provider: mailerEnv.provider,
+            provider: currentMailProvider(),
             providerMessageId: null,
             fromAddress: mailerEnv.smtp.from || mailerEnv.smtp.user || 'intelliquote@localhost',
             toEmail: input.to.email,
@@ -158,7 +171,7 @@ export async function sendAndLog(input: SendAndLogInput): Promise<MailSendResult
 
   const initialLog = await prisma.mailLog.create({
     data: {
-      provider: mailerEnv.provider,
+      provider: currentMailProvider(),
       providerMessageId: null,
       fromAddress: mailerEnv.smtp.from || mailerEnv.smtp.user || 'intelliquote@localhost',
       toEmail: finalTo.email,
