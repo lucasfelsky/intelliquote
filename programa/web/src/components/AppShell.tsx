@@ -6,7 +6,7 @@ import Topbar from './Topbar';
 import { useAuth } from '@/auth/AuthProvider';
 import { getCommercialRequestsPendingCount } from '@/services/commercialRequests';
 import { getIndentRequestsNewCount } from '@/services/indentRequests';
-import { COMEX_ROLES, filterNavByRole, INDENT_ADMIN_NAV, INDENT_NAV, PRIMARY_NAV, ADMIN_NAV, type NavItem } from './navConfig';
+import { COMEX_ROLES, filterNavByRole, INDENT_ADMIN_NAV, INDENT_NAV, PRIMARY_NAV, ADMIN_NAV, ocultarModulosNoDemo, type NavItem } from './navConfig';
 
 // Sidebar recolhida (so icones): a escolha fica no navegador. Storage pode falhar (modo privado, bloqueio): nunca quebra a tela.
 export const CHAVE_SIDEBAR_COLAPSADA = 'iq-sidebar-colapsada';
@@ -57,7 +57,7 @@ export default function AppShell() {
   const badges: Record<string, number> = indent
     ? { '/indent/solicitacoes': novasIndent.data?.count ?? 0 }
     : { '/solicitacoes': pending.data?.count ?? 0 };
-  const mainNav = indent ? filterNavByRole(INDENT_NAV, role) : filterNavByRole(PRIMARY_NAV, role);
+  const mainNav = indent ? filterNavByRole(INDENT_NAV, role) : ocultarModulosNoDemo(filterNavByRole(PRIMARY_NAV, role));
   const adminNav = filterNavByRole(indent ? INDENT_ADMIN_NAV : ADMIN_NAV, role);
   const adminHeader = adminNav.length > 0;
 

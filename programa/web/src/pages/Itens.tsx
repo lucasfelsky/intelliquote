@@ -16,6 +16,7 @@ import { patchForecastSourceLeadTime } from '@/services/forecastFontes';
 import ItemForecastVinculo, { useVinculoDoItem } from './Itens/ItemForecastVinculo';
 import ItemVincularForecastModal, { mensagemVinculado } from './Itens/ItemVincularForecastModal';
 import ItensSemForecast from './Itens/ItensSemForecast';
+import { isModuloOcultoNoDemo } from '@/lib/demoMode';
 
 interface CatalogItem {
   id: number;
@@ -157,6 +158,8 @@ export default function Itens() {
   });
   const semForecastIds = useMemo(() => new Set((semForecastQuery.data ?? []).map((i) => i.id)), [semForecastQuery.data]);
   const vinc = useVinculoDoItem(form.dbcorpCode, editing);
+  // Demo: sem o painel "Catalogo sem Forecast" e sem o botao "Vincular ao Forecast" (o vinculo do formulario segue: o backend o exige com codigo DBCorp novo).
+  const ocultarForecast = isModuloOcultoNoDemo('forecast');
 
   const familiesQuery = useQuery({
     queryKey: ['item-families', { includeInactive: false }],
@@ -411,7 +414,7 @@ export default function Itens() {
         </div>
       )}
 
-      <ItensSemForecast onConcluido={(message) => setFeedback({ kind: 'success', message })} />
+      {!ocultarForecast && <ItensSemForecast onConcluido={(message) => setFeedback({ kind: 'success', message })} />}
 
       <div className="itens-page__split">
         <section className="card itens-page__catalogo" aria-label="Lista de itens do catálogo">
@@ -505,7 +508,7 @@ export default function Itens() {
                     >
                       Editar
                     </span>
-                    {item.isActive && semForecastIds.has(item.id) && (
+                    {item.isActive && !ocultarForecast && semForecastIds.has(item.id) && (
                       <span
                         role="button"
                         tabIndex={0}

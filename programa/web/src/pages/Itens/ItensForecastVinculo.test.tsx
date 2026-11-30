@@ -241,6 +241,33 @@ describe('Itens - itens fora do Forecast', () => {
     expect(screen.queryByLabelText('Catálogo sem Forecast')).toBeNull();
   });
 
+  it('demo: sem o painel "Catalogo sem Forecast" e sem o botao "Vincular ao Forecast" nos cards', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true');
+    try {
+      renderPage();
+      await screen.findByText('Item Orfao');
+      await screen.findByText('Item Dentro');
+      expect(screen.queryByLabelText('Catálogo sem Forecast')).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Vincular ao Forecast' })).toBeNull();
+      expect(screen.getAllByRole('button', { name: /Editar item/ })).toHaveLength(2);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('sem demo: painel e botao "Vincular ao Forecast" do card continuam', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', '');
+    try {
+      renderPage();
+      await screen.findByText('Item Orfao');
+      expect(await screen.findByLabelText('Catálogo sem Forecast')).toBeTruthy();
+      // painel (1) + card do item orfao (1)
+      expect(screen.getAllByRole('button', { name: 'Vincular ao Forecast' }).length).toBe(2);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('i. reativar com codigo livre abre o modal e manda put com isActive e forecast', async () => {
     itens = [inativo];
     semForecast = [];
