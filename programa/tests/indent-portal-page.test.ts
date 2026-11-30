@@ -215,6 +215,16 @@ describe('funcoes puras do JS', () => {
     expect(logic.resolveApiBase({ hostname: 'evil.run.app.example.com', origin: 'https://evil.run.app.example.com' })).toBe(`${INDENT_PORTAL_API_ORIGIN}/api`);
   });
 
+  it('resolveApiBase: hosts do Hosting demo usam a mesma origem (rewrite /api/** do demo); producao segue no Cloud Run', () => {
+    expect(logic.resolveApiBase({ hostname: 'intelliquote-demo.web.app', origin: 'https://intelliquote-demo.web.app' })).toBe('https://intelliquote-demo.web.app/api');
+    expect(logic.resolveApiBase({ hostname: 'intelliquote-demo.firebaseapp.com', origin: 'https://intelliquote-demo.firebaseapp.com' })).toBe('https://intelliquote-demo.firebaseapp.com/api');
+    expect(logic.resolveApiBase({ hostname: 'intelliquote.web.app', origin: 'https://intelliquote.web.app' })).toBe(`${INDENT_PORTAL_API_ORIGIN}/api`);
+    expect(logic.resolveApiBase({ hostname: 'intelliquote.portal-comex.com', origin: 'https://intelliquote.portal-comex.com' })).toBe(`${INDENT_PORTAL_API_ORIGIN}/api`);
+    // lista explicita: nada de heuristica "contem demo"
+    expect(logic.resolveApiBase({ hostname: 'evil-intelliquote-demo.web.app', origin: 'https://evil-intelliquote-demo.web.app' })).toBe(`${INDENT_PORTAL_API_ORIGIN}/api`);
+    expect(logic.resolveApiBase({ hostname: 'intelliquote-demo.web.app.example.com', origin: 'https://intelliquote-demo.web.app.example.com' })).toBe(`${INDENT_PORTAL_API_ORIGIN}/api`);
+  });
+
   it('todayKeySaoPaulo: 23:30 em Sao Paulo (02:30 UTC do dia seguinte) ainda e o dia de Sao Paulo', () => {
     expect(logic.todayKeySaoPaulo(new Date('2026-11-27T02:30:00Z'))).toBe('2026-11-26');
     expect(logic.todayKeySaoPaulo(new Date('2026-11-27T03:00:00Z'))).toBe('2026-11-27');

@@ -26,6 +26,7 @@ import type { NextFunction, Request, Response } from 'express';
 import { cert, getApp, initializeApp, type App } from 'firebase-admin/app';
 import { getAuth, type DecodedIdToken } from 'firebase-admin/auth';
 import { authEnv } from '../config/env';
+import { isDemoMode } from '../config/demoMode';
 import { prisma } from '../lib/prisma';
 import { hashPassword } from '../utils/password';
 import { handleControllerError, HttpError } from '../utils/http';
@@ -156,6 +157,11 @@ export async function tryFirebaseAuth(
   _res: Response,
   next: NextFunction,
 ): Promise<void> {
+  // DEMO_MODE: nao toca Firebase/Firestore (login local por e-mail/senha).
+  if (isDemoMode()) {
+    next();
+    return;
+  }
   const token = extractBearerToken(req);
   if (!token) {
     next();

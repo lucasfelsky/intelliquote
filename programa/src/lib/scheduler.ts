@@ -1,3 +1,4 @@
+import { isDemoMode } from '../config/demoMode';
 import { ExchangeRateService } from '../services/ExchangeRateService';
 import { logger } from './logger';
 
@@ -16,6 +17,11 @@ let started = false;
 export function startExchangeRateScheduler(): void {
   if (started) return;
   started = true;
+
+  if (isDemoMode()) {
+    logger.info({}, 'Refresh PTAX no boot desligado (DEMO_MODE).');
+    return;
+  }
 
   if (process.env.NODE_ENV === 'production') {
     logger.info({}, 'Refresh PTAX no boot desligado em producao (job via Cloud Scheduler).');

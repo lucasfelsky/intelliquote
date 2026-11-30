@@ -29,10 +29,13 @@
 
   /* ---------------------------------------------------------------- funcoes puras */
 
-  // Servida pelo Cloud Run (ou local): mesma origem. Servida pelo Firebase Hosting: API direto no Cloud Run (rate limit por IP real).
+  // Hosts do Hosting do ambiente demo: o rewrite /api/** aponta para o servico demo (mesma origem, nunca a API de producao).
+  var DEMO_HOSTS = ['intelliquote-demo.web.app', 'intelliquote-demo.firebaseapp.com'];
+
+  // Servida pelo Cloud Run (ou local ou Hosting demo): mesma origem. Servida pelo Firebase Hosting de producao: API direto no Cloud Run (rate limit por IP real).
   function resolveApiBase(loc) {
     var host = (loc && loc.hostname) || '';
-    if (/\.run\.app$/.test(host) || host === 'localhost' || host === '127.0.0.1') {
+    if (/\.run\.app$/.test(host) || host === 'localhost' || host === '127.0.0.1' || DEMO_HOSTS.indexOf(host) !== -1) {
       return loc.origin + '/api';
     }
     return API_ORIGIN + '/api';

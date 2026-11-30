@@ -15,13 +15,21 @@ vi.mock('@/api/client', () => ({
   ApiError: class ApiError extends Error {},
 }));
 
-import { signOut } from 'firebase/auth';
+vi.mock('@/lib/demoMode', () => ({ isDemoMode: vi.fn(() => false) }));
+
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from 'firebase/auth';
 import { api } from '@/api/client';
+import { isDemoMode } from '@/lib/demoMode';
 
 let logoutFn: (() => Promise<void>) | null = null;
+let loginFn: ((email: string, password: string) => Promise<void>) | null = null;
+let currentStatus: string | null = null;
 
 function Probe() {
-  logoutFn = useAuth().logout;
+  const ctx = useAuth();
+  logoutFn = ctx.logout;
+  loginFn = ctx.login;
+  currentStatus = ctx.status;
   return null;
 }
 
@@ -37,6 +45,7 @@ describe('AuthProvider.logout', () => {
   beforeEach(() => {
     localStorage.clear();
     logoutFn = null;
+    vi.mocked(isDemoMode).mockReturnValue(false);
     vi.mocked(api.post).mockReset();
     vi.mocked(signOut).mockReset();
     vi.mocked(signOut).mockResolvedValue(undefined);
@@ -83,5 +92,101 @@ describe('AuthProvider.logout', () => {
 
     expect(api.post).not.toHaveBeenCalled();
     expect(signOut).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('AuthProvider em DEMO_MODE (login local, sem Firebase)', () => {
+  const demoSession = {
+    user: { id: 1, name: 'Usuario Demo', email: 'demo@example.com', role: 'admin' },
+    accessToken: 'access-demo',
+    refreshToken: 'refresh-demo',
+    expiresIn: 900,
+  };
+
+  beforeEach(() => {
+    localStorage.clear();
+    logoutFn = null;
+    loginFn = null;
+    currentStatus = null;
+    vi.mocked(isDemoMode).mockReturnValue(true);
+    vi.mocked(api.get).mockReset();
+    vi.mocked(api.post).mockReset();
+    vi.mocked(signOut).mockReset();
+    vi.mocked(signInWithEmailAndPassword).mockReset();
+    vi.mocked(onAuthStateChanged).mockClear();
+  });
+
+  it('login chama POST /api/v1/auth/login, guarda os tokens e NUNCA usa signInWithEmailAndPassword', async () => {
+    vi.mocked(api.post).mockResolvedValue(demoSession);
+    renderProvider();
+
+    await act(async () => {
+      await loginFn!('demo@example.com', 'senha-de-teste');
+    });
+
+    expect(api.post).toHaveBeenCalledWith('/api/v1/auth/login', {
+      email: 'demo@example.com',
+      password: 'senha-de-teste',
+    });
+    expect(signInWithEmailAndPassword).not.toHaveBeenCalled();
+    expect(localStorage.getItem('intelliquote.accessToken')).toBe('access-demo');
+    expect(localStorage.getItem('intelliquote.refreshToken')).toBe('refresh-demo');
+    expect(currentStatus).toBe('authenticated');
+  });
+
+  it('falha de login propaga o erro e nao autentica', async () => {
+    vi.mocked(api.post).mockRejectedValue(new Error('Credenciais invalidas.'));
+    renderProvider();
+
+    await act(async () => {
+      await expect(loginFn!('demo@example.com', 'errada-errada')).rejects.toThrow('Credenciais invalidas.');
+    });
+
+    expect(localStorage.getItem('intelliquote.accessToken')).toBeNull();
+    expect(currentStatus).toBe('unauthenticated');
+  });
+
+  it('nao assina o Firebase; sem access token fica unauthenticated sem chamar /me', async () => {
+    renderProvider();
+    await act(async () => {});
+
+    expect(onAuthStateChanged).not.toHaveBeenCalled();
+    expect(api.get).not.toHaveBeenCalled();
+    expect(currentStatus).toBe('unauthenticated');
+  });
+
+  it('com access token guardado valida a sessao por GET /v1/auth/me', async () => {
+    localStorage.setItem('intelliquote.accessToken', 'access-demo');
+    vi.mocked(api.get).mockResolvedValue({ user: demoSession.user });
+    renderProvider();
+    await act(async () => {});
+
+    expect(api.get).toHaveBeenCalledWith('/v1/auth/me');
+    expect(onAuthStateChanged).not.toHaveBeenCalled();
+    expect(currentStatus).toBe('authenticated');
+  });
+
+  it('/me recusado limpa a sessao local', async () => {
+    localStorage.setItem('intelliquote.accessToken', 'access-vencido');
+    vi.mocked(api.get).mockRejectedValue(new Error('401'));
+    renderProvider();
+    await act(async () => {});
+
+    expect(localStorage.getItem('intelliquote.accessToken')).toBeNull();
+    expect(currentStatus).toBe('unauthenticated');
+  });
+
+  it('logout chama POST /auth/logout mas nao chama o signOut do Firebase', async () => {
+    localStorage.setItem('intelliquote.refreshToken', 'refresh-demo');
+    vi.mocked(api.post).mockResolvedValue(undefined);
+    renderProvider();
+
+    await act(async () => {
+      await logoutFn!();
+    });
+
+    expect(api.post).toHaveBeenCalledWith('/api/v1/auth/logout', { refreshToken: 'refresh-demo' });
+    expect(signOut).not.toHaveBeenCalled();
+    expect(localStorage.getItem('intelliquote.refreshToken')).toBeNull();
   });
 });

@@ -1,0 +1,39 @@
+{
+  "hosting": {
+    "site": "intelliquote-demo",
+    "public": "programa/web/dist-demo",
+    "ignore": [
+      "firebase.json",
+      "firebase.*.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "/api/**",
+        "run": {
+          "serviceId": "intelliquote-api-demo",
+          "region": "southamerica-east1"
+        }
+      },
+      {
+        "source": "/portal",
+        "run": {
+          "serviceId": "intelliquote-api-demo",
+          "region": "southamerica-east1"
+        }
+      },
+      {
+        "source": "/portal/**",
+        "run": {
+          "serviceId": "intelliquote-api-demo",
+          "region": "southamerica-east1"
+        }
+      },
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ]
+  }
+}

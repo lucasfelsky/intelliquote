@@ -6,6 +6,7 @@ import LoadingShell from '@/components/LoadingShell';
 import AppShell from '@/components/AppShell';
 import ComercialRouteGuard from '@/components/ComercialRouteGuard';
 import NewVersionBanner from '@/components/NewVersionBanner';
+import DemoBanner from '@/components/DemoBanner';
 import Home from '@/pages/Home';
 import Fornecedores from '@/pages/Fornecedores';
 import Forwarders from '@/pages/Forwarders';
@@ -72,6 +73,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <ConfirmProvider>
         <AuthProvider>
+          <DemoBanner />
           <BrowserRouter>
             <Routes>
               <Route element={<RedirectIfAuthed />}>

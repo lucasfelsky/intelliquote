@@ -833,6 +833,10 @@
         const params = new URLSearchParams(window.location.search);
         const token = params.get('token');
 
+        // Hosts do Hosting do ambiente demo: la o rewrite /api/** aponta para o
+        // servico demo, entao a API e a mesma origem (nunca a API de producao).
+        const DEMO_HOSTS = ['intelliquote-demo.web.app', 'intelliquote-demo.firebaseapp.com'];
+
         const status = document.getElementById('portal-status');
         const content = document.getElementById('portal-content');
 
@@ -1485,7 +1489,8 @@
             if (
               window.location.hostname.endsWith('.run.app') ||
               window.location.hostname === 'localhost' ||
-              window.location.hostname === '127.0.0.1'
+              window.location.hostname === '127.0.0.1' ||
+              DEMO_HOSTS.indexOf(window.location.hostname) !== -1
             ) {
               return `${window.location.origin}/api`;
             }
@@ -1540,7 +1545,8 @@
               if (
                 window.location.hostname.endsWith('.run.app') ||
                 window.location.hostname === 'localhost' ||
-                window.location.hostname === '127.0.0.1'
+                window.location.hostname === '127.0.0.1' ||
+                DEMO_HOSTS.indexOf(window.location.hostname) !== -1
               ) {
                 return `${window.location.origin}/api`;
               }

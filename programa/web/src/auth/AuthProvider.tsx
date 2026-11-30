@@ -8,6 +8,7 @@ import {
 } from 'firebase/auth';
 import { auth } from '@/firebase/client';
 import { api } from '@/api/client';
+import { isDemoMode } from '@/lib/demoMode';
 import { tokenStore } from './tokenStore';
 import type { AuthUser, LoginResponse } from './types';
 
@@ -55,6 +56,29 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // 2) Sincroniza o estado com onAuthStateChanged (login/logout/refresh do Firebase).
   useEffect(() => {
+    // Ambiente de demonstracao: sem Firebase. O estado vem do JWT local guardado (validado por /me).
+    if (isDemoMode()) {
+      let isMounted = true;
+      if (!tokenStore.getAccess()) {
+        setStatus('unauthenticated');
+        return () => { isMounted = false; };
+      }
+      void (async () => {
+        try {
+          const me = await api.get<{ user: AuthUser }>('/v1/auth/me');
+          if (!isMounted) return;
+          setUser(me.user);
+          setStatus('authenticated');
+        } catch {
+          if (!isMounted) return;
+          tokenStore.clear();
+          setUser(null);
+          setStatus('unauthenticated');
+        }
+      })();
+      return () => { isMounted = false; };
+    }
+
     const unsub = onAuthStateChanged(auth, async (fb) => {
       setFirebaseUser(fb);
       if (!fb) {
@@ -113,6 +137,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [status]);
 
   const login = useCallback(async (email: string, password: string) => {
+    if (isDemoMode()) {
+      // Login local (e-mail/senha no banco): o backend devolve os tokens no corpo em DEMO_MODE.
+      const res = await api.post<LoginResponse>('/api/v1/auth/login', { email, password });
+      tokenStore.set(res.accessToken, res.refreshToken, res.user);
+      setExchangeError(null);
+      setUser(res.user);
+      setStatus('authenticated');
+      return;
+    }
     // O onAuthStateChanged do Firebase dispara o exchange() automaticamente.
     // Aqui so precisamos garantir que o Firebase fez sign-in; o resto
     // (status='authenticated') sera setado pelo onAuthStateChanged.
@@ -126,13 +159,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Best-effort: falha de rede nao impede o logout local.
       try { await api.post('/api/v1/auth/logout', { refreshToken }); } catch { /* ignore */ }
     }
-    try { await fbSignOut(auth); } catch { /* ignore */ }
+    if (!isDemoMode()) {
+      try { await fbSignOut(auth); } catch { /* ignore */ }
+    }
     tokenStore.clear();
     setUser(null);
     setStatus('unauthenticated');
   }, []);
 
   const refresh = useCallback(async () => {
+    if (isDemoMode()) {
+      const me = await api.get<{ user: AuthUser }>('/v1/auth/me');
+      tokenStore.setUser(me.user);
+      setUser(me.user);
+      return;
+    }
     const fb = auth.currentUser;
     if (!fb) throw new Error('not authenticated');
     const res = await exchange(fb);
