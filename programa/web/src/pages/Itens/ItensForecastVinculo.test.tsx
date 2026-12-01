@@ -255,6 +255,47 @@ describe('Itens - itens fora do Forecast', () => {
     }
   });
 
+  it('demo: sem o selo "Fora do Forecast" nos cards e sem nenhuma chamada de Forecast na tela de Itens', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true');
+    try {
+      renderPage();
+      await screen.findByText('Item Orfao');
+      await screen.findByText('Item Dentro');
+      expect(screen.queryByText('Fora do Forecast')).toBeNull();
+      expect(screen.queryByText(/fora do Forecast/)).toBeNull();
+      const caminhos = get.mock.calls.map((c) => String(c[0]));
+      expect(caminhos.filter((c) => /forecast/i.test(c))).toEqual([]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('demo: inativar item nao avisa que o codigo continua no Forecast', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true');
+    try {
+      del_mock();
+      renderPage();
+      const card = await screen.findByLabelText('Editar item Item Dentro');
+      fireEvent.click(within(card).getByText('Inativar'));
+      await waitFor(() => expect(confirmMock).toHaveBeenCalled());
+      expect(confirmMock.mock.calls[0]?.[0]).not.toContain('Forecast');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('sem demo: selo "Fora do Forecast" e consulta sem-forecast continuam', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', '');
+    try {
+      renderPage();
+      await screen.findByText('Item Orfao');
+      expect(await screen.findAllByText('Fora do Forecast')).toHaveLength(1);
+      expect(get.mock.calls.map((c) => c[0])).toContain('/v1/catalog-items/sem-forecast');
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('sem demo: painel e botao "Vincular ao Forecast" do card continuam', async () => {
     vi.stubEnv('VITE_DEMO_MODE', '');
     try {
@@ -332,3 +373,135 @@ describe('Itens - itens fora do Forecast', () => {
 function del_mock() {
   vi.mocked(api.del).mockResolvedValue({});
 }
+
+describe('Itens - demo sem o campo "Codigo DBCorp"', () => {
+  const orfao = item(3, 'Item Orfao', { dbcorpCode: 'TST9100' });
+  const naoLeuForecast = () => {
+    const caminhos = get.mock.calls.map((c) => c[0]);
+    expect(caminhos).not.toContain('/v1/forecast/products');
+    expect(caminhos).not.toContain('/v1/forecast/sources');
+  };
+
+  it('demo: item novo nao mostra o campo nem a secao Forecast e salva sem codigo e sem forecast', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true');
+    try {
+      post.mockResolvedValue({ id: 10 });
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: 'Novo item' }));
+      fireEvent.change(screen.getByLabelText(/Nome comercial/), { target: { value: 'Item TST' } });
+      fireEvent.change(screen.getByLabelText(/Nome de mercado/), { target: { value: 'Mercado Item TST' } });
+      fireEvent.change(screen.getByLabelText('NCM'), { target: { value: '29181400' } });
+      expect(screen.queryByLabelText('Código DBCorp')).toBeNull();
+      expect(screen.queryByText(/Código DBCorp/)).toBeNull();
+      expect(screen.queryByText(/Forecast \(opcional\)/)).toBeNull();
+      expect(screen.queryByLabelText('Produto existente')).toBeNull();
+      cadastrar();
+
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      const [caminho, payload] = post.mock.calls[0] ?? [];
+      expect(caminho).toBe('/v1/catalog-items');
+      expect(payload).toEqual({
+        commercialName: 'Item TST',
+        marketName: 'Mercado Item TST',
+        ncm: '29181400',
+        familyId: null,
+        notes: null,
+      });
+      expect(payload).not.toHaveProperty('dbcorpCode');
+      expect(payload).not.toHaveProperty('forecast');
+      expect(await screen.findByText('Item "Item TST" criado.')).toBeTruthy();
+      naoLeuForecast();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('demo: editar item semeado (com codigo) nao mostra o campo, nao pede vinculo e preserva o codigo (PUT sem dbcorpCode)', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true');
+    try {
+      itens = [orfao];
+      semForecast = [{ ...orfao, familyId: null, family: null }];
+      put.mockResolvedValue({});
+      renderPage();
+      fireEvent.click(await screen.findByLabelText('Editar item Item Orfao'));
+      expect(screen.queryByLabelText('Código DBCorp')).toBeNull();
+      expect(screen.queryByText(/Forecast \(opcional\)/)).toBeNull();
+      fireEvent.change(screen.getByLabelText('Observações'), { target: { value: 'nota nova' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Atualizar item' }));
+
+      await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+      const [caminho, payload] = put.mock.calls[0] ?? [];
+      expect(caminho).toBe('/v1/catalog-items/3');
+      expect(payload).toEqual(expect.objectContaining({ notes: 'nota nova' }));
+      expect(payload).not.toHaveProperty('dbcorpCode');
+      expect(payload).not.toHaveProperty('forecast');
+      naoLeuForecast();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('sem demo: o campo "Codigo DBCorp" aparece e item novo sem codigo manda dbcorpCode: null', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', '');
+    try {
+      post.mockResolvedValue({ id: 10 });
+      renderPage();
+      fireEvent.click(await screen.findByRole('button', { name: 'Novo item' }));
+      expect(screen.getByLabelText('Código DBCorp')).toBeTruthy();
+      fireEvent.change(screen.getByLabelText(/Nome comercial/), { target: { value: 'Item TST' } });
+      fireEvent.change(screen.getByLabelText(/Nome de mercado/), { target: { value: 'Mercado Item TST' } });
+      cadastrar();
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      expect(post.mock.calls[0]?.[1]).toEqual({
+        commercialName: 'Item TST',
+        marketName: 'Mercado Item TST',
+        ncm: null,
+        dbcorpCode: null,
+        familyId: null,
+        notes: null,
+      });
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  async function importarPlanilha() {
+    renderPage();
+    fireEvent.click(await screen.findByRole('button', { name: 'Importar' }));
+    const arquivo = document.querySelector('input[type="file"]') as HTMLInputElement;
+    fireEvent.change(arquivo, { target: { files: [new File(['x'], 'itens.xlsx')] } });
+    fireEvent.click(screen.getByRole('button', { name: 'Carregar e Validar' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirmar Importação' }));
+    await screen.findByText(/itens importados com sucesso/);
+  }
+
+  const mockImportacao = () => {
+    post.mockImplementation(async (path: string) => {
+      if (path === '/v1/catalog-items/import') return { data: { validLines: [{ row: 2 }], errorLines: [] } };
+      if (path === '/v1/catalog-items/import/confirm') return { data: { successLines: [{ row: 2 }], errorLines: [] } };
+      throw new Error(`POST inesperado: ${path}`);
+    });
+  };
+
+  it('demo: o resultado da importacao nao cita o painel "Catalogo sem Forecast"', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true');
+    try {
+      mockImportacao();
+      await importarPlanilha();
+      expect(screen.queryByText(/Catálogo sem Forecast/)).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('sem demo: o resultado da importacao continua citando o painel "Catalogo sem Forecast"', async () => {
+    vi.stubEnv('VITE_DEMO_MODE', '');
+    try {
+      mockImportacao();
+      await importarPlanilha();
+      expect(screen.getByText(/aparecem em "Catálogo sem Forecast" para vincular/)).toBeTruthy();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});

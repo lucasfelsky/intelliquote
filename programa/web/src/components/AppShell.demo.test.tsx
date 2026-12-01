@@ -4,7 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AppShell from './AppShell';
 import { isModuloOcultoNoDemo } from '@/lib/demoMode';
-import { ADMIN_NAV, filterNavByRole, ocultarModulosNoDemo, PRIMARY_NAV } from './navConfig';
+import { ADMIN_NAV, filterNavByRole, ocultarModulosNoDemo, PRIMARY_NAV, type NavItem } from './navConfig';
 
 vi.mock('@/auth/AuthProvider', () => ({
   useAuth: () => ({ user: { id: 1, name: 'Admin Demo', email: 'a@exemplo.test', role: 'admin' }, logout: vi.fn() }),
@@ -52,6 +52,22 @@ describe('demo: Forecast e Indent sem entrada na navegacao', () => {
     vi.stubEnv('VITE_DEMO_MODE', 'true');
     const itens = ocultarModulosNoDemo(filterNavByRole(PRIMARY_NAV, 'admin'));
     expect(itens.map((i) => i.to)).toEqual(principaisSemModulos);
+  });
+
+  it('ocultarModulosNoDemo: filtra so o segmento inteiro, /forecasting e /indentation continuam', () => {
+    vi.stubEnv('VITE_DEMO_MODE', 'true');
+    const icon = PRIMARY_NAV[0]!.icon;
+    const entrada: NavItem[] = [
+      { to: '/forecast', label: 'Forecast', icon },
+      { to: '/forecast/sub', label: 'Forecast sub', icon },
+      { to: '/forecasting', label: 'Forecasting', icon },
+      { to: '/indent', label: 'Indent', icon },
+      { to: '/indent/nova', label: 'Indent nova', icon },
+      { to: '/indentation', label: 'Indentation', icon },
+      { to: '/itens', label: 'Itens', icon },
+    ];
+    const saida = ocultarModulosNoDemo(entrada);
+    expect(saida.map((i) => i.to)).toEqual(['/forecasting', '/indentation', '/itens']);
   });
 
   it('fora do demo devolve a mesma lista, incluindo Forecast e Indent', () => {
