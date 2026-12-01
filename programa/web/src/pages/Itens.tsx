@@ -16,6 +16,7 @@ import { patchForecastSourceLeadTime } from '@/services/forecastFontes';
 import ItemForecastVinculo, { useVinculoDoItem } from './Itens/ItemForecastVinculo';
 import ItemVincularForecastModal, { mensagemVinculado } from './Itens/ItemVincularForecastModal';
 import ItensSemForecast from './Itens/ItensSemForecast';
+import { isModuloOcultoNoDemo } from '@/lib/demoMode';
 
 interface CatalogItem {
   id: number;
@@ -49,6 +50,9 @@ const EMPTY_FORM: FormState = {
   notes: '',
 };
 
+// Demo: sem o campo "Codigo DBCorp" nao ha vinculo ao Forecast a validar nem a enviar.
+const SEM_VINCULO = { ok: true as const, forecast: null, leadTimeDias: null };
+
 function normalizeNcm(value: string): string {
   return value.replace(/\D/g, '').slice(0, 8);
 }
@@ -66,7 +70,8 @@ interface CatalogItemPayload extends Record<string, unknown> {
   commercialName: string;
   marketName: string;
   ncm: string | null;
-  dbcorpCode: string | null;
+  // Ausente no demo (campo escondido): no PUT o backend preserva o codigo; no POST cria sem codigo.
+  dbcorpCode?: string | null;
   familyId: number | null;
   notes: string | null;
 }
@@ -149,14 +154,21 @@ export default function Itens() {
     setPage(1);
   }, [search, showInactive]);
 
+  // Demo: sem o painel "Catalogo sem Forecast", sem o selo "Fora do Forecast", sem o botao "Vincular ao Forecast" e sem o
+  // campo "Codigo DBCorp" no formulario (o backend so exige o vinculo ao Forecast quando ha codigo DBCorp novo; sem o
+  // campo, nao ha o que vincular).
+  const ocultarForecast = isModuloOcultoNoDemo('forecast');
   // Itens ativos com codigo fora do Forecast (selo "Fora do Forecast"); o painel usa a mesma consulta.
+  // Demo: consulta desligada, entao `semForecastIds` fica vazio (sem selo, sem botao, sem aviso ao inativar).
   const semForecastQuery = useQuery({
     queryKey: catalogForecastKeys.semForecast,
     queryFn: listCatalogoSemForecast,
     staleTime: 30_000,
+    enabled: !ocultarForecast,
   });
   const semForecastIds = useMemo(() => new Set((semForecastQuery.data ?? []).map((i) => i.id)), [semForecastQuery.data]);
-  const vinc = useVinculoDoItem(form.dbcorpCode, editing);
+  // Demo: codigo vazio mantem a consulta de produtos do Forecast desligada.
+  const vinc = useVinculoDoItem(ocultarForecast ? '' : form.dbcorpCode, editing);
 
   const familiesQuery = useQuery({
     queryKey: ['item-families', { includeInactive: false }],
@@ -245,7 +257,7 @@ export default function Itens() {
       setFeedback({ kind: 'error', message: 'O NCM deve ter 8 dígitos.' });
       return;
     }
-    const validacao = vinc.validar();
+    const validacao = ocultarForecast ? SEM_VINCULO : vinc.validar();
     if (!validacao.ok) {
       setFeedback({ kind: 'error', message: validacao.erro });
       return;
@@ -255,7 +267,7 @@ export default function Itens() {
       commercialName: form.commercialName.trim(),
       marketName: form.marketName.trim(),
       ncm: form.ncm.trim() || null,
-      dbcorpCode: form.dbcorpCode.trim() || null,
+      ...(ocultarForecast ? {} : { dbcorpCode: form.dbcorpCode.trim() || null }),
       familyId: form.familyId !== '' ? Number(form.familyId) : null,
       notes: form.notes.trim() || null,
     };
@@ -411,7 +423,7 @@ export default function Itens() {
         </div>
       )}
 
-      <ItensSemForecast onConcluido={(message) => setFeedback({ kind: 'success', message })} />
+      {!ocultarForecast && <ItensSemForecast onConcluido={(message) => setFeedback({ kind: 'success', message })} />}
 
       <div className="itens-page__split">
         <section className="card itens-page__catalogo" aria-label="Lista de itens do catálogo">
@@ -505,7 +517,7 @@ export default function Itens() {
                     >
                       Editar
                     </span>
-                    {item.isActive && semForecastIds.has(item.id) && (
+                    {item.isActive && !ocultarForecast && semForecastIds.has(item.id) && (
                       <span
                         role="button"
                         tabIndex={0}
@@ -640,21 +652,23 @@ export default function Itens() {
                   maxLength={8}
                 />
               </label>
-              <label className="field">
-                <span>Código DBCorp</span>
-                <input
-                  type="text"
-                  className="input"
-                  value={form.dbcorpCode}
-                  onChange={(e) => {
-                    setForm({ ...form, dbcorpCode: e.target.value });
-                    vinc.limpar();
-                  }}
-                  placeholder="Ex.: PI-TPO"
-                />
-              </label>
+              {!ocultarForecast && (
+                <label className="field">
+                  <span>Código DBCorp</span>
+                  <input
+                    type="text"
+                    className="input"
+                    value={form.dbcorpCode}
+                    onChange={(e) => {
+                      setForm({ ...form, dbcorpCode: e.target.value });
+                      vinc.limpar();
+                    }}
+                    placeholder="Ex.: PI-TPO"
+                  />
+                </label>
+              )}
             </div>
-            {vinc.aplicavel && (
+            {!ocultarForecast && vinc.aplicavel && (
               <ItemForecastVinculo
                 codigo={form.dbcorpCode}
                 exigido={vinc.codigoMudou}
@@ -830,9 +844,11 @@ export default function Itens() {
                 </span>
               </div>
 
-              <p className="importacao-texto">
-                Itens com código DBCorp fora do Forecast aparecem em "Catálogo sem Forecast" para vincular.
-              </p>
+              {!ocultarForecast && (
+                <p className="importacao-texto">
+                  Itens com código DBCorp fora do Forecast aparecem em "Catálogo sem Forecast" para vincular.
+                </p>
+              )}
 
               {importResult.errorLines.length > 0 && (
                 <div

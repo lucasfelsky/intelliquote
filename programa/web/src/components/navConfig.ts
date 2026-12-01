@@ -1,5 +1,6 @@
 // Tipos compartilhados para a navegação principal.
 import type { IconName } from './icons';
+import { isModuloOcultoNoDemo } from '@/lib/demoMode';
 
 export interface NavItem {
   to: string;
@@ -52,6 +53,11 @@ export const ADMIN_NAV: NavItem[] = [
   { to: '/auditoria',      label: 'Auditoria',        icon: 'auditoria', group: 'admin', roles: ['admin', 'gestor'] },
   { to: '/templates',      label: 'Templates de e-mail', icon: 'templates', group: 'admin', roles: ['admin', 'comprador', 'gestor', 'viewer'] },
 ];
+
+// Demo: tira da navegacao os modulos Forecast e Indent (entrada principal). Fora do demo devolve a lista intacta.
+export function ocultarModulosNoDemo(items: NavItem[]): NavItem[] {
+  return items.filter((i) => !(isModuloOcultoNoDemo('forecast') && /^\/forecast(\/|$)/.test(i.to)) && !(isModuloOcultoNoDemo('indent') && /^\/indent(\/|$)/.test(i.to)));
+}
 
 export function filterNavByRole(items: NavItem[], role: string | undefined | null): NavItem[] {
   if (!role) return items.filter((i) => !i.roles || i.roles.length === 0);
