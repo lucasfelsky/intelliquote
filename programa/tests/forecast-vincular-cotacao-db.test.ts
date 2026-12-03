@@ -49,7 +49,14 @@ describe('Forecast - vincular cotacao existente a um item (DB)', () => {
   let snapshot2Id = 0;
   let contador = 0;
   const ids: Record<'A' | 'B', number> = { A: 0, B: 0 };
-  const catalogo: Record<'A1' | 'A2' | 'B', number> = { A1: 0, A2: 0, B: 0 };
+  const catalogo: Record<'A1' | 'A2' | 'B' | 'A1DUP' | 'A2INATIVO' | 'B1SOLTO', number> = {
+    A1: 0,
+    A2: 0,
+    B: 0,
+    A1DUP: 0,
+    A2INATIVO: 0,
+    B1SOLTO: 0,
+  };
 
   const url = (rota: 'cotacoes-abertas' | 'vinculo-cotacao', productId: number, snapshot = snapshotId) =>
     `/api/v1/forecast/snapshots/${snapshot}/${rota}/${productId}`;
@@ -165,11 +172,19 @@ describe('Forecast - vincular cotacao existente a um item (DB)', () => {
     for (const fonte of [FONTE_1, FONTE_2]) {
       await prisma.forecastSource.create({ data: { name: fonte, normalizedName: fonte, leadTimeDays: 30 } });
     }
-    const item = async (nome: string) =>
-      (await prisma.catalogItem.create({ data: { commercialName: `CAT ${U} ${nome}`, marketName: `CAT ${U} ${nome}` } })).id;
-    catalogo.A1 = await item('A1');
+    const item = async (nome: string, extra: { dbcorpCode?: string; isActive?: boolean } = {}) =>
+      (
+        await prisma.catalogItem.create({
+          data: { commercialName: `CAT ${U} ${nome}`, marketName: `CAT ${U} ${nome}`, ...extra },
+        })
+      ).id;
+    catalogo.A1 = await item('A1', { dbcorpCode: `${U}A1` });
     catalogo.A2 = await item('A2');
     catalogo.B = await item('B');
+    // Itens SEM vinculo em ForecastProductCode: so casam pelo dbcorpCode igual a um codigo do produto.
+    catalogo.A1DUP = await item('A1DUP', { dbcorpCode: `${U}A1` });
+    catalogo.A2INATIVO = await item('A2INATIVO', { dbcorpCode: `${U}A2`, isActive: false });
+    catalogo.B1SOLTO = await item('B1SOLTO', { dbcorpCode: `${U}B1` });
 
     const criar = async (name: string, codes: Array<{ code: string; catalogItemId: number; principal?: boolean }>) =>
       (
@@ -475,6 +490,51 @@ describe('Forecast - vincular cotacao existente a um item (DB)', () => {
     expect(Number(dec?.finalKg)).toBe(450);
     expect(dec?.finalQuoteRequestId).toBe(c.id);
     expect(dec?.status).toBe('cotando');
+    await limpar();
+  });
+
+  testDbSkip('item de catalogo SEM vinculo, mas com o dbcorpCode de um codigo do produto, aparece no GET e vincula', async () => {
+    const q = await cotacao([{ catalogItemId: catalogo.A1DUP, quantity: 640 }]);
+    const lista = await listarAbertas(ids.A);
+    expect(lista.status).toBe(200);
+    const achada = (lista.body.data.cotacoes as Array<{ id: number; podeVincular: boolean }>).find((c) => c.id === q.id);
+    expect(achada).toMatchObject({ podeVincular: true });
+
+    const res = await vincular(ids.A, { quoteRequestId: q.id });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.data).toMatchObject({ acao: 'vincular', itensVinculados: 1 });
+    expect((await itensDe(q.id))[0].forecastProductId).toBe(ids.A);
+
+    const decisoes = await listarDecisoes();
+    const d = (decisoes.body.data.decisoes as Array<{ productId: number }>).find((x) => x.productId === ids.A);
+    expect(d).toMatchObject({ statusDerivado: 'cotacao_criada' });
+    await limpar();
+  });
+
+  testDbSkip('item de catalogo INATIVO com o dbcorpCode de um codigo do produto tambem casa', async () => {
+    const q = await cotacao([{ catalogItemId: catalogo.A2INATIVO, quantity: 250 }]);
+    const lista = await listarAbertas(ids.A);
+    expect(lista.status).toBe(200);
+    expect((lista.body.data.cotacoes as Array<{ id: number }>).some((c) => c.id === q.id)).toBe(true);
+
+    const res = await vincular(ids.A, { quoteRequestId: q.id });
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.data).toMatchObject({ acao: 'vincular', itensVinculados: 1 });
+    await limpar();
+  });
+
+  testDbSkip('sem falso positivo: item com o codigo de OUTRO produto nao casa (GET fora, PUT 400); no outro produto casa', async () => {
+    const q = await cotacao([{ catalogItemId: catalogo.B1SOLTO, quantity: 120 }]);
+    const listaA = await listarAbertas(ids.A);
+    expect(listaA.status).toBe(200);
+    expect((listaA.body.data.cotacoes as Array<{ id: number }>).some((c) => c.id === q.id)).toBe(false);
+
+    const res = await vincular(ids.A, { quoteRequestId: q.id });
+    expect(res.status).toBe(400);
+    expect(res.body.message).toContain('não tem o item');
+
+    const listaB = await listarAbertas(ids.B);
+    expect((listaB.body.data.cotacoes as Array<{ id: number }>).some((c) => c.id === q.id)).toBe(true);
     await limpar();
   });
 

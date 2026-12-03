@@ -1,6 +1,7 @@
 // Regras PURAS do vinculo cotacao <-> Forecast (E4a do relatorio de compras enxuto): quantidade e codigo da cotacao (espelho
 // de web/src/pages/Forecast/forecastGerarCotacaoRegras.ts) e status derivado do item. Sem banco e sem HTTP.
 import type { StatusCompra } from './forecastTypes';
+import { normalizeProductCode } from './forecastWorkbook';
 
 /** Maior inteiro aceito pelo banco (`QuoteRequestItem.quantity Int`). */
 export const INT_MAX = 2147483647;
@@ -29,6 +30,26 @@ export interface CodigoVinculavel {
 export function codigoParaCotacao<T extends CodigoVinculavel>(codes: readonly T[]): T | null {
   const vinculados = codes.filter((c) => c.catalogItemId !== null).sort((a, b) => a.position - b.position);
   return vinculados.find((c) => c.principal === true) ?? vinculados[0] ?? null;
+}
+
+/**
+ * Itens de catalogo de um produto do Forecast: UNIAO do vinculo 1:1 (`ForecastProductCode.catalogItemId`) com os itens
+ * cujo `dbcorpCode` (trim + maiusculas) e igual a algum codigo do produto. O vinculo 1:1 fica nulo ou apontando para
+ * outro item quando o catalogo tem codigo DBCorp duplicado, e a reimportacao da planilha pode zera-lo. Ids sem repeticao,
+ * em ordem crescente.
+ */
+export function uniaoCatalogoDoProduto(
+  codigos: ReadonlyArray<{ code: string; catalogItemId: number | null }>,
+  itensComCodigo: ReadonlyArray<{ id: number; dbcorpCode: string | null }>,
+): number[] {
+  const chaves = new Set(codigos.map((c) => normalizeProductCode(c.code)).filter((c) => c !== ''));
+  const ids = new Set<number>();
+  for (const c of codigos) if (c.catalogItemId !== null) ids.add(c.catalogItemId);
+  for (const i of itensComCodigo) {
+    const chave = normalizeProductCode(i.dbcorpCode ?? '');
+    if (chave !== '' && chaves.has(chave)) ids.add(i.id);
+  }
+  return [...ids].sort((a, b) => a - b);
 }
 
 /** Chave de comparacao da fonte (igual a `chaveDaFonte` dos candidatos: trim + maiusculas). */

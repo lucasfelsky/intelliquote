@@ -13,6 +13,7 @@ import {
   kgInteiroParaCima,
   statusDaCotacao,
   statusDerivadoDoItem,
+  uniaoCatalogoDoProduto,
   type CotacaoVinculadaData,
   type EntradaDecidirVinculo,
 } from '../src/utils/forecastCotacaoVinculo';
@@ -430,5 +431,55 @@ describe('decisaoAoEntrarNaCotacao (D4)', () => {
     const outra = decisaoAoEntrarNaCotacao(ja, { quoteRequestId: 9, enviada: true, quantidadeCotada: 120 }, agora);
     expect(outra.finalAt).toBe(antes);
     expect(outra.camposAlterados).toEqual(['finalKg', 'finalQuoteRequestId']);
+  });
+});
+
+describe('uniaoCatalogoDoProduto', () => {
+  it('une o vinculo 1:1 com os itens de mesmo dbcorpCode do produto', () => {
+    const codigos = [
+      { code: 'AB1', catalogItemId: 10 },
+      { code: 'AB2', catalogItemId: null },
+    ];
+    const itens = [
+      { id: 11, dbcorpCode: 'AB1' },
+      { id: 12, dbcorpCode: 'AB2' },
+    ];
+    expect(uniaoCatalogoDoProduto(codigos, itens)).toEqual([10, 11, 12]);
+  });
+
+  it('normaliza com trim e maiusculas nos dois lados', () => {
+    expect(uniaoCatalogoDoProduto([{ code: ' ab1 ', catalogItemId: null }], [{ id: 5, dbcorpCode: 'Ab1  ' }])).toEqual([5]);
+    expect(uniaoCatalogoDoProduto([{ code: 'AB1', catalogItemId: null }], [{ id: 5, dbcorpCode: ' ab1 ' }])).toEqual([5]);
+  });
+
+  it('ignora dbcorpCode nulo ou vazio, mesmo com codigo vazio no produto', () => {
+    const itens = [
+      { id: 1, dbcorpCode: null },
+      { id: 2, dbcorpCode: '' },
+      { id: 3, dbcorpCode: '   ' },
+    ];
+    expect(uniaoCatalogoDoProduto([{ code: 'AB1', catalogItemId: null }], itens)).toEqual([]);
+    expect(uniaoCatalogoDoProduto([{ code: '  ', catalogItemId: null }], itens)).toEqual([]);
+  });
+
+  it('nao traz item de codigo de fora do produto', () => {
+    expect(uniaoCatalogoDoProduto([{ code: 'AB1', catalogItemId: null }], [{ id: 9, dbcorpCode: 'ZZ9' }])).toEqual([]);
+  });
+
+  it('sem repeticao e em ordem crescente', () => {
+    const codigos = [
+      { code: 'AB1', catalogItemId: 30 },
+      { code: 'AB2', catalogItemId: 30 },
+    ];
+    const itens = [
+      { id: 30, dbcorpCode: 'AB1' },
+      { id: 7, dbcorpCode: 'AB2' },
+      { id: 7, dbcorpCode: 'AB1' },
+    ];
+    expect(uniaoCatalogoDoProduto(codigos, itens)).toEqual([7, 30]);
+  });
+
+  it('sem codigos devolve lista vazia', () => {
+    expect(uniaoCatalogoDoProduto([], [{ id: 1, dbcorpCode: 'AB1' }])).toEqual([]);
   });
 });
