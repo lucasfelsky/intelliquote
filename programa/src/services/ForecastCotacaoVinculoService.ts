@@ -9,11 +9,13 @@ import {
   quantidadeFinalNoFechamento,
   statusDaCotacao,
   type CotacaoVinculadaData,
+  uniaoCatalogoDoProduto,
   type VinculoForecast,
 } from '../utils/forecastCotacaoVinculo';
 import { candidatoDoProduto } from '../utils/forecastCandidatosCotacao';
 import { itemDaListaDeCompra, paraDecisaoCompraData, type DecisaoCompraData } from '../utils/forecastDecisaoCompra';
 import type { StatusCompra } from '../utils/forecastTypes';
+import { normalizeProductCode } from '../utils/forecastWorkbook';
 import { HttpError } from '../utils/http';
 import type { ForecastVinculoCotacaoPutInput } from '../validators/forecast';
 import { AuditLogService } from './AuditLogService';
@@ -419,16 +421,26 @@ export class ForecastCotacaoVinculoService {
   // Vincular cotacao EXISTENTE a um item do Forecast (PR2). Reaproveita o vinculo de E4a (`forecastSnapshotId`/
   // `forecastProductId` do item da cotacao) e a decisao de compra. Gravacao so admin/comprador (rota); AuditLog em tudo.
 
-  // Itens de catalogo de QUALQUER embalagem do produto (D6): o casamento nao se limita ao `codigoParaCotacao`.
+  // Itens de catalogo de QUALQUER embalagem do produto (D6): o casamento nao se limita ao `codigoParaCotacao`. E a UNIAO do
+  // vinculo 1:1 com os itens cujo `dbcorpCode` bate com um codigo do produto (ativos ou nao): o vinculo fica nulo ou em
+  // outro item quando o catalogo repete o codigo, e a reimportacao da planilha pode zera-lo.
   private static async catalogoDoProduto(
     productId: number,
     db: Prisma.TransactionClient | typeof prisma = prisma,
   ): Promise<number[]> {
     const codigos = await db.forecastProductCode.findMany({
-      where: { productId, catalogItemId: { not: null } },
-      select: { catalogItemId: true },
+      where: { productId },
+      select: { code: true, catalogItemId: true },
     });
-    return [...new Set(codigos.flatMap((c) => (c.catalogItemId !== null ? [c.catalogItemId] : [])))];
+    const chaves = [...new Set(codigos.map((c) => normalizeProductCode(c.code)).filter((c) => c !== ''))];
+    const itensComCodigo =
+      chaves.length === 0
+        ? []
+        : await db.catalogItem.findMany({
+            where: { dbcorpCode: { in: chaves, mode: 'insensitive' } },
+            select: { id: true, dbcorpCode: true },
+          });
+    return uniaoCatalogoDoProduto(codigos, itensComCodigo);
   }
 
   private static async quinzenaDoProduto(snapshotId: number, productId: number) {
