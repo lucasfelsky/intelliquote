@@ -18,7 +18,11 @@ vi.mock('./ForecastDecisaoCompra', () => ({ useDecisoesDaQuinzena: () => ({ mapa
 vi.mock('./ForecastCriarCotacaoPopup', () => ({ default: () => null }));
 vi.mock('./ForecastPrecoFechadoModal', () => ({ default: () => null }));
 
-const modal = vi.hoisted(() => ({ props: [] as Array<{ itens: ForecastItemRelatorio[]; posicao?: { atual: number; total: number } }> }));
+// `extra`: campos a mais no resultado do envio simulado (ex.: `cotados` da PO conjunta).
+const modal = vi.hoisted(() => ({
+  props: [] as Array<{ itens: ForecastItemRelatorio[]; posicao?: { atual: number; total: number } }>,
+  extra: {} as Record<string, unknown>,
+}));
 vi.mock('./ForecastPoDiretaModal', () => ({
   default: (p: { itens: ForecastItemRelatorio[]; posicao?: { atual: number; total: number }; onClose: () => void; onEnviada: (r: ForecastPoDiretaEnviada) => void }) => {
     modal.props.push({ itens: p.itens, posicao: p.posicao });
@@ -43,6 +47,7 @@ vi.mock('./ForecastPoDiretaModal', () => ({
               fornecedor: `FORN ${p.itens[0]?.item}`,
               para: 'a@x.example',
               copia: [],
+              ...modal.extra,
             })
           }
         >
@@ -116,6 +121,7 @@ async function marcar(...nomes: string[]) {
 beforeEach(() => {
   vi.clearAllMocks();
   modal.props.length = 0;
+  modal.extra = {};
   decisoes.mapa = new Map();
   get.mockImplementation((async (path: string) => {
     if (path.endsWith('/precos-fechados')) {
@@ -128,6 +134,66 @@ beforeEach(() => {
     }
     return { data: null };
   }) as never);
+});
+
+describe('Enviar PO conjunta (preco fechado + item cotado)', () => {
+  const cotadosOk = [{ productId: 50, quoteRequestId: 70, requestCode: 'COT-TESTE-70', registro: 'ok' }];
+
+  async function enviarUm() {
+    renderizar();
+    await marcar('ITEM A1');
+    fireEvent.click(await screen.findByRole('button', { name: /Enviar PO \(1\)/ }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Modal PO' });
+    fireEvent.click(within(dialogo).getByRole('button', { name: 'enviar-modal' }));
+  }
+
+  it('o aviso de PO enviada cita a cotacao que foi junto no e-mail', async () => {
+    modal.extra = { cotados: cotadosOk };
+    await enviarUm();
+    expect(await screen.findByText(/Foi junto a PO da cotação COT-TESTE-70/)).toBeTruthy();
+  });
+
+  it('sem cotados o aviso e o de sempre (nada sobre cotacao)', async () => {
+    await enviarUm();
+    await screen.findByText('PO de ITEM A1 enviada a FORN ITEM A1.');
+    expect(screen.queryByText(/Foi junto a PO/)).toBeNull();
+  });
+
+  it('cotado com registro pendente: o aviso vira alerta e pede para conferir a cotacao', async () => {
+    modal.extra = { registro: 'pendente', cotados: [{ ...cotadosOk[0], registro: 'pendente' }] };
+    await enviarUm();
+    expect(await screen.findByText(/Confira o status dos itens e da cotação COT-TESTE-70/)).toBeTruthy();
+  });
+
+  it('depois do envio recarrega decisoes, itens cotados elegiveis e a cotacao; sem cotados nao mexe em cotacao', async () => {
+    const espiao = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    try {
+      modal.extra = { cotados: cotadosOk };
+      await enviarUm();
+      await screen.findByText(/Foi junto a PO/);
+      const chaves = espiao.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
+      expect(chaves).toContain(JSON.stringify(['forecast', 'decisoes', 7]));
+      expect(chaves).toContain(JSON.stringify(['forecast', 'po-cotados']));
+      expect(chaves).toContain(JSON.stringify(['quote-request', 70]));
+      expect(chaves).toContain(JSON.stringify(['quote-requests']));
+    } finally {
+      espiao.mockRestore();
+    }
+  });
+
+  it('sem cotados so as decisoes recarregam', async () => {
+    const espiao = vi.spyOn(QueryClient.prototype, 'invalidateQueries');
+    try {
+      await enviarUm();
+      await screen.findByText('PO de ITEM A1 enviada a FORN ITEM A1.');
+      const chaves = espiao.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
+      expect(chaves).toContain(JSON.stringify(['forecast', 'decisoes', 7]));
+      expect(chaves).not.toContain(JSON.stringify(['forecast', 'po-cotados']));
+      expect(chaves).not.toContain(JSON.stringify(['quote-requests']));
+    } finally {
+      espiao.mockRestore();
+    }
+  });
 });
 
 describe('Enviar PO de varios itens selecionados', () => {

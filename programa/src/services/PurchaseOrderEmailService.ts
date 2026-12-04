@@ -345,38 +345,7 @@ export async function sendPurchaseOrderEmail(
 
   // PO direta (sem cotacao): nada a marcar aqui; o chamador registra a PO e a decisao.
   if (quoteRequest) {
-    // E-mail ja saiu: falha ao marcar "PO enviada" na cotacao nao vira 5xx.
-    try {
-      await prisma.quoteRequest.update({
-        where: { id: quoteRequest.id },
-        data: { purchaseOrderSentAt: new Date() },
-      });
-    } catch (error) {
-      logger.error(
-        {
-          quoteRequestId: quoteRequest.id,
-          reason: error instanceof Error ? error.message : String(error),
-        },
-        'Falha ao marcar PO enviada; e-mail ja enviado.',
-      );
-    }
-
-    // E4b (relatorio de compras enxuto): leva a decisao do Forecast dos itens vinculados a 'po'. Nunca derruba o envio.
-    try {
-      await ForecastCotacaoVinculoService.registrarPoEnviada(
-        quoteRequest.id,
-        user?.id ?? null,
-        input.quoteResponseId ?? null,
-      );
-    } catch (error) {
-      logger.error(
-        {
-          quoteRequestId: quoteRequest.id,
-          reason: error instanceof Error ? error.message : String(error),
-        },
-        'Falha ao registrar a PO enviada no Forecast; e-mail ja enviado.',
-      );
-    }
+    await registrarPoDaCotacao(quoteRequest.id, input.quoteResponseId ?? null, user?.id ?? null);
   }
 
   return {
@@ -384,4 +353,46 @@ export async function sendPurchaseOrderEmail(
     to: recipient.email,
     cc: companyCc.map((c) => c.email),
   };
+}
+
+// Depois que o e-mail da PO saiu: marca `purchaseOrderSentAt` da cotacao e leva a decisao do Forecast dos itens vinculados a
+// 'po' (E4b, sem somar a Qtd. final). Nunca derruba o envio: cada passo captura o proprio erro. Devolve `true` so quando os
+// dois passos deram certo (o envio conjunto do Forecast usa para avisar `pendente`). Usada pela PO da cotacao e pela PO conjunta.
+export async function registrarPoDaCotacao(
+  quoteRequestId: number,
+  quoteResponseId: number | null,
+  userId: number | null,
+): Promise<boolean> {
+  let ok = true;
+  // E-mail ja saiu: falha ao marcar "PO enviada" na cotacao nao vira 5xx.
+  try {
+    await prisma.quoteRequest.update({
+      where: { id: quoteRequestId },
+      data: { purchaseOrderSentAt: new Date() },
+    });
+  } catch (error) {
+    ok = false;
+    logger.error(
+      {
+        quoteRequestId,
+        reason: error instanceof Error ? error.message : String(error),
+      },
+      'Falha ao marcar PO enviada; e-mail ja enviado.',
+    );
+  }
+
+  // E4b (relatorio de compras enxuto): leva a decisao do Forecast dos itens vinculados a 'po'. Nunca derruba o envio.
+  try {
+    await ForecastCotacaoVinculoService.registrarPoEnviada(quoteRequestId, userId, quoteResponseId);
+  } catch (error) {
+    ok = false;
+    logger.error(
+      {
+        quoteRequestId,
+        reason: error instanceof Error ? error.message : String(error),
+      },
+      'Falha ao registrar a PO enviada no Forecast; e-mail ja enviado.',
+    );
+  }
+  return ok;
 }

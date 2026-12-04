@@ -1054,6 +1054,17 @@ const forecastPoItemSchema = z.strictObject({
     .refine(quantidadeDaPoValida, 'Informe a quantidade da PO em kg (maior que zero, até 3 casas decimais).'),
 });
 
+// Item COTADO que viaja junto no mesmo envio (PO conjunta): so o produto e a proposta vencedora escolhida. Quantidade e preco
+// NUNCA vem do corpo: saem da proposta (o servico confere que ela e a vencedora viva do mesmo fornecedor dos itens fixos).
+const forecastPoCotadoSchema = z.strictObject({
+  productId: forecastPoItemSchema.shape.productId,
+  quoteResponseId: z
+    .number({ error: 'Proposta inválida.' })
+    .int('Proposta inválida.')
+    .positive('Proposta inválida.'),
+});
+export type ForecastPoCotadoInput = z.infer<typeof forecastPoCotadoSchema>;
+
 export const forecastPoPrecoFechadoSchema = z
   .strictObject({
     ...quotePurchaseOrderSchema.omit({ nonWinner: true }).shape,
@@ -1064,9 +1075,26 @@ export const forecastPoPrecoFechadoSchema = z
       .optional(),
     productId: forecastPoItemSchema.shape.productId.optional(),
     quantidadeKg: forecastPoItemSchema.shape.quantidadeKg.optional(),
+    cotados: z
+      .array(forecastPoCotadoSchema, { error: 'Informe os itens cotados da PO.' })
+      .min(1, 'Escolha ao menos um item cotado ou remova o campo.')
+      .max(FORECAST_PO_ITENS_MAX, `A PO aceita no máximo ${FORECAST_PO_ITENS_MAX} itens.`)
+      .optional(),
     chaveEnvio: z.string({ error: 'Chave do envio inválida.' }).refine(chaveDeEnvioValida, 'Chave do envio inválida.'),
   })
   .superRefine((v, ctx) => {
+    if (v.cotados !== undefined) {
+      const fixos = v.itens !== undefined ? v.itens.map((i) => i.productId) : v.productId !== undefined ? [v.productId] : [];
+      const cotados = v.cotados.map((c) => c.productId);
+      if (new Set(cotados).size !== cotados.length) {
+        ctx.addIssue({ code: 'custom', path: ['cotados'], message: 'Há itens cotados repetidos na PO.' });
+      } else if (cotados.some((id) => fixos.includes(id))) {
+        ctx.addIssue({ code: 'custom', path: ['cotados'], message: 'Um item não pode ser de preço fechado e cotado ao mesmo tempo na PO.' });
+      }
+      if (fixos.length + cotados.length > FORECAST_PO_ITENS_MAX) {
+        ctx.addIssue({ code: 'custom', path: ['cotados'], message: `A PO aceita no máximo ${FORECAST_PO_ITENS_MAX} itens.` });
+      }
+    }
     const solto = v.productId !== undefined || v.quantidadeKg !== undefined;
     if (v.itens !== undefined && solto) {
       ctx.addIssue({ code: 'custom', message: 'Envie `itens` ou `productId` com `quantidadeKg`, não os dois.' });
@@ -1090,6 +1118,42 @@ export const forecastPoPrecoFechadoSchema = z
     itens: itens ?? [{ productId: productId as number, quantidadeKg: quantidadeKg as number }],
   }));
 export type ForecastPoPrecoFechadoInput = z.infer<typeof forecastPoPrecoFechadoSchema>;
+
+// Consultas de leitura da PO conjunta (querystring). `cotados` = `productId:quoteResponseId` separados por virgula; `productIds` =
+// os itens de preco fechado do envio (o fornecedor sai deles). Sem valor = lista vazia; valor invalido = 400.
+const idDaQuery = (mensagem: string) =>
+  z
+    .string()
+    .regex(/^[1-9]\d{0,9}$/, mensagem)
+    .transform(Number)
+    .refine((n) => Number.isSafeInteger(n) && n <= 2147483647, mensagem);
+
+export const forecastPoCotadosQuerySchema = z
+  .string()
+  .transform((s) => s.split(',').map((t) => t.trim()))
+  .pipe(
+    z
+      .array(
+        z.string().transform((t, ctx) => {
+          const partes = t.split(':');
+          const produto = partes.length === 2 ? idDaQuery('Item cotado inválido.').safeParse(partes[0]) : null;
+          const proposta = partes.length === 2 ? idDaQuery('Item cotado inválido.').safeParse(partes[1]) : null;
+          if (!produto?.success || !proposta?.success) {
+            ctx.addIssue({ code: 'custom', message: 'Item cotado inválido.' });
+            return z.NEVER;
+          }
+          return { productId: produto.data, quoteResponseId: proposta.data } as ForecastPoCotadoInput;
+        }),
+      )
+      .max(FORECAST_PO_ITENS_MAX, `A PO aceita no máximo ${FORECAST_PO_ITENS_MAX} itens.`),
+  );
+
+export const forecastPoCotadosElegiveisQuerySchema = z.object({
+  productIds: z
+    .string({ error: 'Produto inválido.' })
+    .transform((s) => s.split(',').map((t) => t.trim()))
+    .pipe(z.array(idDaQuery('Produto inválido.')).min(1, 'Produto inválido.').max(FORECAST_PO_ITENS_MAX, 'Produto inválido.')),
+});
 
 // Preco fechado do produto (PUT): valor por kg (ate 4 casas) + moeda + incoterm + validade, tudo obrigatorio; ou `limpar: true`
 // (sozinho) para remover o preco. Chave desconhecida = 400. So admin e comprador (rota).

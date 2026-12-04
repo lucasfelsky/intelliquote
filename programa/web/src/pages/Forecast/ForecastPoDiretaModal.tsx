@@ -9,8 +9,10 @@ import type { ForecastItemRelatorio } from '@/services/forecast';
 import {
   forecastPoDiretaErrorMessage,
   forecastPoDiretaKeys,
+  getForecastPoCotadosElegiveis,
   getForecastPoDestinatarios,
   novaChaveDeEnvio,
+  PO_ITENS_MAX,
   postForecastPoPrecoFechado,
   precisaDeChaveNova,
   type ForecastPoDiretaEnviada,
@@ -19,6 +21,7 @@ import { formatForwarderInfo, listForwarders } from '@/services/forwarders';
 import { moedaBr } from '@/services/forecastPrecoFechado';
 import { useCriarCotacao } from './ForecastCriarCotacao';
 import { useDecisoesDaQuinzena } from './ForecastDecisaoCompra';
+import ForecastPoDiretaCotados, { avisosDeDivergencia, cotadoEmKg, grupoDoCotado } from './ForecastPoDiretaCotados';
 import { dataBr, kgBr } from './forecastPainel';
 
 // "Enviar Ordem de Compra" de itens de PRECO FECHADO, direto do Relatorio de compras (sem cotacao). Mesmo desenho do modal da PO
@@ -112,6 +115,34 @@ export default function ForecastPoDiretaModal({ snapshotId, quinzena, itens, pos
   });
   const destinatarios = destinatariosQuery.data;
 
+  // PO conjunta: itens COTADOS da quinzena que podem ir junto (proposta vencedora do mesmo fornecedor). So consulta depois de os
+  // destinatarios passarem (o fornecedor ja esta validado); falha na consulta so esconde o bloco, nunca trava a PO. Sempre fresca.
+  const cotadosQuery = useQuery({
+    queryKey: forecastPoDiretaKeys.cotados(snapshotId, productIds),
+    queryFn: () => getForecastPoCotadosElegiveis(snapshotId, productIds),
+    enabled: destinatariosQuery.isSuccess,
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const cotadosLista = cotadosQuery.data?.cotados ?? [];
+  const [cotadosMarcados, setCotadosMarcados] = useState<ReadonlySet<number>>(() => new Set());
+  // So vale o marcado que ainda e elegivel na lista atual e tem proposta vencedora (o servidor revalida de novo no envio).
+  const cotadosDoEnvio = cotadosLista.filter((c) => c.elegivel && c.quoteResponseId !== null && cotadosMarcados.has(c.productId));
+  const vagas = Math.max(0, PO_ITENS_MAX - itens.length - cotadosDoEnvio.length);
+  // A PO e da proposta inteira: marcar um item marca todos os da mesma cotacao (e desmarcar desmarca todos).
+  const alternarCotado = (productId: number) => {
+    const grupo = grupoDoCotado(cotadosLista, productId).map((c) => c.productId);
+    if (grupo.length === 0) return;
+    setCotadosMarcados((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(productId)) for (const id of grupo) novo.delete(id);
+      else for (const id of grupo) novo.add(id);
+      return novo;
+    });
+  };
+
   const lastAutoTextRef = useRef('');
   const userTouchedRef = useRef(false);
   const initialAppliedRef = useRef(false);
@@ -167,13 +198,39 @@ export default function ForecastPoDiretaModal({ snapshotId, quinzena, itens, pos
       totais.set(moeda, (totais.get(moeda) ?? 0) + Math.round(lida.valor * (preco.valorPorKg as number) * 100) / 100);
     }
   }
+  // Itens cotados marcados entram no total pela proposta vencedora (so os em kg; so conferencia, nunca viaja).
+  for (const c of cotadosDoEnvio) {
+    if (cotadoEmKg(c) && c.quantidade !== null && c.preco !== null) {
+      const moeda = c.moeda ?? '';
+      totais.set(moeda, (totais.get(moeda) ?? 0) + Math.round(c.quantidade * c.preco * 100) / 100);
+    }
+  }
   const totalEstimado = [...totais.entries()].map(([moeda, v]) => moedaBr(Math.round(v * 100) / 100, moeda)).join(' + ');
+  const avisosDeCotados = avisosDeDivergencia(
+    itens.map((i) => ({ moeda: precoDe(i)?.moeda, incoterm: precoDe(i)?.incoterm })),
+    cotadosDoEnvio,
+  );
+
+  // O assunto padrao acompanha os itens cotados marcados enquanto a pessoa nao editou o assunto.
+  const assuntoEditadoRef = useRef(false);
+  const chaveCotadosMarcados = cotadosDoEnvio.map((c) => c.productId).join(',');
+  useEffect(() => {
+    if (assuntoEditadoRef.current) return;
+    const nomesCotados = cotadosLista.filter((c) => chaveCotadosMarcados.split(',').includes(String(c.productId))).map((c) => c.productName);
+    setPoSubject(assuntoPadraoDaPo([...itens.map((i) => i.item || 'SQ Quimica'), ...nomesCotados]));
+    // `itens` e `cotadosLista` so mudam junto com a chave dos marcados ou na abertura (o modal nasce a cada PO).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chaveCotadosMarcados]);
 
   const envio = useMutation({
     mutationFn: () => {
       if (!todasValidas) throw new Error('Corrija as quantidades.');
       return postForecastPoPrecoFechado(snapshotId, {
         itens: lidas.map(({ item, lida }) => ({ productId: item.productId as number, quantidadeKg: lida.ok ? lida.valor : 0 })),
+        // So manda `cotados` quando ha item marcado: sem eles o corpo e o mesmo de sempre (e funciona com backend antigo).
+        ...(cotadosDoEnvio.length > 0
+          ? { cotados: cotadosDoEnvio.map((c) => ({ productId: c.productId, quoteResponseId: c.quoteResponseId as number })) }
+          : {}),
         chaveEnvio: chaveRef.current,
         subject: poSubject,
         message: poMessage,
@@ -264,7 +321,7 @@ export default function ForecastPoDiretaModal({ snapshotId, quinzena, itens, pos
               <p id="poQuantidadeDica" className={primeiraLida.ok ? 'cmp-po__dica' : 'cmp-po__contador cmp-po__contador--excedido'}>
                 {primeiraLida.ok ? 'Soma à Qtd. final (sistema) do item. Pode ajustar.' : primeiraLida.erro}
               </p>
-              {primeiraLida.ok && itens[0] && precoDe(itens[0])?.estado === 'ok' && (
+              {primeiraLida.ok && itens[0] && precoDe(itens[0])?.estado === 'ok' && cotadosDoEnvio.length === 0 && (
                 <p className="cmp-po__dica" data-testid="po-total">
                   Valor total estimado: <strong className="cmp-mono">{totalEstimado}</strong> ({kgBr(primeiraLida.valor)} kg ×{' '}
                   {moedaBr(precoDe(itens[0])?.valorPorKg as number, precoDe(itens[0])?.moeda ?? null)}/kg)
@@ -333,6 +390,20 @@ export default function ForecastPoDiretaModal({ snapshotId, quinzena, itens, pos
           </div>
         )}
 
+        <ForecastPoDiretaCotados
+          cotados={cotadosLista}
+          selecionados={cotadosMarcados}
+          onAlternar={alternarCotado}
+          desabilitado={envio.isPending}
+          vagas={vagas}
+          avisos={avisosDeCotados}
+        />
+        {unico && cotadosDoEnvio.length > 0 && totalEstimado !== '' && (
+          <p className="cmp-po__dica" data-testid="po-total">
+            Valor total estimado (item de preço fechado + cotados): <strong className="cmp-mono">{totalEstimado}</strong>
+          </p>
+        )}
+
         <div data-testid="po-recipients" className="cmp-po__destinatarios">
           {destinatariosQuery.isLoading && <p className="cmp-po__destinatarios-estado">Carregando destinatários…</p>}
           {destinatariosQuery.isError && (
@@ -362,7 +433,15 @@ export default function ForecastPoDiretaModal({ snapshotId, quinzena, itens, pos
           <label className="field-label" htmlFor="poSubject">
             Assunto
           </label>
-          <input id="poSubject" className="input" value={poSubject} onChange={(e) => setPoSubject(e.target.value)} />
+          <input
+            id="poSubject"
+            className="input"
+            value={poSubject}
+            onChange={(e) => {
+              assuntoEditadoRef.current = true;
+              setPoSubject(e.target.value);
+            }}
+          />
         </div>
 
         <AnexosPdfDaPo anexos={anexos} onChange={setAnexos} onErro={setErro} desabilitado={envio.isPending} />

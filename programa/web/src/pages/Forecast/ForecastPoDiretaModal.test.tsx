@@ -503,3 +503,254 @@ describe('ForecastPoDiretaModal - varios PDFs no envio', () => {
     expect(scope.queryByText(/um e-mail e um PDF/)).toBeNull();
   });
 });
+
+// PO conjunta: item cotado do mesmo fornecedor no mesmo envio (dados sinteticos).
+describe('ForecastPoDiretaModal - itens cotados do mesmo fornecedor', () => {
+  const URL_COTADOS = '/v1/forecast/snapshots/7/po-preco-fechado/cotados-elegiveis?productIds=42';
+  const cotado = (over: Record<string, unknown> = {}) => ({
+    productId: 50,
+    productName: 'PRODUTO COTADO',
+    quoteRequestId: 70,
+    requestCode: 'COT-TESTE-70',
+    quoteResponseId: 700,
+    elegivel: true,
+    motivo: null,
+    quantidade: 5000,
+    unidade: 'KG',
+    preco: 1.5,
+    moeda: 'USD',
+    incoterm: 'FOB',
+    ...over,
+  });
+  const naoElegivel = cotado({
+    productId: 51,
+    productName: 'OUTRO PRODUTO COTADO',
+    quoteResponseId: null,
+    elegivel: false,
+    motivo: 'A cotação ainda não tem proposta vencedora. Defina o vencedor na Comparação.',
+    quantidade: null,
+    preco: null,
+    moeda: null,
+    incoterm: null,
+  });
+  const precoFixo = (over: Record<string, unknown> = {}) => ({ estado: 'ok', valorPorKg: 2, moeda: 'USD', incoterm: 'CFR', validoAte: '2099-12-31', ...over });
+  const servirCotados = (lista: unknown[]) =>
+    get.mockImplementation((async (url: string) =>
+      url.includes('/cotados-elegiveis') ? { data: { fornecedor: 'FORNECEDOR SINTETICO', cotados: lista } } : { data: destinatarios }) as never);
+  const marcar = async (s: Scope, nome = 'PRODUTO COTADO') => fireEvent.click(await s.findByLabelText(`Incluir ${nome} na PO`));
+  const corpoEnviado = () => post.mock.calls[0]![1] as Record<string, unknown>;
+
+  it('elegivel aparece marcavel (desmarcado) e o nao elegivel fica desabilitado com o motivo; quantidade e preco so para conferencia', async () => {
+    servirCotados([cotado(), naoElegivel]);
+    const { scope } = renderModal();
+    const bloco = await scope.findByTestId('po-cotados');
+    expect(get).toHaveBeenCalledWith(URL_COTADOS);
+    expect(within(bloco).getByText('Incluir item cotado do mesmo fornecedor')).toBeTruthy();
+
+    const ok = scope.getByLabelText('Incluir PRODUTO COTADO na PO') as HTMLInputElement;
+    expect(ok.disabled).toBe(false);
+    expect(ok.checked).toBe(false);
+    const bloqueado = scope.getByLabelText('Incluir OUTRO PRODUTO COTADO na PO') as HTMLInputElement;
+    expect(bloqueado.disabled).toBe(true);
+    expect(within(bloco).getByText(/ainda não tem proposta vencedora/)).toBeTruthy();
+    expect(bloqueado.getAttribute('aria-describedby')).toBeTruthy();
+
+    expect(within(bloco).getAllByText('COT-TESTE-70')).toHaveLength(2);
+    expect(within(bloco).getByText(/5\.000 kg/)).toBeTruthy();
+    expect(within(bloco).getByText(/US\$ 1,50\/kg · FOB/)).toBeTruthy();
+    // sem campo editavel de quantidade ou preco no bloco
+    expect(within(bloco).queryAllByRole('textbox')).toHaveLength(0);
+  });
+
+  it('sem nenhum item cotado na quinzena o bloco nem aparece', async () => {
+    servirCotados([]);
+    const { scope } = renderModal();
+    await scope.findByText(/FORNECEDOR SINTETICO/);
+    await waitFor(() => expect(get).toHaveBeenCalledWith(URL_COTADOS));
+    expect(scope.queryByTestId('po-cotados')).toBeNull();
+  });
+
+  it('marcar o cotado: o corpo traz `cotados` so com produto e proposta (nada de preco nem quantidade), e o assunto o inclui', async () => {
+    servirCotados([cotado()]);
+    const { scope } = renderModal();
+    await preparar(scope);
+    await marcar(scope);
+    await waitFor(() => expect((scope.getByLabelText('Assunto') as HTMLInputElement).value).toBe('Purchase Order - PRODUTO SINTETICO A, PRODUTO COTADO'));
+    await waitFor(() => expect(botaoEnviar(scope).disabled).toBe(false));
+    fireEvent.click(botaoEnviar(scope));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+
+    const corpo = corpoEnviado();
+    expect(corpo.itens).toEqual([{ productId: 42, quantidadeKg: 25000 }]);
+    expect(corpo.cotados).toEqual([{ productId: 50, quoteResponseId: 700 }]);
+    expect(Object.keys((corpo.cotados as object[])[0] as object).sort()).toEqual(['productId', 'quoteResponseId']);
+    expect(corpo.subject).toBe('Purchase Order - PRODUTO SINTETICO A, PRODUTO COTADO');
+  });
+
+  it('desmarcar volta ao corpo de hoje: sem a chave `cotados` e com o assunto original', async () => {
+    servirCotados([cotado()]);
+    const { scope } = renderModal();
+    await preparar(scope);
+    await marcar(scope);
+    await marcar(scope);
+    await waitFor(() => expect((scope.getByLabelText('Assunto') as HTMLInputElement).value).toBe('Purchase Order - PRODUTO SINTETICO A'));
+    await waitFor(() => expect(botaoEnviar(scope).disabled).toBe(false));
+    fireEvent.click(botaoEnviar(scope));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect('cotados' in corpoEnviado()).toBe(false);
+  });
+
+  it('sem marcar nada o corpo e identico ao de hoje (sem a chave `cotados`)', async () => {
+    servirCotados([cotado(), naoElegivel]);
+    const { scope } = renderModal();
+    await preparar(scope);
+    await scope.findByTestId('po-cotados');
+    await waitFor(() => expect(botaoEnviar(scope).disabled).toBe(false));
+    fireEvent.click(botaoEnviar(scope));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect('cotados' in corpoEnviado()).toBe(false);
+  });
+
+  it('assunto editado a mao nao e sobrescrito ao marcar o cotado', async () => {
+    servirCotados([cotado()]);
+    const { scope } = renderModal();
+    await scope.findByText(/FORNECEDOR SINTETICO/);
+    fireEvent.change(scope.getByLabelText('Assunto'), { target: { value: 'PO especial' } });
+    await marcar(scope);
+    expect((scope.getByLabelText('Assunto') as HTMLInputElement).value).toBe('PO especial');
+  });
+
+  it('moeda e incoterm diferentes: so AVISO (o envio continua liberado) e o total estimado sai por moeda', async () => {
+    controles.precos.set(42, precoFixo());
+    servirCotados([cotado({ moeda: 'EUR', incoterm: 'FOB' })]);
+    const { scope } = renderModal();
+    await preparar(scope);
+    await scope.findByTestId('po-cotados');
+    expect(scope.queryByText(/Moedas diferentes/)).toBeNull();
+
+    await marcar(scope);
+    expect(await scope.findByText('Moedas diferentes nesta PO (EUR e USD). O total estimado é mostrado por moeda.')).toBeTruthy();
+    expect(scope.getByText(/Incoterms diferentes nesta PO \(CFR e FOB\)/)).toBeTruthy();
+    const total = scope.getByTestId('po-total').textContent ?? '';
+    expect(total).toMatch(/US\$ 50\.000,00/);
+    expect(total).toMatch(/€ 7\.500,00/);
+    await waitFor(() => expect(botaoEnviar(scope).disabled).toBe(false));
+  });
+
+  it('mesma moeda e mesmo incoterm: nenhum aviso, e o total soma fixo + cotado', async () => {
+    controles.precos.set(42, precoFixo({ incoterm: 'FOB' }));
+    servirCotados([cotado()]);
+    const { scope } = renderModal();
+    await preparar(scope);
+    await marcar(scope);
+    await waitFor(() => expect(scope.getByTestId('po-total').textContent).toMatch(/US\$ 57\.500,00/));
+    expect(scope.queryByText(/Moedas diferentes|Incoterms diferentes/)).toBeNull();
+  });
+
+  it('falha ao consultar os cotados so esconde o bloco: a PO de preco fechado segue enviavel', async () => {
+    get.mockImplementation((async (url: string) => {
+      if (url.includes('/cotados-elegiveis')) throw new ApiError(500, { message: 'erro' }, 'erro');
+      return { data: destinatarios };
+    }) as never);
+    const { scope } = renderModal();
+    await preparar(scope);
+    await waitFor(() => expect(get).toHaveBeenCalledWith(URL_COTADOS));
+    expect(scope.queryByTestId('po-cotados')).toBeNull();
+    await waitFor(() => expect(botaoEnviar(scope).disabled).toBe(false));
+    fireEvent.click(botaoEnviar(scope));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    expect('cotados' in corpoEnviado()).toBe(false);
+  });
+
+  it('com o envio bloqueado (destinatarios recusados) nem consulta os cotados', async () => {
+    get.mockRejectedValue(new ApiError(409, { message: 'Este item já tem PO enviada.' }, 'Este item já tem PO enviada.'));
+    const { scope } = renderModal();
+    await scope.findByRole('alert');
+    expect(get).not.toHaveBeenCalledWith(expect.stringContaining('cotados-elegiveis'));
+  });
+
+  describe('grupo da cotacao: a PO e da proposta inteira', () => {
+    const par = () => [
+      cotado({ tambemCobre: [{ productId: 51, nome: 'OUTRO PRODUTO COTADO', snapshotId: 7, mesmaQuinzena: true }] }),
+      cotado({ productId: 51, productName: 'OUTRO PRODUTO COTADO', quoteResponseId: 700, tambemCobre: [{ productId: 50, nome: 'PRODUTO COTADO', snapshotId: 7, mesmaQuinzena: true }] }),
+    ];
+    const caixa = (s: Scope, nome: string) => s.getByLabelText(`Incluir ${nome} na PO`) as HTMLInputElement;
+
+    it('marcar um item marca todos os da mesma cotacao e o corpo leva os dois; desmarcar um desmarca todos', async () => {
+      servirCotados(par());
+      const { scope } = renderModal();
+      await preparar(scope);
+      await marcar(scope);
+      expect(caixa(scope, 'PRODUTO COTADO').checked).toBe(true);
+      expect(caixa(scope, 'OUTRO PRODUTO COTADO').checked).toBe(true);
+      expect(scope.getByText(/A PO cobre todos os itens desta cotação \(COT-TESTE-70\):/)).toBeTruthy();
+      await waitFor(() => expect(botaoEnviar(scope).disabled).toBe(false));
+      fireEvent.click(botaoEnviar(scope));
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      expect(corpoEnviado().cotados).toEqual([
+        { productId: 50, quoteResponseId: 700 },
+        { productId: 51, quoteResponseId: 700 },
+      ]);
+    });
+
+    it('desmarcar um do grupo desmarca os dois e o corpo volta ao de hoje', async () => {
+      servirCotados(par());
+      const { scope } = renderModal();
+      await preparar(scope);
+      await marcar(scope);
+      await marcar(scope, 'OUTRO PRODUTO COTADO');
+      expect(caixa(scope, 'PRODUTO COTADO').checked).toBe(false);
+      expect(caixa(scope, 'OUTRO PRODUTO COTADO').checked).toBe(false);
+      await waitFor(() => expect(botaoEnviar(scope).disabled).toBe(false));
+      fireEvent.click(botaoEnviar(scope));
+      await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+      expect('cotados' in corpoEnviado()).toBe(false);
+    });
+
+    it('cotacoes diferentes sao grupos independentes', async () => {
+      servirCotados([cotado(), cotado({ productId: 51, productName: 'OUTRO PRODUTO COTADO', quoteRequestId: 71, requestCode: 'COT-TESTE-71', quoteResponseId: 701 })]);
+      const { scope } = renderModal();
+      await preparar(scope);
+      await marcar(scope);
+      expect(caixa(scope, 'PRODUTO COTADO').checked).toBe(true);
+      expect(caixa(scope, 'OUTRO PRODUTO COTADO').checked).toBe(false);
+    });
+
+    const itensFixos = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ ...item, linha: 100 + i, n: 100 + i, productId: 1000 + i, item: `PRODUTO FIXO ${i + 1}` }) as unknown as ForecastItemRelatorio);
+
+    it('limite de 50 conta o grupo inteiro: com 49 itens fixos o grupo de 2 nao cabe; com 48 cabe', async () => {
+      servirCotados(par());
+      const cheio = renderModal(itensFixos(49));
+      await cheio.scope.findByTestId('po-cotados');
+      expect(caixa(cheio.scope, 'PRODUTO COTADO').disabled).toBe(true);
+      expect(caixa(cheio.scope, 'OUTRO PRODUTO COTADO').disabled).toBe(true);
+      expect(cheio.scope.getAllByText(/esta cotação leva 2 itens juntos/)).toHaveLength(2);
+      cheio.unmount();
+
+      const folga = renderModal(itensFixos(48));
+      await folga.scope.findByTestId('po-cotados');
+      expect(caixa(folga.scope, 'PRODUTO COTADO').disabled).toBe(false);
+      fireEvent.click(caixa(folga.scope, 'PRODUTO COTADO'));
+      expect(caixa(folga.scope, 'OUTRO PRODUTO COTADO').checked).toBe(true);
+    });
+
+    it('cotacao que cobre item de outra quinzena mostra o aviso no bloco', async () => {
+      servirCotados([cotado({ tambemCobre: [{ productId: 60, nome: 'PRODUTO DE OUTRA QUINZENA', snapshotId: 99, mesmaQuinzena: false }] })]);
+      const { scope } = renderModal();
+      expect(await scope.findByText(/também cobre itens de outra quinzena \(PRODUTO DE OUTRA QUINZENA\)/)).toBeTruthy();
+    });
+  });
+
+  it('o resultado com `cotados` volta ao pai intacto', async () => {
+    servirCotados([cotado()]);
+    const enviado = { ...resultado, cotados: [{ productId: 50, quoteRequestId: 70, requestCode: 'COT-TESTE-70', registro: 'ok' as const }] };
+    post.mockResolvedValue({ data: enviado });
+    const { scope, onEnviada } = renderModal();
+    await preparar(scope);
+    await marcar(scope);
+    await waitFor(() => expect(botaoEnviar(scope).disabled).toBe(false));
+    fireEvent.click(botaoEnviar(scope));
+    await waitFor(() => expect(onEnviada).toHaveBeenCalledWith(enviado));
+  });
+});

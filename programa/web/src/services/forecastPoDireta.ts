@@ -8,6 +8,11 @@ import { messageOf } from '@/services/quoteResponses';
 export const forecastPoDiretaKeys = {
   destinatarios: (snapshotId: number, productIds: readonly number[]) =>
     ['forecast', 'po-destinatarios', snapshotId, [...productIds].sort((a, b) => a - b).join(',')] as const,
+  /** Itens cotados que podem ir junto na PO (PO conjunta) dos itens de preco fechado `productIds`. */
+  cotados: (snapshotId: number, productIds: readonly number[]) =>
+    ['forecast', 'po-cotados', snapshotId, [...productIds].sort((a, b) => a - b).join(',')] as const,
+  /** Prefixo de todas as consultas de cotados (para invalidar depois de um envio). */
+  cotadosTodos: ['forecast', 'po-cotados'] as const,
 };
 
 /** Maximo de itens num envio (espelha FORECAST_PO_ITENS_MAX do backend). */
@@ -32,11 +37,59 @@ export async function getForecastPoDestinatarios(snapshotId: number, productIds:
 }
 
 /**
+ * Item COTADO da quinzena avaliado para ir na mesma PO dos itens de preco fechado do fornecedor (PO conjunta). Quantidade e
+ * preco vem da proposta VENCEDORA e so aparecem para conferencia: nada disso viaja no envio (so `productId` e `quoteResponseId`).
+ */
+export interface ForecastPoCotado {
+  productId: number;
+  productName: string;
+  quoteRequestId: number;
+  requestCode: string;
+  /** Proposta vencedora viva (nula quando nao ha). */
+  quoteResponseId: number | null;
+  elegivel: boolean;
+  /** Por que nao pode entrar na PO (nulo quando elegivel). */
+  motivo: string | null;
+  quantidade: number | null;
+  unidade: string | null;
+  preco: number | null;
+  moeda: string | null;
+  incoterm: string | null;
+  /**
+   * Outros itens que a proposta vencedora desta cotacao cobre e que tambem ficam como "PO enviada" (a PO e da proposta inteira).
+   * `mesmaQuinzena`: precisam ir no mesmo envio (grupo); os de outra quinzena so sao avisados. Ausente em backend antigo.
+   */
+  tambemCobre?: ForecastPoCotadoJunto[];
+}
+
+export interface ForecastPoCotadoJunto {
+  productId: number;
+  nome: string;
+  snapshotId: number;
+  mesmaQuinzena: boolean;
+}
+
+export interface ForecastPoCotadosElegiveis {
+  fornecedor: string;
+  cotados: ForecastPoCotado[];
+}
+
+export async function getForecastPoCotadosElegiveis(snapshotId: number, productIds: readonly number[]): Promise<ForecastPoCotadosElegiveis> {
+  const r = await api.get<{ data?: Partial<ForecastPoCotadosElegiveis> }>(
+    `/v1/forecast/snapshots/${snapshotId}/po-preco-fechado/cotados-elegiveis?productIds=${productIds.join(',')}`,
+  );
+  // Resposta sem `cotados` (backend antigo ou GET generico) vale lista vazia: o bloco simplesmente nao aparece.
+  return { fornecedor: r?.data?.fornecedor ?? '', cotados: Array.isArray(r?.data?.cotados) ? r.data.cotados : [] };
+}
+
+/**
  * Corpo do envio: o mesmo da PO ao fornecedor + os itens (um e-mail e um PDF para todos; mesmo fornecedor) e a chave de
  * idempotencia (uma por tentativa). Com varios itens a chave fica em ate 50 caracteres (a de cada PO e derivada dela).
+ * `cotados` (opcional): itens cotados do mesmo fornecedor que vao no mesmo e-mail; so e enviado quando ha item marcado.
  */
 export type ForecastPoDiretaCorpo = {
   itens: Array<{ productId: number; quantidadeKg: number }>;
+  cotados?: Array<{ productId: number; quoteResponseId: number }>;
   chaveEnvio: string;
   subject?: string;
   message?: string;
@@ -62,11 +115,21 @@ export interface ForecastPoDiretaItemEnviado {
   statusDaDecisao: string | null;
 }
 
+export interface ForecastPoDiretaCotadoEnviado {
+  productId: number;
+  quoteRequestId: number;
+  requestCode: string;
+  /** `pendente` = o e-mail saiu, mas marcar a cotacao como "PO enviada" falhou (conferir). */
+  registro: 'ok' | 'pendente';
+}
+
 export interface ForecastPoDiretaEnviada {
   purchaseOrderId: number;
   purchaseOrderIds: number[];
   /** Um item por PO do envio, na ordem pedida. */
   itens: ForecastPoDiretaItemEnviado[];
+  /** Itens cotados que foram junto no e-mail (PO conjunta). Ausente em backend antigo; vazio na repeticao (`jaEnviada`). */
+  cotados?: ForecastPoDiretaCotadoEnviado[];
   /** `true` quando a mesma chave ja estava enviada: nada foi enviado nem somado de novo. */
   jaEnviada: boolean;
   /** `pendente` = o e-mail saiu, mas o registro de algum item na quinzena falhou (conferir). */

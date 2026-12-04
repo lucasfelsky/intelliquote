@@ -24,9 +24,12 @@ import {
 import { EMAIL_LOGO_CID } from '../src/mailer/emailLogo';
 import { sendAndLog } from '../src/mailer/MailerService';
 import { renderPoFromTemplate } from '../src/mailer/renderQuotePo';
+import { prisma } from '../src/lib/prisma';
 import { AuditLogService } from '../src/services/AuditLogService';
+import { ForecastCotacaoVinculoService } from '../src/services/ForecastCotacaoVinculoService';
 import {
   prepararAnexosDaPo,
+  registrarPoDaCotacao,
   sendPurchaseOrderEmail,
   type QuotePurchaseOrderPayload,
 } from '../src/services/PurchaseOrderEmailService';
@@ -231,5 +234,32 @@ describe('prepararAnexosDaPo', () => {
       'anexo-5.pdf',
     ]);
     expect(preparados.reduce((acc, a) => acc + a.content.length, 0)).toBe(PO_MAX_TOTAL_ATTACHMENT_BYTES);
+  });
+});
+
+// Trecho "marcar a cotacao + levar a decisao a 'po'" extraido de sendPurchaseOrderEmail; a PO conjunta do Forecast o reutiliza.
+describe('registrarPoDaCotacao', () => {
+  const updateMock = prisma.quoteRequest.update as unknown as Mock;
+  const registrarMock = ForecastCotacaoVinculoService.registrarPoEnviada as unknown as Mock;
+
+  it('marca purchaseOrderSentAt e registra a PO no Forecast com a proposta e o usuario; devolve true', async () => {
+    updateMock.mockResolvedValue({});
+    registrarMock.mockResolvedValue({ atualizadas: 1 });
+    await expect(registrarPoDaCotacao(50, 500, 9)).resolves.toBe(true);
+    expect(updateMock).toHaveBeenCalledWith({ where: { id: 50 }, data: { purchaseOrderSentAt: expect.any(Date) } });
+    expect(registrarMock).toHaveBeenCalledWith(50, 9, 500);
+  });
+
+  it('falha ao marcar a cotacao: nao lanca, ainda registra no Forecast e devolve false', async () => {
+    updateMock.mockRejectedValue(new Error('banco fora'));
+    registrarMock.mockResolvedValue({ atualizadas: 0 });
+    await expect(registrarPoDaCotacao(50, null, null)).resolves.toBe(false);
+    expect(registrarMock).toHaveBeenCalledWith(50, null, null);
+  });
+
+  it('falha ao registrar no Forecast: nao lanca e devolve false', async () => {
+    updateMock.mockResolvedValue({});
+    registrarMock.mockRejectedValue(new Error('banco fora'));
+    await expect(registrarPoDaCotacao(50, 500, 9)).resolves.toBe(false);
   });
 });
