@@ -50,6 +50,11 @@ describe('Forecast refino visual: guardas de CSS da revisao', () => {
     expect(css).toContain('.fcr-limite__prazos { display: flex; flex-direction: column; }');
   });
 
+  it('painel: interruptor indisponível do menu Filtros fica esmaecido', () => {
+    expect(css).toContain('.fc-filtros-menu__painel .fc-chave[aria-disabled="true"] { opacity: .55; cursor: not-allowed; background: transparent; }');
+    expect(css).not.toContain('fc-filtros--analise');
+  });
+
   it('o motivo do Cotar (icone) nao estica ate a largura da celula', () => {
     expect(css).toContain('.fgc-motivo-chip { align-self: flex-start; }');
   });

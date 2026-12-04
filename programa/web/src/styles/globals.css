@@ -16086,7 +16086,7 @@ i.fc-status--preco { background: var(--info); }
 }
 /* Texto longo nunca vaza do balao de avisos. */
 .fc-avisos__item > div { min-width: 0; overflow-wrap: anywhere; }
-/* Forecast, Painel: botao "Filtros" com balao das duas chaves, icone de legenda e selo de relogio (refino visual, etapa 5). */
+/* Forecast, Painel: botao "Filtros" com balao das tres chaves, icone de legenda e selo de relogio (refino visual, etapa 5). */
 .fc-filtros-menu { position: relative; }
 .fc-card:has(.fc-filtros-menu__painel) { overflow: visible; }
 .fc-pagina .fc-filtros-menu__botao {
@@ -16105,6 +16105,7 @@ i.fc-status--preco { background: var(--info); }
 }
 .fc-filtros-menu__painel .fc-chave { width: 100%; justify-content: flex-start; height: auto; }
 .fc-filtros-menu__painel .fc-chave:hover { background: var(--hover-tint); }
+.fc-filtros-menu__painel .fc-chave[aria-disabled="true"] { opacity: .55; cursor: not-allowed; background: transparent; }
 .fc-filtros-menu__rotulo { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; text-align: left; }
 .fc-filtros-menu__rotulo svg { flex: none; color: var(--ink-soft); }
 .fc-filtros-menu__painel .fc-filtro__conta { margin-left: auto; }
