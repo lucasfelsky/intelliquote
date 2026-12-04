@@ -13,10 +13,19 @@ import {
   type ForecastPrazoRealEstatistica,
   type ForecastPrazoRealFonte,
 } from '@/services/forecastFontes';
-import { diferencaDias, diferencaTexto, ordenarFontes, textoIndisponivel, textoPrazoReal } from './forecastFontes';
+import {
+  diferencaDias,
+  diferencaTexto,
+  fornecedorPorFonte,
+  ordenarFontes,
+  textoFontesSemFornecedor,
+  textoIndisponivel,
+  textoPrazoReal,
+} from './forecastFontes';
 import { contarSemPais, opcoesDePais, paisPorFonte, textoFontesSemPais } from './forecastOcasioes';
 import { LEAD_TIME_MAX_DIAS, lerLeadTime } from './forecastPendentes';
 import ForecastFontePais from './ForecastFontePais';
+import ForecastFonteFornecedor from './ForecastFonteFornecedor';
 import ForecastOcasioesPanel from './ForecastOcasioesPanel';
 import TabelaRolavel from './ForecastTabelaRolavel';
 
@@ -24,7 +33,7 @@ import TabelaRolavel from './ForecastTabelaRolavel';
 export type AbaFontes = 'fontes' | 'ocasioes';
 
 interface Props {
-  /** admin/comprador editam o lead time (PATCH /forecast/sources/:id); os demais so leem. */
+  /** admin/comprador editam lead time, pais e fornecedor (PATCH /forecast/sources/:id); os demais so leem. */
   podeEditar: boolean;
   /** Padrao `fontes`. */
   abaInicial?: AbaFontes;
@@ -89,6 +98,10 @@ function Conteudo({ dados, podeEditar }: { dados: ForecastPrazoReal; podeEditar:
         ),
       )
     : null;
+  const fornecedores = useMemo(() => fornecedorPorFonte(lista.data), [lista.data]);
+  const avisoSemFornecedor = fornecedores
+    ? textoFontesSemFornecedor(fontes.filter((f) => !fornecedores.get(f.sourceId)).length)
+    : null;
 
   const salvar = useMutation({
     mutationFn: ({ id, dias }: { id: number; dias: number; nome: string }) => patchForecastSourceLeadTime(id, dias),
@@ -144,6 +157,7 @@ function Conteudo({ dados, podeEditar }: { dados: ForecastPrazoReal; podeEditar:
     <>
       <p className="fcd-dica">{textoTopo(dados)}</p>
       {avisoSemPais && <p className="fcd-dica">{avisoSemPais}</p>}
+      {avisoSemFornecedor && <p className="fcd-dica">{avisoSemFornecedor}</p>}
       {lista.isError && <p className="fcd-dica">Não foi possível carregar o país das fontes.</p>}
       {!dados.disponivel && (
         <p className="fcd-dica" role="status">
@@ -167,6 +181,7 @@ function Conteudo({ dados, podeEditar }: { dados: ForecastPrazoReal; podeEditar:
             <tr>
               <th scope="col">Fonte</th>
               <th scope="col">País</th>
+              <th scope="col">Fornecedor</th>
               <th scope="col">Lead time cadastrado</th>
               <th scope="col">Desembaraço</th>
               <th scope="col">Prazo real PO → ETA FINAL</th>
@@ -190,6 +205,15 @@ function Conteudo({ dados, podeEditar }: { dados: ForecastPrazoReal; podeEditar:
                       countryCode={paises ? (paises.get(f.sourceId) ?? null) : undefined}
                       podeEditar={podeEditar}
                       opcoes={opcoesPais}
+                      onSalvo={setAviso}
+                    />
+                  </td>
+                  <td>
+                    <ForecastFonteFornecedor
+                      sourceId={f.sourceId}
+                      nome={f.nome}
+                      fornecedor={fornecedores ? (fornecedores.get(f.sourceId) ?? null) : undefined}
+                      podeEditar={podeEditar}
                       onSalvo={setAviso}
                     />
                   </td>

@@ -146,12 +146,12 @@ describe('F13-E: Fontes e lead time', () => {
   it('o botao Editar fica na celula do lead time (como no board) e a coluna Acao (vazia no board) deixou de existir', async () => {
     comClient(<ForecastFontesModal podeEditar onFechar={vi.fn()} />);
     const linha = (await screen.findByRole('rowheader', { name: 'FONTE A' })).closest('tr') as HTMLElement;
-    const celulas = within(linha).getAllByRole('cell');
-    const leadTime = celulas[1] as HTMLElement;
+    // localiza a celula pelo botao Editar (nao por indice fixo: a coluna Fornecedor foi adicionada apos Pais)
+    const leadTime = within(linha).getByRole('button', { name: 'Editar lead time de FONTE A' }).closest('td') as HTMLElement;
     expect(within(leadTime).getByRole('button', { name: 'Editar lead time de FONTE A' })).toBeTruthy();
     expect(leadTime.textContent).toContain('60 dias');
     expect(screen.queryByRole('columnheader', { name: 'Ação' })).toBeNull();
-    expect(screen.getAllByRole('columnheader')).toHaveLength(9); // + Prontidão → ETA FINAL (real)
+    expect(screen.getAllByRole('columnheader')).toHaveLength(10); // + Prontidão → ETA FINAL (real) + Fornecedor (coluna adicionada após País)
     expect(screen.getByRole('table', { name: 'Lead time cadastrado e prazo real por fonte' }).className).toBe('table');
   });
 

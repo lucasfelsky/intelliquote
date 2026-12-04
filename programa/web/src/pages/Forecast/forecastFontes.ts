@@ -55,3 +55,36 @@ export function textoIndisponivel(motivo: ForecastPrazoRealMotivo | null, label:
   }
   return 'Importe uma quinzena pelos relatórios DBCorp para ver o prazo real.';
 }
+
+export interface FornecedorDaFonte {
+  id: number;
+  name: string;
+}
+
+/**
+ * Fornecedor do IntelliQuote de cada fonte (`GET /forecast/sources`), por id da fonte. Mesmo contrato de `paisPorFonte`:
+ * lista que nao e array = `null` (indisponivel). Sem `supplier` mas com `supplierId` = nome provisorio; sem nenhum = `null`.
+ */
+export function fornecedorPorFonte(lista: unknown): Map<number, FornecedorDaFonte | null> | null {
+  if (!Array.isArray(lista)) return null;
+  const mapa = new Map<number, FornecedorDaFonte | null>();
+  for (const item of lista as Array<{ id?: unknown; supplierId?: unknown; supplier?: unknown }>) {
+    if (!item || typeof item.id !== 'number') continue;
+    const s = item.supplier as { id?: unknown; name?: unknown } | null | undefined;
+    if (s && typeof s === 'object' && typeof s.id === 'number' && typeof s.name === 'string' && s.name.trim() !== '') {
+      mapa.set(item.id, { id: s.id, name: s.name });
+    } else if (typeof item.supplierId === 'number') {
+      mapa.set(item.id, { id: item.supplierId, name: `Fornecedor #${item.supplierId}` });
+    } else {
+      mapa.set(item.id, null);
+    }
+  }
+  return mapa;
+}
+
+export function textoFontesSemFornecedor(n: number): string | null {
+  if (n <= 0) return null;
+  return n === 1
+    ? '1 fonte sem fornecedor do IntelliQuote: o Enviar PO não funciona para os itens dela.'
+    : `${n} fontes sem fornecedor do IntelliQuote: o Enviar PO não funciona para os itens delas.`;
+}
