@@ -144,10 +144,13 @@ export function textoMostrando(
   visao: VisaoRelatorio,
   diasCritico: number,
   soComAnalise = false,
+  busca = '',
 ): string {
   const faixa = filtro === 'todas' ? 'todas as faixas' : rotuloUrgencia(filtro, diasCritico);
   const analise = soComAnalise ? ' · só com análise forecast preenchida' : '';
-  return `Mostrando ${n} de ${total} ${total === 1 ? 'item' : 'itens'} · ${faixa}${analise} · ${visao === 'urgencia' ? 'por urgência' : 'por fonte'}`;
+  const termo = busca.trim();
+  const recorte = termo ? ` · busca “${termo}”` : '';
+  return `Mostrando ${n} de ${total} ${total === 1 ? 'item' : 'itens'} · ${faixa}${analise}${recorte} · ${visao === 'urgencia' ? 'por urgência' : 'por fonte'}`;
 }
 
 /** Faixas que ganham botao de filtro: com N = 0 a faixa "Ruptura em ate N dias" nao existe. */

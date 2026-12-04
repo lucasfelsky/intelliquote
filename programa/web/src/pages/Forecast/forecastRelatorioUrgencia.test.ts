@@ -179,6 +179,16 @@ describe('ordem e filtro', () => {
     expect(textoMostrando(1, 4, 'atrasado', 'urgencia', 15)).toBe('Mostrando 1 de 4 itens · Atrasado · por urgência');
     expect(textoMostrando(1, 1, 'critico', 'fonte', 15)).toBe('Mostrando 1 de 1 item · Ruptura em até 15 dias · por fonte');
   });
+
+  it('linha "Mostrando" com busca: o termo entra antes da visão', () => {
+    expect(textoMostrando(1, 4, 'todas', 'urgencia', 15, false, 'ácido')).toBe(
+      'Mostrando 1 de 4 itens · todas as faixas · busca “ácido” · por urgência',
+    );
+    expect(textoMostrando(1, 4, 'atrasado', 'fonte', 15, true, '  c0001 ')).toBe(
+      'Mostrando 1 de 4 itens · Atrasado · só com análise forecast preenchida · busca “c0001” · por fonte',
+    );
+    expect(textoMostrando(4, 4, 'todas', 'urgencia', 15, false, '   ')).toBe(textoMostrando(4, 4, 'todas', 'urgencia', 15));
+  });
 });
 
 describe('payload de backend antigo (modo legado)', () => {

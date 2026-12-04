@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
+import { Fragment, useDeferredValue, useEffect, useId, useRef, useState, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
+import { useInRouterContext, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import Spinner from '@/components/Spinner';
 import { Icon } from '@/components/icons';
@@ -36,6 +37,8 @@ import ForecastRelatorioGrupos, { PrincipalDoGrupo, SeloGrupo, SublinhasDoGrupo 
 import ForecastRelatorioSobDemanda from './ForecastRelatorioSobDemanda';
 import { APOIO_OCASIOES, PARAGRAFO_OCASIOES } from './forecastOcasioesRelatorio';
 import { d1, dataBr, inteiroBr, kgBr, mesAbrevDoAnoMes, STATUS_ROTULO } from './forecastPainel';
+import ForecastRelatorioCampoBusca from './ForecastRelatorioCampoBusca';
+import { casaBuscaRelatorio, PARAM_BUSCA_COMPRAS, textoSemResultadoBusca } from './forecastRelatorioBusca';
 import { useBaixarPlanilhaMacro } from './useBaixarPlanilhaMacro';
 import {
   APOIO_SEM_CONSUMO,
@@ -885,14 +888,39 @@ function SecaoSemConsumo({ itens }: { itens: ForecastItemSemConsumo[] }) {
 // A consulta unica das decisoes (1 GET) fica no provedor que envolve a tela toda: o filtro "so com analise forecast" e as
 // tabelas leem do mesmo mapa.
 export default function ForecastRelatorioCompras(props: Props) {
+  // Fora de um Router (testes isolados) a busca vale so na tela; dentro, o termo tambem vai para a URL.
+  const dentroDoRouter = useInRouterContext();
   return (
     <ProvedorDecisoesCompra snapshotId={props.snapshotId}>
-      <RelatorioComprasCorpo {...props} />
+      {dentroDoRouter ? <CorpoComBuscaNaUrl {...props} /> : <RelatorioComprasCorpo {...props} />}
     </ProvedorDecisoesCompra>
   );
 }
 
-function RelatorioComprasCorpo({ snapshotId, podeEditar = false }: Props) {
+// Termo da busca em `buscaCompras` (o `busca` e do Painel); replace para nao poluir o historico.
+function CorpoComBuscaNaUrl(props: Props) {
+  const [params, setParams] = useSearchParams();
+  const sincronizar = (texto: string) =>
+    setParams(
+      (atual) => {
+        const proximo = new URLSearchParams(atual);
+        if (texto) proximo.set(PARAM_BUSCA_COMPRAS, texto);
+        else proximo.delete(PARAM_BUSCA_COMPRAS);
+        return proximo;
+      },
+      { replace: true },
+    );
+  return (
+    <RelatorioComprasCorpo {...props} buscaInicial={params.get(PARAM_BUSCA_COMPRAS) ?? ''} aoSincronizarBusca={sincronizar} />
+  );
+}
+
+function RelatorioComprasCorpo({
+  snapshotId,
+  podeEditar = false,
+  buscaInicial,
+  aoSincronizarBusca,
+}: Props & { buscaInicial?: string; aoSincronizarBusca?: (texto: string) => void }) {
   const relatorio = useQuery({
     queryKey: forecastKeys.relatorio(snapshotId),
     queryFn: () => getForecastRelatorioCompras(snapshotId),
@@ -916,6 +944,25 @@ function RelatorioComprasCorpo({ snapshotId, podeEditar = false }: Props) {
   const botaoLancar = useRef<HTMLButtonElement>(null);
   // "Fora da lista de compra": as notas de apoio ficam recolhidas na tela e abertas no papel.
   const [foraAberto, setForaAberto] = useState(false);
+  // Busca por nome do item ou codigo DBCorp. `termo` (adiado) alimenta o filtro; o texto digitado fica no campo.
+  const [busca, setBusca] = useState(buscaInicial ?? '');
+  const termo = useDeferredValue(busca);
+  const inputBusca = useRef<HTMLInputElement>(null);
+  const limparBusca = () => {
+    setBusca('');
+    inputBusca.current?.focus();
+  };
+  // Debounce de 300 ms para a URL; so grava quando o termo difere do que a URL ja tem (nada no mount).
+  const urlDaBusca = useRef({ atual: buscaInicial ?? '', sincronizar: aoSincronizarBusca });
+  urlDaBusca.current.sincronizar = aoSincronizarBusca;
+  useEffect(() => {
+    if (!urlDaBusca.current.sincronizar || busca === urlDaBusca.current.atual) return undefined;
+    const timer = window.setTimeout(() => {
+      urlDaBusca.current.atual = busca;
+      urlDaBusca.current.sincronizar?.(busca);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [busca]);
 
   if (relatorio.isLoading) {
     return <Spinner />;
@@ -956,13 +1003,25 @@ function RelatorioComprasCorpo({ snapshotId, podeEditar = false }: Props) {
     (n, g) => n + g.itens.filter((i) => i.productId != null && idsComAnalise.has(i.productId)).length,
     0,
   );
-  const manter = soComAnalise ? (i: ForecastItemRelatorio) => i.productId != null && idsComAnalise.has(i.productId) : undefined;
+  const analiseOk = (i: ForecastItemRelatorio) => i.productId != null && idsComAnalise.has(i.productId);
+  const comBusca = termo.trim() !== '';
+  // Busca em AND com urgencia, "so com analise" e a visao (sem busca nem analise, `manter` fica indefinido).
+  const manter =
+    soComAnalise || comBusca
+      ? (i: ForecastItemRelatorio) => (!soComAnalise || analiseOk(i)) && casaBuscaRelatorio(i, termo)
+      : undefined;
   const itensDaFaixa = comUrgencia ? itensPorUrgencia(dados, filtro, manter) : [];
   const gruposDaFaixa = comUrgencia ? gruposFiltrados(dados, filtro, manter) : dados.grupos;
   // Com "Só com análise forecast" o relatório fica POR FONTE (e some a opção "Por urgência"): o trabalho com os itens decididos é por
   // fonte. A escolha anterior volta quando o filtro sai.
   const visaoEfetiva: VisaoRelatorio = soComAnalise ? 'fonte' : visao;
   const totalMostrado = visaoEfetiva === 'urgencia' ? itensDaFaixa.length : gruposDaFaixa.reduce((n, g) => n + g.itens.length, 0);
+  // Estado vazio: a busca so e a causa quando, sem ela, ainda haveria item (mesma faixa e mesmo "so com analise").
+  let totalSemBusca = 0;
+  if (comUrgencia && comBusca && totalMostrado === 0) {
+    const semBusca = soComAnalise ? analiseOk : undefined;
+    totalSemBusca = itensPorUrgencia(dados, filtro, semBusca).length;
+  }
 
   return (
     <>
@@ -1152,11 +1211,12 @@ function RelatorioComprasCorpo({ snapshotId, podeEditar = false }: Props) {
                 </button>
               ))}
             </div>
+            <ForecastRelatorioCampoBusca valor={busca} aoMudar={setBusca} inputRef={inputBusca} />
           </div>
         )}
         {comUrgencia && (
           <p className="fcr-mostrando" aria-live="polite">
-            {textoMostrando(totalMostrado, totais.itens, filtro, visaoEfetiva, diasCritico, soComAnalise)}
+            {textoMostrando(totalMostrado, totais.itens, filtro, visaoEfetiva, diasCritico, soComAnalise, termo)}
           </p>
         )}
         <button
@@ -1198,6 +1258,13 @@ function RelatorioComprasCorpo({ snapshotId, podeEditar = false }: Props) {
         <div className="empty-state">Nenhum item com demanda ≤ 0 nesta quinzena.</div>
       ) : !comUrgencia ? (
         dados.grupos.map((grupo) => <Grupo key={grupo.fonte} grupo={grupo} podeEditar={podeEditar} />)
+      ) : totalMostrado === 0 && totalSemBusca > 0 ? (
+        <div className="empty-state fcr-busca__vazio" role="status">
+          {textoSemResultadoBusca(termo, filtro !== 'todas' || soComAnalise)}{' '}
+          <button type="button" className="ghost-button" onClick={limparBusca}>
+            Limpar busca
+          </button>
+        </div>
       ) : totalMostrado === 0 ? (
         <div className="empty-state">
           {soComAnalise ? 'Nenhum item com análise forecast preenchida nesta faixa.' : 'Nenhum item nesta faixa.'}
