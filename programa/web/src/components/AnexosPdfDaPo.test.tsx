@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import {
   AnexosPdfDaPo,
@@ -36,6 +36,29 @@ const anexar = async (...arquivos: File[]) => {
   fireEvent.change(entrada(), { target: { files: arquivos } });
   await screen.findByRole('list', { name: 'PDFs anexados' });
 };
+
+// FileReader falso e deterministico: nao le bytes (o do jsdom conclui depois do teardown e estoura em
+// `@exodus/bytes toBase64`, derrubando o vitest com "Unhandled Error"). Dispara `onload` de forma assincrona.
+class FileReaderFalso {
+  result: string | null = null;
+  error: DOMException | null = null;
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  readAsDataURL(file: File) {
+    setTimeout(() => {
+      this.result = `data:application/pdf;base64,${file.name}`;
+      this.onload?.();
+    }, 0);
+  }
+}
+
+beforeEach(() => {
+  vi.stubGlobal('FileReader', FileReaderFalso);
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 describe('AnexosPdfDaPo', () => {
   it('o input aceita varios PDFs; escolher 2 lista os dois, com tamanho em MB e "Principal" so no 1o', async () => {
