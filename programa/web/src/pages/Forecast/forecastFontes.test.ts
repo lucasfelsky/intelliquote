@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ForecastPrazoRealEstatistica, ForecastPrazoRealFonte } from '@/services/forecastFontes';
-import { diferencaTexto, ordenarFontes, textoIndisponivel, textoPrazoReal } from './forecastFontes';
+import {
+  diferencaTexto,
+  fornecedorPorFonte,
+  ordenarFontes,
+  textoFontesSemFornecedor,
+  textoIndisponivel,
+  textoPrazoReal,
+} from './forecastFontes';
 
 const est = (media: number, over: Partial<ForecastPrazoRealEstatistica> = {}): ForecastPrazoRealEstatistica => ({
   chegadas: 12,
@@ -100,5 +107,35 @@ describe('textoIndisponivel', () => {
     expect(textoIndisponivel('quinzena_sem_historico', '11-1')).toBe(
       'A quinzena 11-1 foi importada antes do prazo real existir. Importe a próxima quinzena pelos relatórios DBCorp para ver o prazo real.',
     );
+  });
+});
+
+describe('fornecedorPorFonte', () => {
+  it('lista que nao e array = null (indisponivel)', () => {
+    expect(fornecedorPorFonte(undefined)).toBeNull();
+    expect(fornecedorPorFonte({ data: [] })).toBeNull();
+  });
+
+  it('usa o supplier quando vem, cai para supplierId com nome provisorio, senao null', () => {
+    const mapa = fornecedorPorFonte([
+      { id: 1, supplierId: 10, supplier: { id: 10, name: 'FORNECEDOR SINTETICO A' } },
+      { id: 2, supplierId: 11 },
+      { id: 3, supplierId: null, supplier: null },
+      { id: 4 },
+      { name: 'sem id' },
+    ]);
+    expect(mapa?.get(1)).toEqual({ id: 10, name: 'FORNECEDOR SINTETICO A' });
+    expect(mapa?.get(2)).toEqual({ id: 11, name: 'Fornecedor #11' });
+    expect(mapa?.get(3)).toBeNull();
+    expect(mapa?.get(4)).toBeNull();
+    expect(mapa?.size).toBe(4);
+  });
+});
+
+describe('textoFontesSemFornecedor', () => {
+  it('0 = null; 1 e plural', () => {
+    expect(textoFontesSemFornecedor(0)).toBeNull();
+    expect(textoFontesSemFornecedor(1)).toBe('1 fonte sem fornecedor do IntelliQuote: o Enviar PO não funciona para os itens dela.');
+    expect(textoFontesSemFornecedor(3)).toBe('3 fontes sem fornecedor do IntelliQuote: o Enviar PO não funciona para os itens delas.');
   });
 });
