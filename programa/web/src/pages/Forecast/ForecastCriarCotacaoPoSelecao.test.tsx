@@ -13,7 +13,8 @@ vi.mock('@/api/client', () => ({
   ApiError: class ApiError extends Error {},
 }));
 vi.mock('./ForecastGerarCotacao', () => ({ useVinculosDeCotacao: () => ({}) }));
-vi.mock('./ForecastDecisaoCompra', () => ({ useDecisoesDaQuinzena: () => ({ mapa: new Map() }) }));
+const decisoes = vi.hoisted(() => ({ mapa: new Map<number, unknown>() }));
+vi.mock('./ForecastDecisaoCompra', () => ({ useDecisoesDaQuinzena: () => ({ mapa: decisoes.mapa }) }));
 vi.mock('./ForecastCriarCotacaoPopup', () => ({ default: () => null }));
 vi.mock('./ForecastPrecoFechadoModal', () => ({ default: () => null }));
 
@@ -115,6 +116,7 @@ async function marcar(...nomes: string[]) {
 beforeEach(() => {
   vi.clearAllMocks();
   modal.props.length = 0;
+  decisoes.mapa = new Map();
   get.mockImplementation((async (path: string) => {
     if (path.endsWith('/precos-fechados')) {
       return {
@@ -136,6 +138,25 @@ describe('Enviar PO de varios itens selecionados', () => {
     expect(await screen.findByRole('button', { name: /Enviar PO \(1\)/ })).toBeTruthy();
     await marcar('ITEM A2');
     expect(await screen.findByRole('button', { name: /Enviar PO \(2\)/ })).toBeTruthy();
+  });
+
+  it('item com PO enviada (decisao em "po") fica fora da barra e do modal; a selecao continua livre', async () => {
+    decisoes.mapa = new Map([[2, { status: 'po', cotacao: null, statusDerivado: null }]]);
+    renderizar();
+    await marcar('ITEM A1', 'ITEM A2');
+    expect(screen.getByTestId('n-sel').textContent).toBe('2');
+    fireEvent.click(await screen.findByRole('button', { name: /Enviar PO \(1\)/ }));
+    const dialogo = await screen.findByRole('dialog', { name: 'Modal PO' });
+    expect(within(dialogo).getByTestId('itens-po').textContent).toBe('ITEM A1');
+  });
+
+  it('so itens com PO enviada selecionados: a barra nao oferece "Enviar PO", so "Criar cotação"', async () => {
+    decisoes.mapa = new Map([[1, { status: 'po', cotacao: null, statusDerivado: null }]]);
+    renderizar();
+    await marcar('ITEM A1');
+    await screen.findByRole('region', { name: 'Itens selecionados' });
+    expect(screen.queryByRole('button', { name: /Enviar PO/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Criar cotação/ })).toBeTruthy();
   });
 
   it('sem nenhum item elegivel o botao nao aparece (so "Criar cotacao")', async () => {

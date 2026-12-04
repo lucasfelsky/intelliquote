@@ -9,12 +9,14 @@ import { useVinculosDeCotacao } from './ForecastGerarCotacao';
 import ForecastVincularCotacaoModal from './ForecastVincularCotacaoModal';
 import { LinksDaCotacao } from './ForecastTrackingLinha';
 import { MOTIVO_FORA_CADASTRO } from './forecastGerarCotacaoRegras';
+import { MOTIVO_PO_ENVIADA, temPoEnviada } from './forecastTrackingRegras';
 
 // Acao da linha do relatorio de compras (E2, refeita na E6, tracking na E7): "Cotar" abre o pop-up "Criar cotacao" com este item
 // ja escolhido; "Continuar" aparece quando o item esta no rascunho da pessoa; com cotacao vinculada a linha mostra "Ver cotacao"
 // (e "Ver pedido" com a PO enviada), links que qualquer perfil de leitura ve. Quem so le nunca ve "Cotar"/"Continuar".
 // Item de PRECO FECHADO (selo congelado na quinzena) ganha tambem "Enviar PO": a PO vai ao fornecedor da fonte sem cotacao (modal
-// proprio, ver ForecastPoDiretaModal). Fica disponivel mesmo com PO ja enviada: a segunda PO soma na Qtd. final.
+// proprio, ver ForecastPoDiretaModal). Com status "PO enviada" o botao fica bloqueado (com o motivo): nao ha segunda PO na
+// quinzena e o servidor tambem recusa.
 
 interface Props {
   item: ForecastItemRelatorio;
@@ -28,6 +30,7 @@ export default function ForecastCotar({ item, fonte }: Props) {
   const vinculos = useVinculosDeCotacao();
   const [vinculoAberto, setVinculoAberto] = useState(false);
   const idMotivo = useId();
+  const idMotivoPo = useId();
   const productId = item.productId ?? null;
   const cotacao = productId !== null ? (decisoes?.mapa.get(productId)?.cotacao ?? null) : null;
   const links = cotacao ? <LinksDaCotacao cotacao={cotacao} nome={item.item} /> : null;
@@ -61,9 +64,31 @@ export default function ForecastCotar({ item, fonte }: Props) {
   // Item de preco fechado: a acao segue o estado do preco no cadastro (so quem edita consulta). Sem a lista de precos (carregando ou
   // falhou) mantem "Enviar PO": o backend valida de novo e o modal mostra o motivo.
   const estadoDoPreco = item.precoFixo === true ? ctx.precoFechado(productId)?.estado : undefined;
+  // Com PO ja enviada (cotacao vinculada, PO direta ou status congelado) o "Enviar PO" fica bloqueado, com o motivo visivel; o
+  // servidor tambem recusa (409). Vale ate para preco vencido/ausente: "Definir/Atualizar preco" nao leva a enviar PO.
+  const poEnviada = temPoEnviada(item.status, decisoes?.mapa.get(productId));
   const botaoPo =
     item.precoFixo === true ? (
-      estadoDoPreco === 'sem_valor' || estadoDoPreco === 'vencido' ? (
+      poEnviada ? (
+        <span className="fcq-acao">
+          <button
+            type="button"
+            className="ghost-button ghost-button--sm fcq-botao"
+            aria-label={`Enviar PO de ${item.item}`}
+            aria-disabled="true"
+            aria-describedby={idMotivoPo}
+            title={MOTIVO_PO_ENVIADA}
+          >
+            Enviar PO
+          </button>
+          <span id={idMotivoPo} className="fcr-so-leitor">
+            {MOTIVO_PO_ENVIADA}
+          </span>
+          <InfoPopover label="Por que não dá para enviar PO" tone="warning" className="fgc-motivo-chip" trigger={<Icon name="info" size={14} />}>
+            {MOTIVO_PO_ENVIADA}
+          </InfoPopover>
+        </span>
+      ) : estadoDoPreco === 'sem_valor' || estadoDoPreco === 'vencido' ? (
         <button
           type="button"
           className="ghost-button ghost-button--sm fcq-botao"

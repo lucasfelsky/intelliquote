@@ -84,6 +84,17 @@ export function statusDaLinha(
   return { origem: 'congelado', status: statusCongelado, rotulo: rotuloDoStatus(statusCongelado), tom: null };
 }
 
+export const MOTIVO_PO_ENVIADA =
+  'Este item já tem PO enviada nesta quinzena. Para não duplicar o pedido, o envio de outra PO está bloqueado.';
+
+/**
+ * O item ja tem PO enviada? Mesma regra do status mostrado (`statusDaLinha`), IGNORANDO o rascunho local: com o item no
+ * rascunho a celula mostra "Rascunho", mas a PO enviada continua valendo e o envio de outra PO segue bloqueado.
+ */
+export function temPoEnviada(statusCongelado: ForecastStatus, decisao: ForecastDecisao | undefined): boolean {
+  return statusDaLinha(statusCongelado, decisao, false).status === 'po';
+}
+
 export interface StatusDoPainel {
   classe: ForecastStatus;
   rotulo: string;

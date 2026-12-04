@@ -11,6 +11,7 @@ vi.mock('./ForecastDecisaoCompra', () => ({ useDecisoesDaQuinzena: () => control
 vi.mock('@/components/InfoPopover', () => ({ InfoPopover: () => null }));
 
 import ForecastCotar from './ForecastCotar';
+import { MOTIVO_PO_ENVIADA } from './forecastTrackingRegras';
 
 const abrir = vi.fn();
 const abrirPoDireta = vi.fn();
@@ -95,6 +96,67 @@ describe('ForecastCotar - Enviar PO (preco fechado)', () => {
     };
     render(<ForecastCotar item={linha({ precoFixo: true })} fonte="FONTE A" />);
     expect(screen.getByRole('button', { name: 'Enviar PO de PRODUTO SINTETICO A' })).toBeTruthy();
+  });
+
+  describe('PO enviada bloqueia outro "Enviar PO" (o servidor tambem recusa)', () => {
+    const decisaoPo = { status: 'po', cotacao: null, statusDerivado: null };
+    const comDecisoes = (decisao: unknown) => {
+      controles.decisoes = { mapa: new Map([[42, decisao]]), carregando: false, erro: false };
+    };
+
+    function esperaBloqueado() {
+      const botao = screen.getByRole('button', { name: 'Enviar PO de PRODUTO SINTETICO A' });
+      expect(botao.getAttribute('aria-disabled')).toBe('true');
+      expect(botao.getAttribute('title')).toBe(MOTIVO_PO_ENVIADA);
+      expect(botao.getAttribute('aria-describedby')).toBeTruthy();
+      expect(screen.getAllByText(MOTIVO_PO_ENVIADA).length).toBeGreaterThan(0);
+      fireEvent.click(botao);
+      expect(abrirPoDireta).not.toHaveBeenCalled();
+    }
+
+    it('PO direta ja enviada (decisao em "po", sem cotacao): botao bloqueado, com motivo, sem abrir o modal', () => {
+      comDecisoes(decisaoPo);
+      render(<ForecastCotar item={linha({ precoFixo: true })} fonte="FONTE A" />);
+      esperaBloqueado();
+      expect(screen.getByRole('button', { name: 'Cotar PRODUTO SINTETICO A' })).toBeTruthy();
+    });
+
+    it('cotacao vinculada com PO enviada: botao bloqueado e o link "Ver pedido" continua', () => {
+      comDecisoes({ status: 'po', cotacao: { id: 5, requestCode: 'QR-20261117-ABC123', statusCotacao: 'po_enviada' } });
+      render(<ForecastCotar item={linha({ precoFixo: true })} fonte="FONTE A" />);
+      esperaBloqueado();
+      expect(screen.getByRole('link', { name: /Ver pedido/ })).toBeTruthy();
+    });
+
+    it('status "po" congelado da planilha: botao bloqueado', () => {
+      render(<ForecastCotar item={linha({ status: 'po', precoFixo: true })} fonte="FONTE A" />);
+      esperaBloqueado();
+    });
+
+    it('preco vencido ou sem valor com PO enviada: mostra o botao bloqueado, nao "Atualizar/Definir preço"', () => {
+      comDecisoes(decisaoPo);
+      precos.set(42, { productId: 42, estado: 'vencido', valorPorKg: 1.8, moeda: 'USD', incoterm: 'CFR', validoAte: '2026-11-01' });
+      render(<ForecastCotar item={linha({ precoFixo: true })} fonte="FONTE A" />);
+      esperaBloqueado();
+      expect(screen.queryByRole('button', { name: /Atualizar preço|Definir preço/ })).toBeNull();
+    });
+
+    it('item no rascunho com PO enviada continua bloqueado', () => {
+      comDecisoes(decisaoPo);
+      controles.ctx = { ...(contexto() as object), noRascunho: () => ({}) };
+      render(<ForecastCotar item={linha({ precoFixo: true })} fonte="FONTE A" />);
+      esperaBloqueado();
+      expect(screen.getByRole('button', { name: 'Continuar cotação de PRODUTO SINTETICO A' })).toBeTruthy();
+    });
+
+    it('item sem PO enviada (cotacao fechada) segue com o botao ativo', () => {
+      comDecisoes({ status: 'confirmado', cotacao: { id: 5, requestCode: 'QR-20261117-ABC123', statusCotacao: 'fechada' } });
+      render(<ForecastCotar item={linha({ precoFixo: true })} fonte="FONTE A" />);
+      const botao = screen.getByRole('button', { name: 'Enviar PO de PRODUTO SINTETICO A' });
+      expect(botao.getAttribute('aria-disabled')).toBeNull();
+      fireEvent.click(botao);
+      expect(abrirPoDireta).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('a acao segue o estado do preco (so quem edita consulta)', () => {

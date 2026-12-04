@@ -62,6 +62,18 @@ export interface PoConcluida {
   status: string | null;
 }
 
+export interface OpcoesReservaLote {
+  /**
+   * Recusa (409) se algum item do lote ja tem OUTRA PO 'enviando' ou 'enviada' na quinzena (chave diferente das do lote).
+   * A checagem roda na transacao, sob o advisory lock do item. Desligada por padrao (`reservar` e o lote simples nao mudam).
+   */
+  semOutraPoAtiva?: boolean;
+}
+
+/** Recusa de um item que ja tem PO enviada (ou em envio) na quinzena. */
+export const MENSAGEM_PO_JA_ENVIADA =
+  'Este item já tem PO enviada (ou em envio) nesta quinzena. Para não duplicar o pedido, o envio foi recusado.';
+
 function naoEncontrada(mensagem = 'Quinzena não encontrada.'): HttpError {
   return new HttpError(404, mensagem);
 }
@@ -85,7 +97,7 @@ export class ForecastPurchaseOrderService {
    * nenhuma. Cada item tem a propria `requestKey` (unica). A mesma lista repetida devolve as POs que ja existem (`jaExistia`);
    * uma chave ja usada com OUTRA lista de itens e 409 (nunca mistura PO nova com antiga).
    */
-  static async reservarLote(inputs: ReservaPoInput[]): Promise<PoLoteReservado> {
+  static async reservarLote(inputs: ReservaPoInput[], opcoes: OpcoesReservaLote = {}): Promise<PoLoteReservado> {
     if (inputs.length === 0) throw new HttpError(400, 'Escolha ao menos um item para a PO.');
     for (const input of inputs) {
       if (!quantidadeDaPoValida(input.quantityKg)) {
@@ -107,6 +119,25 @@ export class ForecastPurchaseOrderService {
 
     try {
       return await prisma.$transaction(async (tx) => {
+        if (opcoes.semOutraPoAtiva) {
+          // Mesma chave de lock do `concluir`: serializa as POs do mesmo item. Ordem crescente de produto evita deadlock entre
+          // dois lotes com itens em comum.
+          const produtos = [...new Set(inputs.map((i) => i.productId))].sort((a, b) => a - b);
+          for (const productId of produtos) {
+            await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`forecast:po:${snapshotId}:${productId}`}))`;
+          }
+          // As chaves do PROPRIO envio ficam de fora: o mesmo envio repetido segue o caminho idempotente (P2002 abaixo).
+          const outra = await tx.forecastPurchaseOrder.findFirst({
+            where: {
+              snapshotId,
+              productId: { in: produtos },
+              status: { in: ['enviando', 'enviada'] },
+              requestKey: { notIn: inputs.map((i) => i.requestKey) },
+            },
+            select: { id: true },
+          });
+          if (outra) throw new HttpError(409, MENSAGEM_PO_JA_ENVIADA);
+        }
         const pos: PoDoLote[] = [];
         for (const input of inputs) {
           const criada = await tx.forecastPurchaseOrder.create({
