@@ -299,7 +299,8 @@ describe('PUT /forecast/snapshots/:id/decisoes/:productId - validacao', () => {
   });
 });
 
-// E3: item de FORA da lista de compra so aceita quantidade com `incluidoManualmente: true` e sendo candidato a cotacao.
+// E3: item de FORA da lista de compra (com cadastro) so aceita quantidade com `incluidoManualmente: true`; sendo candidato a
+// cotacao (inclusive sem demanda, pela propria quantidade) entra como incluido de proposito; senao fica so registrado.
 describe('PUT /forecast/snapshots/:id/decisoes/:productId - incluidoManualmente (E3)', () => {
   const candidato = (over: Record<string, unknown> = {}) => ({
     productId: 43,
@@ -311,8 +312,8 @@ describe('PUT /forecast/snapshots/:id/decisoes/:productId - incluidoManualmente 
 
   beforeEach(() => {
     candidatoSpy = vi
-      .spyOn(ForecastSnapshotService, 'getCandidatoDoProduto')
-      .mockResolvedValue(candidato() as never);
+      .spyOn(ForecastSnapshotService, 'getReferenciaForaDaLista')
+      .mockResolvedValue({ candidato: candidato(), an: -120 } as never);
   });
 
   it('candidato valido + flag: cria a decisao, marca manuallyIncluded e audita incluidoManualmente (sem observacao)', async () => {
@@ -324,7 +325,7 @@ describe('PUT /forecast/snapshots/:id/decisoes/:productId - incluidoManualmente 
     expect(response.status).toBe(200);
     expect(response.body.data.acao).toBe('create');
     expect(response.body.data.decisao).toMatchObject({ productId: 43, quantidadeKg: 450, incluidoManualmente: true });
-    expect(candidatoSpy).toHaveBeenCalledWith(7, 43);
+    expect(candidatoSpy).toHaveBeenCalledWith(7, 43, 450);
     expect(tx.forecastPurchaseDecision.create.mock.calls[0][0].data).toMatchObject({
       snapshotId: 7,
       productId: 43,
@@ -340,7 +341,7 @@ describe('PUT /forecast/snapshots/:id/decisoes/:productId - incluidoManualmente 
   });
 
   it('candidato sem sugestao (sem falta) congela 0 na sugerida e o AN do motor na demanda', async () => {
-    candidatoSpy.mockResolvedValue(candidato({ quantidadeSugeridaKg: null, anMotorKg: 500 }) as never);
+    candidatoSpy.mockResolvedValue({ candidato: candidato({ quantidadeSugeridaKg: null, anMotorKg: 500 }), an: 500 } as never);
     const cookies = await loginAs('admin');
     const response = await request(app)
       .put(`${BASE}/43`)
@@ -350,8 +351,35 @@ describe('PUT /forecast/snapshots/:id/decisoes/:productId - incluidoManualmente 
     expect(tx.forecastPurchaseDecision.create.mock.calls[0][0].data).toMatchObject({ suggestedKg: 0, demandKg: 500 });
   });
 
-  it('flag em item que NAO e candidato (sem demanda, sem cadastro...) -> 400 e nada e gravado', async () => {
-    candidatoSpy.mockResolvedValue(null);
+  it.each<[string, number | null, number]>([
+    ['com AN do motor', 80, 80],
+    ['sem AN (sem lead time)', null, 0],
+  ])(
+    'item com linha mas que NAO e candidato (sem fonte, sem vinculo, 0 kg...) %s: grava sugerida 0, manuallyIncluded false e audita semDemanda',
+    async (_nome, an, demandaEsperada) => {
+      candidatoSpy.mockResolvedValue({ candidato: null, an } as never);
+      const cookies = await loginAs('admin');
+      const response = await request(app)
+        .put(`${BASE}/43`)
+        .set('Cookie', cookies)
+        .send({ quantidadeKg: 5, incluidoManualmente: true });
+      expect(response.status).toBe(200);
+      expect(response.body.data.acao).toBe('create');
+      expect(tx.forecastPurchaseDecision.create.mock.calls[0][0].data).toMatchObject({
+        productId: 43,
+        quantityKg: 5,
+        suggestedKg: 0,
+        demandKg: demandaEsperada,
+        manuallyIncluded: false,
+      });
+      const metadata = tx.auditLog.create.mock.calls[0][0].data.metadata;
+      expect(metadata).toMatchObject({ productId: 43, quantidadeKg: 5, semDemanda: true });
+      expect(metadata).not.toHaveProperty('incluidoManualmente');
+    },
+  );
+
+  it('flag em item SEM linha na quinzena (referencia nula) -> 400 e nada e gravado', async () => {
+    candidatoSpy.mockResolvedValue(null as never);
     const cookies = await loginAs('admin');
     const response = await request(app)
       .put(`${BASE}/43`)
@@ -427,7 +455,8 @@ describe('PUT /forecast/snapshots/:id/decisoes/:productId - incluidoManualmente 
   });
 });
 
-// Sem lead time NUNCA e candidato: com a regra real de candidatos (so o acesso ao banco/motor e trocado), a flag e recusada.
+// Sem lead time sem analise NUNCA e candidato; com a quantidade > 0 gravada ele passa a ser. Aqui roda a regra real de
+// candidatos (so o acesso ao banco/motor e trocado, e o spy recebe a quantidade que esta sendo gravada).
 describe('PUT /forecast/snapshots/:id/decisoes/:productId - incluidoManualmente em item sem lead time (E3)', () => {
   const base: LinhaParaRelatorio = {
     linha: 1,
@@ -445,31 +474,81 @@ describe('PUT /forecast/snapshots/:id/decisoes/:productId - incluidoManualmente 
     programacoes: [30, 0, 0, 0],
   };
 
-  it.each<[string, Partial<LinhaParaRelatorio>]>([
-    ['Q = 0, AN nulo (sem lead time) e programacao', { productId: 44 }],
-    ['codigo pendente de cadastro com Q <= 0', { productId: 44, AN: 100, AQ: 30, pendenteCadastro: 'sem_cadastro' }],
-  ])('%s -> 400 e nada e gravado', async (_nome, parcial) => {
+  it.each<[string, Partial<LinhaParaRelatorio>, number]>([
+    ['Q = 0, AN nulo (sem lead time) e programacao', { productId: 44 }, 0],
+    ['codigo pendente de cadastro com Q <= 0', { productId: 44, AN: 100, AQ: 30, pendenteCadastro: 'sem_cadastro' }, 100],
+  ])('%s: sem analise nao e candidato; com a quantidade > 0 vira candidato incluido (demanda = AN ?? 0)', async (_nome, parcial, demandaEsperada) => {
     const linhas = [{ ...base, ...parcial }];
     const q = { id: 7, label: '10-2', baseDate: '2099-01-15', half: 2, origin: 'planilha', hoje: '2099-01-20', linhas };
     const relatorio = montarRelatorioCompras(q, []);
-    const resultado = montarCandidatosCotacao(q, relatorio, { produtosComVinculoCatalogo: new Set([44]) });
-    expect(resultado.candidatos).toEqual([]);
-    expect(resultado.excluidos).toEqual([{ motivo: 'sem-lead-time', fonte: 'FONTE 001' }]);
+    const vinculos = new Set([44]);
+    const semAnalise = montarCandidatosCotacao(q, relatorio, { produtosComVinculoCatalogo: vinculos });
+    expect(semAnalise.candidatos).toEqual([]);
+    expect(semAnalise.excluidos).toEqual([{ motivo: 'sem-lead-time', fonte: 'FONTE 001' }]);
 
     prismaMock.forecastSnapshot.findFirst.mockResolvedValue({ id: 7, label: '10-2', products: [{ linha: 1, productId: 44 }] });
-    vi.spyOn(ForecastSnapshotService as unknown as { candidatosDaQuinzena: () => Promise<unknown> }, 'candidatosDaQuinzena').mockResolvedValue({
-      calc: q,
-      resultado,
-    });
+    const candidatosSpy = vi
+      .spyOn(
+        ForecastSnapshotService as unknown as {
+          candidatosDaQuinzena: (id: number, hoje: string | undefined, extra?: { productId: number; kg: number }) => Promise<unknown>;
+        },
+        'candidatosDaQuinzena',
+      )
+      .mockImplementation(async (_id, _hoje, extra) => ({
+        calc: q,
+        resultado: montarCandidatosCotacao(q, relatorio, {
+          produtosComVinculoCatalogo: vinculos,
+          analise: extra ? new Map([[extra.productId, extra.kg]]) : new Map(),
+        }),
+      }));
     const cookies = await loginAs('admin');
     const response = await request(app)
       .put(`${BASE}/44`)
       .set('Cookie', cookies)
       .send({ quantidadeKg: 30, incluidoManualmente: true });
-    expect(response.status).toBe(400);
-    expect(response.body.message).toBe('O item não está na lista de compra desta quinzena.');
-    expect(tx.forecastPurchaseDecision.create).not.toHaveBeenCalled();
-    expect(tx.auditLog.create).not.toHaveBeenCalled();
+    expect(response.status).toBe(200);
+    expect(candidatosSpy).toHaveBeenCalledWith(7, undefined, { productId: 44, kg: 30 });
+    expect(tx.forecastPurchaseDecision.create.mock.calls[0][0].data).toMatchObject({
+      productId: 44,
+      quantityKg: 30,
+      suggestedKg: 0,
+      demandKg: demandaEsperada,
+      manuallyIncluded: true,
+    });
+    expect(tx.auditLog.create.mock.calls[0][0].data.metadata).toMatchObject({ incluidoManualmente: true });
+  });
+
+  it('0 kg em item sem lead time: nao e candidato, grava como analise (manuallyIncluded false, semDemanda)', async () => {
+    const q = {
+      id: 7,
+      label: '10-2',
+      baseDate: '2099-01-15',
+      half: 2,
+      origin: 'planilha',
+      hoje: '2099-01-20',
+      linhas: [{ ...base, productId: 44 }],
+    };
+    const relatorio = montarRelatorioCompras(q, []);
+    prismaMock.forecastSnapshot.findFirst.mockResolvedValue({ id: 7, label: '10-2', products: [{ linha: 1, productId: 44 }] });
+    vi.spyOn(ForecastSnapshotService as unknown as { candidatosDaQuinzena: () => Promise<unknown> }, 'candidatosDaQuinzena').mockResolvedValue({
+      calc: q,
+      resultado: montarCandidatosCotacao(q, relatorio, {
+        produtosComVinculoCatalogo: new Set([44]),
+        analise: new Map([[44, 0]]),
+      }),
+    });
+    const cookies = await loginAs('admin');
+    const response = await request(app)
+      .put(`${BASE}/44`)
+      .set('Cookie', cookies)
+      .send({ quantidadeKg: 0, incluidoManualmente: true });
+    expect(response.status).toBe(200);
+    expect(tx.forecastPurchaseDecision.create.mock.calls[0][0].data).toMatchObject({
+      suggestedKg: 0,
+      demandKg: 0,
+      manuallyIncluded: false,
+    });
+    expect(tx.auditLog.create.mock.calls[0][0].data.metadata).toMatchObject({ semDemanda: true });
   });
 
   it('apagar decisao incluida de proposito audita incluidoManualmente', async () => {

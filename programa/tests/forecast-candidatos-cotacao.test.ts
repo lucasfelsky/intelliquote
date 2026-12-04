@@ -281,7 +281,140 @@ describe('agruparPorFonte', () => {
   });
 
   it('fonte sem candidatos aparece com a lista vazia', () => {
-    const r = agruparPorFonte({ candidatos: [], excluidos: [] }, 'FONTE Z');
-    expect(r).toEqual({ fonte: 'FONTE Z', fontes: [{ fonte: 'FONTE Z', itens: [] }], excluidos: [] });
+    const r = agruparPorFonte({ candidatos: [], excluidos: [], analiseSemCotacao: [] }, 'FONTE Z');
+    expect(r).toEqual({
+      fonte: 'FONTE Z',
+      fontes: [{ fonte: 'FONTE Z', itens: [] }],
+      excluidos: [],
+      analiseSemCotacao: [],
+    });
+  });
+
+  it('analiseSemCotacao segue a fonte pedida (sem diferenciar maiusculas)', () => {
+    const base = { candidatos: [], excluidos: [] };
+    const r = {
+      ...base,
+      analiseSemCotacao: [
+        { productId: 1, item: 'A', codigos: ['C1'], fonte: 'FONTE A', motivo: 'quantidade-zero' as const },
+        { productId: 2, item: 'B', codigos: ['C2'], fonte: 'fonte b', motivo: 'sem-vinculo-catalogo' as const },
+      ],
+    };
+    expect(agruparPorFonte(r, null).analiseSemCotacao.map((a) => a.productId)).toEqual([1, 2]);
+    expect(agruparPorFonte(r, 'FONTE B').analiseSemCotacao.map((a) => a.productId)).toEqual([2]);
+  });
+});
+
+// Analise forecast gravada (decisao do Painel) em item FORA da lista: vira candidato sem demanda ou sem lead time, nos limites
+// de fonte e vinculo (P4) e de quantidade > 0 (P5). Tudo sintetico.
+describe('montarCandidatosCotacao com analise gravada', () => {
+  const SEM_DEMANDA = { Q: 0, AG: 0, projecao: [100, 100, 100, 100, 100, 100] };
+  const linhasAnalise: LinhaParaRelatorio[] = [
+    linha({ linha: 3, productId: 1, item: 'NA LISTA', fonte: 'FONTE A' }),
+    linha({ linha: 20, productId: 20, item: 'PARADO SEM DEMANDA', fonte: 'FONTE A', U: 100, AN: 100, ...SEM_DEMANDA }),
+    linha({
+      linha: 21,
+      productId: 21,
+      item: 'PARADO SEM LEAD TIME',
+      fonte: 'FONTE A',
+      U: 100,
+      AN: null,
+      AQ: null,
+      ...SEM_DEMANDA,
+    }),
+    linha({ linha: 22, productId: 22, item: 'PARADO SEM FONTE', fonte: '', U: 100, AN: 100, ...SEM_DEMANDA }),
+    linha({ linha: 23, productId: 23, item: 'PARADO SEM VINCULO', fonte: 'FONTE A', U: 100, AN: 100, ...SEM_DEMANDA }),
+    // Grupo 40 (principal 40, membro 41): a linha do grupo entra na lista; o membro e comprado pela linha do grupo.
+    linha({ linha: 40, productId: 40, item: 'PRINCIPAL EM LISTA', fonte: 'FONTE A' }),
+    linha({ linha: 41, productId: 41, item: 'MEMBRO COMPRADO PELO GRUPO', fonte: 'FONTE A' }),
+  ];
+  const gruposAnalise: GrupoDeEquivalencia[] = [
+    { id: 7, nome: 'GRUPO NA LISTA', principalProductId: 40, productIds: [40, 41] },
+  ];
+  const vinculos = new Set([1, 20, 21, 22, 40, 41]);
+  const q2 = quinzena(linhasAnalise);
+  const relatorio2 = montarRelatorioCompras(q2, [], { grupos: gruposAnalise });
+  const rodar = (analise?: ReadonlyMap<number, number>) =>
+    montarCandidatosCotacao(q2, relatorio2, {
+      grupos: gruposAnalise,
+      produtosComVinculoCatalogo: vinculos,
+      ...(analise ? { analise } : {}),
+    });
+
+  it('sem demanda + analise > 0: vira candidato com o AN do motor', () => {
+    const r = rodar(new Map([[20, 25]]));
+    expect(candidatoDoProduto(r, 20)).toMatchObject({
+      productId: 20,
+      item: 'PARADO SEM DEMANDA',
+      fonte: 'FONTE A',
+      motivoForaDaLista: 'sem-demanda-com-analise',
+      demandaKg: 0,
+      quantidadeSugeridaKg: null,
+      anMotorKg: 100,
+    });
+    expect(r.analiseSemCotacao).toEqual([]);
+  });
+
+  it('AN nulo (sem lead time) + analise > 0: candidato com anMotorKg 0', () => {
+    const r = rodar(new Map([[21, 25]]));
+    expect(candidatoDoProduto(r, 21)).toMatchObject({
+      motivoForaDaLista: 'sem-demanda-com-analise',
+      demandaKg: 0,
+      anMotorKg: 0,
+    });
+    expect(r.excluidos.filter((e) => e.motivo === 'sem-lead-time')).toHaveLength(0);
+  });
+
+  it('sem demanda + analise 0: nao e candidato e sai como quantidade-zero', () => {
+    const r = rodar(new Map([[20, 0]]));
+    expect(candidatoDoProduto(r, 20)).toBeNull();
+    expect(r.analiseSemCotacao).toEqual([
+      { productId: 20, item: 'PARADO SEM DEMANDA', codigos: ['C0020'], fonte: 'FONTE A', motivo: 'quantidade-zero' },
+    ]);
+  });
+
+  it('sem fonte + analise: nao e candidato e sai como sem-fonte', () => {
+    const r = rodar(new Map([[22, 25]]));
+    expect(candidatoDoProduto(r, 22)).toBeNull();
+    expect(r.analiseSemCotacao).toEqual([expect.objectContaining({ productId: 22, fonte: '', motivo: 'sem-fonte' })]);
+    // Sem demanda: a recusa sai so em analiseSemCotacao, nao infla a contagem de excluidos.
+    expect(r.excluidos).toEqual([]);
+  });
+
+  it('sem vinculo no catalogo + analise: nao e candidato e sai como sem-vinculo-catalogo', () => {
+    const r = rodar(new Map([[23, 25]]));
+    expect(candidatoDoProduto(r, 23)).toBeNull();
+    expect(r.analiseSemCotacao).toEqual([expect.objectContaining({ productId: 23, motivo: 'sem-vinculo-catalogo' })]);
+    expect(r.excluidos).toEqual([]);
+  });
+
+  it('membro de grupo comprado pela linha do grupo + analise: sai como membro-de-grupo', () => {
+    const r = rodar(new Map([[41, 25]]));
+    expect(candidatoDoProduto(r, 41)).toBeNull();
+    expect(r.analiseSemCotacao).toEqual([expect.objectContaining({ productId: 41, motivo: 'membro-de-grupo' })]);
+  });
+
+  it('item da lista de compra com analise: nem candidato nem analiseSemCotacao', () => {
+    const r = rodar(new Map([[1, 40]]));
+    expect(candidatoDoProduto(r, 1)).toBeNull();
+    expect(r.analiseSemCotacao).toEqual([]);
+  });
+
+  it('produto sem linha na quinzena e ignorado', () => {
+    expect(rodar(new Map([[999, 10]])).analiseSemCotacao).toEqual([]);
+  });
+
+  it('sem analise (ausente ou vazia): mesmo resultado de antes, com analiseSemCotacao vazia', () => {
+    const semOpcao = rodar();
+    expect(rodar(new Map())).toEqual(semOpcao);
+    expect(semOpcao.analiseSemCotacao).toEqual([]);
+    expect(semOpcao.candidatos.map((c) => c.productId)).not.toContain(20);
+    // Fixture principal: a analise de itens que ja sao candidatos por demanda nao muda o motivo.
+    const comAnalise = montarCandidatosCotacao(q, relatorio, {
+      grupos,
+      produtosComVinculoCatalogo: comCatalogo,
+      analise: new Map([[2, 10]]),
+    });
+    expect(candidatoDoProduto(comAnalise, 2)).toEqual(doProduto(2));
+    expect(resultado.analiseSemCotacao).toEqual([]);
   });
 });

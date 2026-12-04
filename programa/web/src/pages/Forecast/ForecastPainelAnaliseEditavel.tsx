@@ -69,6 +69,8 @@ export function CelulaAnaliseEditavel({ linha, decisao, snapshotId, texto, desta
       queryClient.setQueryData<ForecastDecisao[]>(forecastDecisoesKeys.lista(snapshotId), (lista) =>
         aplicarGravacao(lista, productId, r),
       );
+      // A gravacao muda quem e candidato a cotacao (item sem demanda entra ou sai da fila): recarrega os candidatos.
+      void queryClient.invalidateQueries({ queryKey: ['forecast', 'candidatos', snapshotId] });
       ocupado.current = false;
       setErro('');
       setEditando(false);

@@ -48,9 +48,11 @@ function foraDaLista(): HttpError {
 
 // Quantidade decidida de compra (PR3 do piloto do Forecast), por item e quinzena. A quinzena excluida (soft delete) some
 // da rota (404) e mantem as decisoes. O AuditLog guarda so ids, kg, rotulo da quinzena, status e se ha observacao: nunca o
-// texto da observacao (texto livre). Item de fora da lista so aceita quantidade com `incluidoManualmente: true` e sendo
-// candidato a cotacao (E3); a decisao guarda `manuallyIncluded` e o AuditLog `incluidoManualmente`. Este service importa o
-// ForecastSnapshotService; o inverso nao existe (evita ciclo).
+// texto da observacao (texto livre). Item de fora da lista com cadastro so aceita quantidade com `incluidoManualmente: true`;
+// sendo candidato a cotacao (E3, inclusive sem demanda), a decisao guarda `manuallyIncluded` e o AuditLog
+// `incluidoManualmente`; nao sendo (sem fonte, sem vinculo, 0 kg, membro de grupo), a decisao fica registrada com
+// `manuallyIncluded` false e o AuditLog `semDemanda`. Este service importa o ForecastSnapshotService; o inverso nao existe
+// (evita ciclo).
 export class ForecastDecisaoCompraService {
   static async listar(snapshotId: number): Promise<ForecastDecisoesData> {
     const snapshot = await prisma.forecastSnapshot.findFirst({
@@ -72,7 +74,7 @@ export class ForecastDecisaoCompraService {
   }
 
   // Grava (cria/atualiza/apaga) a decisao de um item. `quantidadeKg: null` apaga. Sem mudanca = 'nenhuma' (sem gravar nem
-  // auditar). A quantidade nova (criar ou mudar) so vale para item da lista de compra e congela `suggestedKg`/`demandKg`.
+  // auditar). A quantidade nova (criar ou mudar) vale para item da lista de compra ou de fora dela (com a flag) e congela `suggestedKg`/`demandKg`.
   static async gravar(
     snapshotId: number,
     productId: number,
@@ -90,21 +92,25 @@ export class ForecastDecisaoCompraService {
     }
 
     // Referencia que a quantidade nova congela (suggestedKg/demandKg): o item da lista de compra ou, so com
-    // `incluidoManualmente: true`, o candidato a cotacao (mesma regra de GET .../candidatos-cotacao).
-    let referencia: { sugeridaKg: number; demandaKg: number; manual: boolean } | null = null;
+    // `incluidoManualmente: true`, o item de fora da lista com cadastro: candidato a cotacao (mesma regra de GET
+    // .../candidatos-cotacao, ja com a quantidade nova) ou, nao sendo candidato (sem fonte, sem vinculo, 0 kg, membro de
+    // grupo), a analise registrada com sugerida 0 e demanda = AN do motor (`semDemanda`).
+    let referencia: { sugeridaKg: number; demandaKg: number; manual: boolean; semDemanda?: boolean } | null = null;
     if (input.quantidadeKg !== null) {
       const relatorio = await ForecastSnapshotService.getRelatorioCompras(snapshotId);
       const item: ItemRelatorioCompras | null = itemDaListaDeCompra(relatorio, productId);
       if (item) {
         referencia = { sugeridaKg: item.quantidadeFinal, demandaKg: item.demanda, manual: false };
       } else if (input.incluidoManualmente === true) {
-        const candidato = await ForecastSnapshotService.getCandidatoDoProduto(snapshotId, productId);
-        if (candidato) {
+        const fora = await ForecastSnapshotService.getReferenciaForaDaLista(snapshotId, productId, input.quantidadeKg);
+        if (fora?.candidato) {
           referencia = {
-            sugeridaKg: candidato.quantidadeSugeridaKg ?? 0,
-            demandaKg: candidato.anMotorKg,
+            sugeridaKg: fora.candidato.quantidadeSugeridaKg ?? 0,
+            demandaKg: fora.candidato.anMotorKg,
             manual: true,
           };
+        } else if (fora) {
+          referencia = { sugeridaKg: 0, demandaKg: fora.an ?? 0, manual: false, semDemanda: true };
         }
       }
     }
@@ -183,6 +189,7 @@ export class ForecastDecisaoCompraService {
                 status: criada.status,
                 comObservacao: criada.note != null,
                 ...(referencia.manual ? { incluidoManualmente: true } : {}),
+                ...(referencia.semDemanda ? { semDemanda: true } : {}),
               },
             },
             tx,
@@ -241,6 +248,7 @@ export class ForecastDecisaoCompraService {
               status: depois.status,
               comObservacao: depois.note != null,
               ...(depois.manuallyIncluded ? { incluidoManualmente: true } : {}),
+              ...(referencia?.semDemanda ? { semDemanda: true } : {}),
               antes: { quantidadeKg: Number(atual.quantityKg), status: atual.status },
               camposAlterados,
             },

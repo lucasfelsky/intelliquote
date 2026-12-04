@@ -114,6 +114,7 @@ describe('itemDeCandidato e etiquetas', () => {
     [{ motivoForaDaLista: 'sob-demanda' }, 'Compra sob demanda'],
     [{ motivoForaDaLista: 'coberto-por-grupo', grupoNome: 'GRUPO X' }, 'Coberto pelo grupo GRUPO X'],
     [{ motivoForaDaLista: 'sem-consumo-com-movimento' }, 'Sem consumo na média, com movimento'],
+    [{ motivoForaDaLista: 'sem-demanda-com-analise' }, 'Sem demanda: incluído pela análise forecast'],
     [{ motivoForaDaLista: 'sem-falta', coberturaAteOFimDaJanela: true, coberturaAteMes: '2027-03' }, 'Sem falta: estoque cobre pelo menos até mar/2027'],
   ] as Array<[Partial<ForecastCandidato>, string]>)('etiqueta %#', (parte, texto) => {
     expect(etiquetaDoCandidato(candidato(parte))).toBe(texto);

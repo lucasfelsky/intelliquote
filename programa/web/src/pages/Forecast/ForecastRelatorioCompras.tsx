@@ -37,6 +37,7 @@ import ForecastRelatorioGrupos, { PrincipalDoGrupo, SeloGrupo, SublinhasDoGrupo 
 import ForecastRelatorioSobDemanda from './ForecastRelatorioSobDemanda';
 import { APOIO_OCASIOES, PARAGRAFO_OCASIOES } from './forecastOcasioesRelatorio';
 import { d1, dataBr, inteiroBr, kgBr, mesAbrevDoAnoMes, STATUS_ROTULO } from './forecastPainel';
+import ForecastRelatorioAnaliseForaDaLista, { useAnaliseForaDaLista } from './ForecastRelatorioAnaliseForaDaListaSecao';
 import ForecastRelatorioCampoBusca from './ForecastRelatorioCampoBusca';
 import { casaBuscaRelatorio, PARAM_BUSCA_COMPRAS, textoSemResultadoBusca } from './forecastRelatorioBusca';
 import { useBaixarPlanilhaMacro } from './useBaixarPlanilhaMacro';
@@ -938,6 +939,8 @@ function RelatorioComprasCorpo({
   // Filtro "so com analise forecast preenchida": itens com quantidade fechada (mesma decisao da coluna ANALISE FORECAST do painel).
   const [soComAnalise, setSoComAnalise] = useState(false);
   const decisoes = useDecisoesDaQuinzena();
+  // Itens fora da lista de compra com analise forecast (secao propria, so leitura; conta no selo do filtro acima).
+  const foraDaListaComAnalise = useAnaliseForaDaLista(snapshotId, relatorio.data?.grupos, decisoes?.mapa);
   // Demanda do comercial (PR 6d): dialogo de lancamento e aviso de status (fica aqui: a secao some com o ultimo pedido).
   const [lancando, setLancando] = useState(false);
   const [avisoDemanda, setAvisoDemanda] = useState('');
@@ -999,10 +1002,9 @@ function RelatorioComprasCorpo({
     window.setTimeout(() => botaoLancar.current?.focus(), 0);
   };
   const idsComAnalise: ReadonlySet<number> = new Set(decisoes?.mapa.keys() ?? []);
-  const comAnaliseNoRelatorio = dados.grupos.reduce(
-    (n, g) => n + g.itens.filter((i) => i.productId != null && idsComAnalise.has(i.productId)).length,
-    0,
-  );
+  const comAnaliseNoRelatorio =
+    dados.grupos.reduce((n, g) => n + g.itens.filter((i) => i.productId != null && idsComAnalise.has(i.productId)).length, 0) +
+    foraDaListaComAnalise.length;
   const analiseOk = (i: ForecastItemRelatorio) => i.productId != null && idsComAnalise.has(i.productId);
   const comBusca = termo.trim() !== '';
   // Busca em AND com urgencia, "so com analise" e a visao (sem busca nem analise, `manter` fica indefinido).
@@ -1282,6 +1284,7 @@ function RelatorioComprasCorpo({
         ))
       )}
       </ProvedorCriarCotacao>
+      <ForecastRelatorioAnaliseForaDaLista linhas={foraDaListaComAnalise} termo={termo} />
       {demandaComercial && (
         <ForecastRelatorioDemandaComercial
           dados={demandaComercial}
