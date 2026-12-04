@@ -469,6 +469,9 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
           filtro={filtro}
           contagem={contagem}
           onFiltro={setFiltro}
+          soComAnalise={soComAnalise}
+          comAnalise={comAnalise}
+          onAlternarAnalise={alternarAnalise}
           busca={busca}
           onBusca={setBusca}
           total={visiveis.length}

@@ -2,6 +2,7 @@ import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMe
 import { flushSync } from 'react-dom';
 import { Icon } from '@/components/icons';
 import type { ForecastLinha, ForecastSnapshotDetail } from '@/services/forecast';
+import ForecastChaveAnalise from './ForecastChaveAnalise';
 import ForecastGrid, { type DivergenciasPorCelula } from './ForecastGrid';
 import { FILTROS, STATUS_ORDEM, STATUS_ROTULO, type ColunaPainel, type FiltroId } from './forecastPainel';
 import type { StatusDoPainel } from './forecastTrackingRegras';
@@ -53,6 +54,11 @@ interface Props {
   filtro: FiltroId;
   contagem: Record<FiltroId, number>;
   onFiltro: (id: FiltroId) => void;
+  /** Filtro "Só com análise forecast" ligado (o mesmo estado do Painel, na URL). */
+  soComAnalise: boolean;
+  /** Itens com quantidade fechada preenchida; `null` = quantidades decididas indisponíveis. */
+  comAnalise: number | null;
+  onAlternarAnalise: () => void;
   busca: string;
   onBusca: (busca: string) => void;
   /** "N de M produtos". */
@@ -80,6 +86,9 @@ export default function ForecastTelaCheia({
   filtro,
   contagem,
   onFiltro,
+  soComAnalise,
+  comAnalise,
+  onAlternarAnalise,
   busca,
   onBusca,
   total,
@@ -247,7 +256,7 @@ export default function ForecastTelaCheia({
       return;
     }
     if (!reduzir) setCascata('reinicio');
-  }, [filtro, termo, reduzir]);
+  }, [filtro, termo, soComAnalise, reduzir]);
 
   // ---------- pilula "Todas as N colunas na tela" ----------
   const [pilula, setPilula] = useState(false);
@@ -311,6 +320,7 @@ export default function ForecastTelaCheia({
             </button>
           ))}
         </div>
+        <ForecastChaveAnalise ligado={soComAnalise} contagem={comAnalise} onAlternar={onAlternarAnalise} />
         <div className="fc-busca">
           <label className="sr-only" htmlFor={idBusca}>
             Buscar produto, código ou fonte

@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { Icon } from '@/components/icons';
+import ForecastChaveAnalise from './ForecastChaveAnalise';
 
 interface Props {
   ocultas: boolean;
@@ -34,7 +35,6 @@ export default function ForecastFiltrosMenu({
   const [aberto, setAberto] = useState(false);
   const raiz = useRef<HTMLDivElement>(null);
   const botao = useRef<HTMLButtonElement>(null);
-  const indisponivel = comAnalise === null;
   const ativos = (soComAnalise ? 1 : 0) + (mostrarSemVenda ? 1 : 0) + (ocultas ? 1 : 0);
 
   useEffect(() => {
@@ -79,29 +79,7 @@ export default function ForecastFiltrosMenu({
       </button>
       {aberto && (
         <div id={idPainel} className="fc-filtros-menu__painel" role="group" aria-label="Filtros avançados">
-          {/* aria-disabled (e nao disabled): botao desabilitado nao recebe foco e o clique nele fecharia o balao pelo onBlur. */}
-          <button
-            type="button"
-            role="switch"
-            aria-checked={soComAnalise}
-            aria-disabled={indisponivel || undefined}
-            className="fc-chave"
-            title={
-              indisponivel
-                ? 'Quantidades decididas indisponíveis: o filtro volta quando elas carregarem'
-                : 'Mostra só os itens em que a quantidade fechada (Análise Forecast) foi preenchida'
-            }
-            onClick={indisponivel ? undefined : onAlternarAnalise}
-          >
-            <span className={soComAnalise ? 'fc-trilho fc-trilho--on' : 'fc-trilho'} aria-hidden="true">
-              <span />
-            </span>
-            <span className="fc-filtros-menu__rotulo">
-              <Icon name="check" size={14} />
-              Só com análise forecast
-            </span>{' '}
-            <span className="fc-filtro__conta">{comAnalise ?? '–'}</span>
-          </button>
+          <ForecastChaveAnalise ligado={soComAnalise} contagem={comAnalise} onAlternar={onAlternarAnalise} />
           <button type="button" role="switch" aria-checked={mostrarSemVenda} className="fc-chave fcsv-chave" onClick={onAlternarSemVenda}>
             <span className={mostrarSemVenda ? 'fc-trilho fc-trilho--on' : 'fc-trilho'} aria-hidden="true">
               <span />
