@@ -131,11 +131,11 @@ function mockApi() {
   });
 }
 
-function renderPage() {
+function renderPage(rota = '/forecast') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   render(
     <QueryClientProvider client={client}>
-      <MemoryRouter initialEntries={['/forecast']}>
+      <MemoryRouter initialEntries={[rota]}>
         <Forecast />
       </MemoryRouter>
     </QueryClientProvider>,
@@ -145,6 +145,9 @@ function renderPage() {
 const botaoTelaCheia = () => screen.findByRole('button', { name: 'Tela cheia' });
 const dialogo = () => screen.getByRole('dialog', { name: 'Forecast em tela cheia' });
 const regiaoCheia = () => within(dialogo()).getByRole('region', { name: 'Grade do Forecast em tela cheia' });
+/** A chave "Só com análise forecast" do topo da tela cheia (o nome acessivel inclui a conta). */
+const chaveAnalise = () => within(dialogo()).getByRole('switch', { name: /^Só com análise forecast/ });
+const linksCheia = () => within(regiaoCheia()).getAllByRole('link').map((a) => a.textContent);
 
 async function abrirTelaCheia(): Promise<HTMLElement> {
   fireEvent.click(await botaoTelaCheia());
@@ -402,10 +405,25 @@ describe('Painel - Tela cheia', () => {
     fireEvent.click(within(dlg).getByRole('button', { name: /Demanda ≤ 0/ }));
     await waitFor(() => expect(tbody().classList.contains('fctc-anim')).toBe(true));
 
+    // a cascata sai de novo; ligar a chave "Só com análise forecast" tambem a religa
+    await waitFor(() => expect(tbody().classList.contains('fctc-anim')).toBe(false), { timeout: 4000 });
+    fireEvent.click(chaveAnalise());
+    await waitFor(() => expect(tbody().classList.contains('fctc-anim')).toBe(true));
+
     // sair com o circulo "stubado" (animate sem retorno) fecha na hora
     fireEvent.click(within(dlg).getByRole('button', { name: 'Sair da tela cheia' }));
     expect(screen.queryByRole('dialog')).toBeNull();
-  }, 20000);
+  }, 30000);
+
+  it('(k) com movimento reduzido ligar a chave "Só com análise forecast" nao religa a cascata', async () => {
+    stubarMatchMedia(true);
+    prototipoElemento.animate = vi.fn();
+    renderPage();
+    await abrirTelaCheia();
+    fireEvent.click(chaveAnalise());
+    expect(chaveAnalise().getAttribute('aria-checked')).toBe('true');
+    expect(regiaoCheia().querySelector('tbody')?.classList.contains('fctc-anim')).toBe(false);
+  });
 
   it('(l) imprimir (beforeprint) fecha o dialogo e a grade normal volta', async () => {
     renderPage();
@@ -429,6 +447,87 @@ describe('Painel - Tela cheia', () => {
     fireEvent.change(within(dialogo()).getByRole('searchbox', { name: 'Buscar produto, código ou fonte' }), { target: { value: 'PRODUTO C' } });
     expect(await within(dialogo()).findByText('1 de 5 produtos')).toBeTruthy();
     expect(within(regiaoCheia()).getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('(n) a chave "Só com análise forecast" fica no topo, liga o filtro do painel, mantém o foco e desliga', async () => {
+    renderPage();
+    await abrirTelaCheia();
+    const chave = chaveAnalise();
+    expect(chave.getAttribute('aria-checked')).toBe('false');
+    expect(chave.querySelector('.fc-filtro__conta')?.textContent).toBe('2');
+    expect(chave.closest('.fctc__topo')).not.toBeNull();
+
+    chave.focus();
+    fireEvent.click(chave);
+    expect(await within(dialogo()).findByText('2 de 5 produtos')).toBeTruthy();
+    expect(chaveAnalise().getAttribute('aria-checked')).toBe('true');
+    expect(linksCheia()).toEqual(['PRODUTO A', 'PRODUTO D'].map((n) => expect.stringContaining(n)));
+    expect(document.activeElement).toBe(chaveAnalise());
+
+    fireEvent.click(chaveAnalise());
+    expect(await within(dialogo()).findByText('5 de 5 produtos')).toBeTruthy();
+    expect(chaveAnalise().getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('(o) a chave faz AND com os chips e a busca; sem resultado mostra o estado vazio do painel', async () => {
+    renderPage();
+    await abrirTelaCheia();
+    fireEvent.click(within(dialogo()).getByRole('button', { name: /Demanda ≤ 0/ }));
+    fireEvent.change(within(dialogo()).getByRole('searchbox', { name: 'Buscar produto, código ou fonte' }), { target: { value: 'PRODUTO D' } });
+    expect(await within(dialogo()).findByText('1 de 5 produtos')).toBeTruthy();
+    fireEvent.click(chaveAnalise());
+    expect(await within(dialogo()).findByText('1 de 5 produtos')).toBeTruthy();
+    expect(within(regiaoCheia()).getAllByRole('link')).toHaveLength(1);
+
+    fireEvent.click(within(dialogo()).getByRole('button', { name: /Todos/ }));
+    fireEvent.change(within(dialogo()).getByRole('searchbox', { name: 'Buscar produto, código ou fonte' }), { target: { value: 'PRODUTO C' } });
+    expect(await within(regiaoCheia()).findByText('Nenhum produto com análise forecast preenchida com esses filtros.')).toBeTruthy();
+    expect(within(dialogo()).getByText('0 de 5 produtos')).toBeTruthy();
+  });
+
+  it('(p) o estado é o mesmo do painel: abre ligada com ?analise=1; desligar na tela cheia vale ao fechar', async () => {
+    renderPage('/forecast?analise=1');
+    // "Mostrar produtos sem venda" vem ligado por padrao: com a analise sao 2 ligados
+    expect((await screen.findByTestId('fc-filtros-botao')).getAttribute('aria-label')).toBe('Filtros avançados: 2 ligados');
+    await abrirTelaCheia();
+    expect(chaveAnalise().getAttribute('aria-checked')).toBe('true');
+    expect(await within(dialogo()).findByText('2 de 5 produtos')).toBeTruthy();
+
+    fireEvent.click(chaveAnalise());
+    expect(await within(dialogo()).findByText('5 de 5 produtos')).toBeTruthy();
+    fireEvent.click(within(dialogo()).getByRole('button', { name: 'Sair da tela cheia' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByTestId('fc-filtros-botao').getAttribute('aria-label')).toBe('Filtros avançados: 1 ligado');
+    expect(screen.getByText('5 de 5 produtos')).toBeTruthy();
+  });
+
+  it('(q) com as decisões indisponíveis a chave fica aria-disabled, com "–", e clicar não filtra', async () => {
+    get.mockImplementation(async (path: string) => {
+      if (path === '/v1/forecast/snapshots') return { data: [resumo] };
+      if (path === '/v1/forecast/products') return { data: [] };
+      if (path.endsWith('/decisoes')) throw new Error('indisponivel');
+      if (path.endsWith('/pendentes')) return { data: { aplicavel: false } };
+      return { data: detalhe };
+    });
+    renderPage();
+    await abrirTelaCheia();
+    await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/decisoes$/)));
+    const chave = chaveAnalise();
+    expect(chave.getAttribute('aria-disabled')).toBe('true');
+    expect(chave.hasAttribute('disabled')).toBe(false);
+    expect(chave.querySelector('.fc-filtro__conta')?.textContent).toBe('–');
+    fireEvent.click(chave);
+    expect(within(dialogo()).getByText('5 de 5 produtos')).toBeTruthy();
+  });
+
+  it('(r) escala estável: ligar a chave não muda o "Escala NN%"', async () => {
+    stubarLarguraUtil(1000);
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    const antes = within(dlg).getByText(/^Escala \d+%$/).textContent;
+    fireEvent.click(chaveAnalise());
+    expect(await within(dialogo()).findByText('2 de 5 produtos')).toBeTruthy();
+    expect(within(dialogo()).getByText(/^Escala \d+%$/).textContent).toBe(antes);
   });
 
   it('rodape com a legenda do status (so cor nunca: cada marca tem o rotulo)', async () => {

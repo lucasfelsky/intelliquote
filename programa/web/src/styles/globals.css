@@ -16531,6 +16531,8 @@ i.fc-status--preco { background: var(--info); }
 .fc-pagina .fctc .fc-filtro:active { transform: scale(0.95); }
 .fc-pagina .fctc .fc-busca { width: 240px; }
 .fc-pagina .fctc .fc-busca .input { min-height: 30px; padding-left: 32px; font-size: 13px; }
+.fc-pagina .fctc .fc-chave { min-height: 30px; padding: 0 8px; font-size: 12.5px; transition: background-color 0.2s, color 0.2s; }
+.fc-pagina .fctc .fc-chave:hover { background: var(--hover-tint); }
 .fctc__sair, .fctc-abrir {
   display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 30px; margin: 0; padding: 0 12px;
   border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink);
@@ -16610,7 +16612,7 @@ i.fc-status--preco { background: var(--info); }
 
 @media (prefers-reduced-motion: reduce) {
   .fctc, .fctc .fctc__topo, .fctc .fctc__rodape, .fctc .fc-faixas th, .fctc-anim .fc-row, .fctc-abrir, .fctc__sair,
-  .fc-pagina .fctc .fc-filtro { animation: none; transition: none; }
+  .fc-pagina .fctc .fc-filtro, .fc-pagina .fctc .fc-chave { animation: none; transition: none; }
   .fctc-pilula { display: none; }
 }
 @media print {

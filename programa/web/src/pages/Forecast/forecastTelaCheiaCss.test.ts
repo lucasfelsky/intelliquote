@@ -47,6 +47,20 @@ describe('tela cheia do Forecast: bloco de CSS', () => {
     for (const s of ['.fctc .fctc__topo', '.fctc .fctc__rodape', '.fctc .fc-faixas th', '.fctc-abrir']) expect(seletores).toContain(s);
   });
 
+  it('a chave "Só com análise forecast" do topo tem a densidade da tela cheia e some a transicao com movimento reduzido', () => {
+    expect(declaracao(regra('.fc-pagina .fctc .fc-chave')?.body ?? '', 'min-height')).toBe('30px');
+    const reduzido = regras.find((r) => r.prelude === '@media (prefers-reduced-motion: reduce)');
+    const interna = parseRules(reduzido?.body ?? '').find((r) =>
+      r.prelude.split(',').map((s) => s.trim()).includes('.fc-pagina .fctc .fc-chave'),
+    );
+    expect(interna).toBeDefined();
+    expect(interna?.body).toMatch(/transition:\s*none/);
+  });
+
+  it('a rolagem da grade mantem scrollbar-gutter: stable (a escala nao muda quando a barra vertical some ao filtrar)', () => {
+    expect(declaracao(regra('.fc-pagina .fctc .fc-scroll')?.body ?? '', 'scrollbar-gutter')).toBe('stable');
+  });
+
   it('no papel o overlay, a pilula e o botao somem', () => {
     const papel = regras.find((r) => r.prelude === '@media print');
     expect(papel).toBeDefined();
