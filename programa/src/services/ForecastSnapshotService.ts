@@ -517,8 +517,14 @@ export class ForecastSnapshotService {
   }
 
   // Candidatos a cotacao da quinzena (E3): itens FORA da lista de compra com demanda (regra em forecastCandidatosCotacao.ts).
-  // Cadastro ATUAL, so leitura: 1 consulta a mais (codigos vinculados ao catalogo).
-  private static async candidatosDaQuinzena(id: number, hoje: string | undefined) {
+  // Cadastro ATUAL, so leitura: 2 consultas a mais (codigos vinculados ao catalogo e decisoes gravadas da quinzena). A
+  // analise gravada (> 0 kg) inclui item sem demanda como candidato; `extra` e a quantidade que esta sendo gravada agora
+  // (vale por cima da gravada), para decidir se o item passa a ser candidato.
+  private static async candidatosDaQuinzena(
+    id: number,
+    hoje: string | undefined,
+    extra?: { productId: number; kg: number },
+  ) {
     const { calc, relatorio, grupos } = await ForecastSnapshotService.montarRelatorio(id, hoje);
     const productIds = calc.linhas.flatMap((l) => (l.productId != null ? [l.productId] : []));
     const vinculados =
@@ -529,9 +535,16 @@ export class ForecastSnapshotService {
             select: { productId: true },
             distinct: ['productId'],
           });
+    const decisoes = await prisma.forecastPurchaseDecision.findMany({
+      where: { snapshotId: id },
+      select: { productId: true, quantityKg: true },
+    });
+    const analise = new Map(decisoes.map((d) => [d.productId, Number(d.quantityKg)] as const));
+    if (extra) analise.set(extra.productId, extra.kg);
     const resultado = montarCandidatosCotacao(calc, relatorio, {
       grupos,
       produtosComVinculoCatalogo: new Set(vinculados.map((v) => v.productId)),
+      analise,
     });
     return { calc, relatorio, resultado };
   }
@@ -560,10 +573,18 @@ export class ForecastSnapshotService {
     return { snapshotId: calc.id, label: calc.label, ...agruparPorFonte(resultado, nomeDaFonte) };
   }
 
-  // Candidato valido de UM produto (mesma regra da listagem), com o AN do motor; nulo = nao e candidato.
-  static async getCandidatoDoProduto(id: number, productId: number, hoje?: string): Promise<CandidatoComFonte | null> {
-    const { resultado } = await ForecastSnapshotService.candidatosDaQuinzena(id, hoje);
-    return candidatoDoProduto(resultado, productId);
+  // Referencia de UM produto FORA da lista de compra que esta recebendo `kg` (UM calculo so): o candidato valido (mesma regra
+  // da listagem, com a quantidade nova considerada) e o AN do motor da linha do produto. Nulo = o produto nao tem linha.
+  static async getReferenciaForaDaLista(
+    id: number,
+    productId: number,
+    kg: number,
+    hoje?: string,
+  ): Promise<{ candidato: CandidatoComFonte | null; an: number | null } | null> {
+    const { calc, resultado } = await ForecastSnapshotService.candidatosDaQuinzena(id, hoje, { productId, kg });
+    const linha = calc.linhas.find((l) => l.productId === productId);
+    if (!linha) return null;
+    return { candidato: candidatoDoProduto(resultado, productId), an: linha.AN };
   }
 
   // Decisoes de compra da quinzena (PR3), por productId: 1 consulta. So os caminhos XLSX leem; a rota JSON do relatorio e o

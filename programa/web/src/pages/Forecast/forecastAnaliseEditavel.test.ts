@@ -5,7 +5,6 @@ import {
   aplicarGravacao,
   corpoDaGravacao,
   foraDaListaDeCompra,
-  incluiManualmente,
   kgParaCampo,
   somenteLeitura,
   validarQuantidade,
@@ -68,10 +67,6 @@ describe('fora da lista de compra', () => {
     expect(foraDaListaDeCompra({ AN: 0 })).toBe(false);
     expect(foraDaListaDeCompra({ AN: -3 })).toBe(false);
   });
-  it('decisao que ja era incluida manualmente reenvia a flag mesmo com falta', () => {
-    expect(incluiManualmente({ AN: -3 }, decisao({ incluidoManualmente: true }))).toBe(true);
-    expect(incluiManualmente({ AN: -3 }, decisao())).toBe(false);
-  });
 });
 
 describe('somenteLeitura', () => {
@@ -95,18 +90,21 @@ describe('corpoDaGravacao', () => {
   it('apagar: so quantidadeKg null (mesmo fora da lista)', () => {
     expect(corpoDaGravacao(linha({ AN: 5 }), decisao(), null)).toEqual({ quantidadeKg: null });
   });
-  it('decisao existente: so a quantidade (status e observacao ficam)', () => {
-    expect(corpoDaGravacao(linha(), decisao(), 50)).toEqual({ quantidadeKg: 50 });
+  it('decisao existente: so a quantidade e a flag (status e observacao ficam)', () => {
+    expect(corpoDaGravacao(linha(), decisao(), 50)).toEqual({ quantidadeKg: 50, incluidoManualmente: true });
   });
-  it('decisao nova: status do item', () => {
-    expect(corpoDaGravacao(linha({ status: 'po' }), undefined, 50)).toEqual({ quantidadeKg: 50, status: 'po' });
-  });
-  it('fora da lista: flag incluidoManualmente', () => {
-    expect(corpoDaGravacao(linha({ AN: 8 }), undefined, 50)).toEqual({ quantidadeKg: 50, status: 'nao', incluidoManualmente: true });
-    expect(corpoDaGravacao(linha({ AN: 8 }), decisao({ incluidoManualmente: true }), 50)).toEqual({
+  it('decisao nova: status do item e a flag', () => {
+    expect(corpoDaGravacao(linha({ status: 'po' }), undefined, 50)).toEqual({
       quantidadeKg: 50,
+      status: 'po',
       incluidoManualmente: true,
     });
+  });
+  it('a flag vai sempre (o backend decide): item parado (AN 0), membro coberto (AN < 0), sem AN e sem falta', () => {
+    for (const AN of [0, -8, null, 8]) {
+      expect(corpoDaGravacao(linha({ AN }), undefined, 50)).toEqual({ quantidadeKg: 50, status: 'nao', incluidoManualmente: true });
+      expect(corpoDaGravacao(linha({ AN }), decisao(), 0)).toEqual({ quantidadeKg: 0, incluidoManualmente: true });
+    }
   });
 });
 

@@ -503,10 +503,38 @@ describe('Forecast - quantidade decidida de compra (DB)', () => {
     expect((await put(productB, { quantidadeKg: 80 }, quinzena)).status).toBe(400);
     expect((await put(productB, { quantidadeKg: 80, incluidoManualmente: true }, quinzena)).status).toBe(200);
 
-    // Item sem demanda (D) e item da lista com a flag: D recusado; item da lista grava normal e nao fica marcado.
+    // Item sem demanda (D, com cadastro e fonte, mas sem vinculo com o catalogo): aceita o valor, NAO vira candidato e sai
+    // em analiseSemCotacao; sem a flag continua 400.
+    expect((await put(produtoD.id, { quantidadeKg: 10 }, quinzena)).status).toBe(400);
     const semDemanda = await put(produtoD.id, { quantidadeKg: 10, incluidoManualmente: true }, quinzena);
-    expect(semDemanda.status).toBe(400);
-    expect(semDemanda.body.message).toBe('O item não está na lista de compra desta quinzena.');
+    expect(semDemanda.status).toBe(200);
+    expect(semDemanda.body.data.decisao).toMatchObject({ productId: produtoD.id, quantidadeKg: 10, incluidoManualmente: false, sugeridaKg: 0 });
+    const gravadaD = await prisma.forecastPurchaseDecision.findFirstOrThrow({ where: { snapshotId: quinzena, productId: produtoD.id } });
+    expect(gravadaD.manuallyIncluded).toBe(false);
+    expect((await logs(gravadaD.id))[0].metadata).toMatchObject({ semDemanda: true });
+    const aindaSemVinculo = await candidatos(FONTE);
+    expect(aindaSemVinculo.body.data.fontes[0].itens.map((i: { productId: number }) => i.productId)).toEqual([productB]);
+    expect(aindaSemVinculo.body.data.analiseSemCotacao).toEqual([
+      expect.objectContaining({ productId: produtoD.id, item: NAME_D, fonte: FONTE, motivo: 'sem-vinculo-catalogo' }),
+    ]);
+
+    // Com o vinculo ao catalogo, o valor gravado torna D candidato (sem demanda) e ele sai de analiseSemCotacao.
+    const catalogoD = await prisma.catalogItem.create({ data: { commercialName: `CATALOGO ${U} D`, marketName: `CATALOGO ${U} D` } });
+    await prisma.forecastProductCode.updateMany({ where: { productId: produtoD.id }, data: { catalogItemId: catalogoD.id } });
+    const comAnalise = await candidatos(FONTE);
+    const itemD = comAnalise.body.data.fontes[0].itens.find((i: { productId: number }) => i.productId === produtoD.id);
+    expect(itemD).toMatchObject({ item: NAME_D, motivoForaDaLista: 'sem-demanda-com-analise', demandaKg: 0 });
+    expect(comAnalise.body.data.analiseSemCotacao).toEqual([]);
+    // Com 0 kg ele deixa de ser candidato e volta a analiseSemCotacao como quantidade-zero.
+    expect((await put(produtoD.id, { quantidadeKg: 0, incluidoManualmente: true }, quinzena)).status).toBe(200);
+    const zerado = await candidatos(FONTE);
+    expect(zerado.body.data.fontes[0].itens.map((i: { productId: number }) => i.productId)).toEqual([productB]);
+    expect(zerado.body.data.analiseSemCotacao).toEqual([expect.objectContaining({ productId: produtoD.id, motivo: 'quantidade-zero' })]);
+    // Apagar a decisao tira D da fila e do analiseSemCotacao.
+    expect((await put(produtoD.id, { quantidadeKg: null }, quinzena)).status).toBe(200);
+    expect((await candidatos(FONTE)).body.data.analiseSemCotacao).toEqual([]);
+
+    // Item da lista com a flag: grava normal e nao fica marcado.
     const daLista = await put(productA, { quantidadeKg: 10, incluidoManualmente: true }, quinzena);
     expect(daLista.status).toBe(200);
     expect(daLista.body.data.decisao.incluidoManualmente).toBe(false);

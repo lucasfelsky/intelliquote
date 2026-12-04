@@ -66,6 +66,10 @@ const resultado: CandidatosDaQuinzena = {
     { motivo: 'sem-vinculo-catalogo', fonte: 'FONTE A' },
     { motivo: 'sem-lead-time', fonte: 'Fonte B' },
   ],
+  analiseSemCotacao: [
+    { productId: 30, item: 'PRODUTO 030', codigos: ['COD-030'], fonte: 'FONTE A', motivo: 'quantidade-zero' },
+    { productId: 31, item: 'PRODUTO 031', codigos: ['COD-031'], fonte: 'Fonte B', motivo: 'sem-vinculo-catalogo' },
+  ],
 };
 
 // Linhas do motor so para o 404 de fonte inexistente (a regra dos candidatos e testada no utilitario puro).
@@ -144,6 +148,10 @@ describe('GET /forecast/snapshots/:id/candidatos-cotacao', () => {
         { motivo: 'sem-vinculo-catalogo', quantidade: 1 },
         { motivo: 'sem-lead-time', quantidade: 1 },
       ],
+      analiseSemCotacao: [
+        { productId: 30, item: 'PRODUTO 030', codigos: ['COD-030'], fonte: 'FONTE A', motivo: 'quantidade-zero' },
+        { productId: 31, item: 'PRODUTO 031', codigos: ['COD-031'], fonte: 'Fonte B', motivo: 'sem-vinculo-catalogo' },
+      ],
     });
   });
 
@@ -156,6 +164,9 @@ describe('GET /forecast/snapshots/:id/candidatos-cotacao', () => {
       { fonte: 'Fonte B', itens: [expect.objectContaining({ productId: 15 })] },
     ]);
     expect(response.body.data.excluidos).toEqual([{ motivo: 'sem-lead-time', quantidade: 1 }]);
+    expect(response.body.data.analiseSemCotacao).toEqual([
+      { productId: 31, item: 'PRODUTO 031', codigos: ['COD-031'], fonte: 'Fonte B', motivo: 'sem-vinculo-catalogo' },
+    ]);
   });
 
   it('fonte inexistente na quinzena -> 404', async () => {

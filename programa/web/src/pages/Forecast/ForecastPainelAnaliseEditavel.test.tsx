@@ -70,12 +70,38 @@ function linha(over: Record<string, unknown> = {}) {
 }
 
 // A: na lista, com decisao | B: sem cadastro | C: fora da lista (sem falta) | D: com cotacao aberta | E: na lista, sem decisao
+// F: item parado, sem demanda (AN 0) | G: sem lead time (AN nulo)
 const LINHAS = [
   linha(),
   linha({ linha: 4, n: 2, item: 'PRODUTO B', codigos: ['C0002'], analiseForecast: 70, productId: null, AN: -5 }),
   linha({ linha: 5, n: 3, item: 'PRODUTO C', codigos: ['C0003'], analiseForecast: null, productId: 43, AN: 120 }),
   linha({ linha: 6, n: 4, item: 'PRODUTO D', codigos: ['C0004'], analiseForecast: 10, productId: 44, AN: -10 }),
   linha({ linha: 7, n: 5, item: 'PRODUTO E', codigos: ['C0005'], analiseForecast: 20, productId: 45, AN: -10, status: 'cotando' }),
+  linha({
+    linha: 8,
+    n: 6,
+    item: 'PRODUTO SEM DEMANDA',
+    codigos: ['SD-001'],
+    analiseForecast: null,
+    productId: 46,
+    AN: 0,
+    Q: 0,
+    AG: 0,
+    projecao: [0, 0, 0, 0, 0, 0],
+  }),
+  linha({
+    linha: 9,
+    n: 7,
+    item: 'PRODUTO SEM LEAD TIME',
+    codigos: ['SD-002'],
+    analiseForecast: null,
+    productId: 47,
+    AN: null,
+    AQ: null,
+    Q: 0,
+    AG: 0,
+    projecao: [0, 0, 0, 0, 0, 0],
+  }),
 ];
 
 const resumo = {
@@ -187,7 +213,7 @@ describe('Painel - ANALISE FORECAST editavel', () => {
     expect(screen.queryByText(/Clique na ANÁLISE FORECAST/)).toBeNull();
   });
 
-  it('Enter grava so a quantidade (status e observacao ficam), atualiza o cache e a celula sem novo GET', async () => {
+  it('Enter grava so a quantidade e a flag (status e observacao ficam), atualiza o cache e a celula sem novo GET', async () => {
     put.mockResolvedValue({ data: { acao: 'update', decisao: decisao({ quantidadeKg: 2000, atualizadaEm: '2026-10-27T15:00:00.000Z' }) } });
     const client = renderPage();
     const campo = await abrir('PRODUTO A');
@@ -196,7 +222,7 @@ describe('Painel - ANALISE FORECAST editavel', () => {
 
     await waitFor(async () => expect((await celula('PRODUTO A')).querySelector('.fcad-decidida')?.textContent).toBe('2.000,0'));
     expect(put).toHaveBeenCalledTimes(1);
-    expect(put).toHaveBeenCalledWith('/v1/forecast/snapshots/7/decisoes/42', { quantidadeKg: 2000 });
+    expect(put).toHaveBeenCalledWith('/v1/forecast/snapshots/7/decisoes/42', { quantidadeKg: 2000, incluidoManualmente: true });
     expect(decisoesChamadas()).toHaveLength(1);
     expect(client.getQueryData<ForecastDecisao[]>(['forecast', 'decisoes', 7])?.find((d) => d.productId === 42)?.quantidadeKg).toBe(2000);
     expect(await screen.findByText(/Quantidade fechada de PRODUTO A salva: 2\.000 kg\./)).toBeTruthy();
@@ -215,7 +241,7 @@ describe('Painel - ANALISE FORECAST editavel', () => {
     campo = await abrir('PRODUTO A');
     fireEvent.change(campo, { target: { value: '1700' } });
     fireEvent.blur(campo);
-    await waitFor(() => expect(put).toHaveBeenCalledWith('/v1/forecast/snapshots/7/decisoes/42', { quantidadeKg: 1700 }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/v1/forecast/snapshots/7/decisoes/42', { quantidadeKg: 1700, incluidoManualmente: true }));
   });
 
   it('Esc cancela sem gravar, mesmo com o campo alterado', async () => {
@@ -239,14 +265,18 @@ describe('Painel - ANALISE FORECAST editavel', () => {
     expect(await screen.findByText(/Quantidade fechada de PRODUTO A removida\./)).toBeTruthy();
   });
 
-  it('item da lista sem decisao: cria com o status do item e sem a flag de fora da lista', async () => {
+  it('item da lista sem decisao: cria com o status do item (a flag vai sempre; o backend a ignora para item da lista)', async () => {
     put.mockResolvedValue({ data: { acao: 'create', decisao: decisao({ productId: 45, quantidadeKg: 500, status: 'cotando' }) } });
     renderPage();
     const campo = await abrir('PRODUTO E');
     fireEvent.change(campo, { target: { value: '500,5' } });
     fireEvent.keyDown(campo, { key: 'Enter' });
     await waitFor(() =>
-      expect(put).toHaveBeenCalledWith('/v1/forecast/snapshots/7/decisoes/45', { quantidadeKg: 500.5, status: 'cotando' }),
+      expect(put).toHaveBeenCalledWith('/v1/forecast/snapshots/7/decisoes/45', {
+        quantidadeKg: 500.5,
+        status: 'cotando',
+        incluidoManualmente: true,
+      }),
     );
   });
 
@@ -264,6 +294,57 @@ describe('Painel - ANALISE FORECAST editavel', () => {
       expect(put).toHaveBeenCalledWith('/v1/forecast/snapshots/7/decisoes/43', { quantidadeKg: 100, status: 'nao', incluidoManualmente: true }),
     );
     expect(await screen.findByText(/Quantidade fechada de PRODUTO C salva: 100 kg\. Item fora da lista de compra: passou a ser candidato a cotação\./)).toBeTruthy();
+  });
+
+  it('item sem demanda (AN 0): edita, envia a flag e o toast avisa que virou candidato a cotacao', async () => {
+    put.mockResolvedValue({
+      data: { acao: 'create', decisao: decisao({ productId: 46, quantidadeKg: 25, status: 'nao', sugeridaKg: 0, demandaKg: 0, incluidoManualmente: true }) },
+    });
+    renderPage();
+    const campo = await abrir('PRODUTO SEM DEMANDA');
+    fireEvent.change(campo, { target: { value: '25' } });
+    fireEvent.keyDown(campo, { key: 'Enter' });
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith('/v1/forecast/snapshots/7/decisoes/46', { quantidadeKg: 25, status: 'nao', incluidoManualmente: true }),
+    );
+    expect((await screen.findByTestId('fc-toast')).textContent).toContain('passou a ser candidato a cotação');
+  });
+
+  it('item sem lead time (AN nulo): mesmo fluxo, com a flag e o aviso', async () => {
+    put.mockResolvedValue({
+      data: { acao: 'create', decisao: decisao({ productId: 47, quantidadeKg: 25, status: 'nao', sugeridaKg: 0, demandaKg: 0, incluidoManualmente: true }) },
+    });
+    renderPage();
+    const campo = await abrir('PRODUTO SEM LEAD TIME');
+    fireEvent.change(campo, { target: { value: '25' } });
+    fireEvent.keyDown(campo, { key: 'Enter' });
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith('/v1/forecast/snapshots/7/decisoes/47', { quantidadeKg: 25, status: 'nao', incluidoManualmente: true }),
+    );
+    expect((await screen.findByTestId('fc-toast')).textContent).toContain('passou a ser candidato a cotação');
+  });
+
+  it('resposta com incluidoManualmente false (sem fonte, sem vinculo ou 0 kg): grava, mas o toast nao diz "candidato"', async () => {
+    put.mockResolvedValue({
+      data: { acao: 'create', decisao: decisao({ productId: 46, quantidadeKg: 0, status: 'nao', sugeridaKg: 0, demandaKg: 0, incluidoManualmente: false }) },
+    });
+    renderPage();
+    const campo = await abrir('PRODUTO SEM DEMANDA');
+    fireEvent.change(campo, { target: { value: '0' } });
+    fireEvent.keyDown(campo, { key: 'Enter' });
+    const toast = await screen.findByTestId('fc-toast');
+    expect(toast.textContent).toContain('Quantidade fechada de PRODUTO SEM DEMANDA salva: 0 kg.');
+    expect(toast.textContent).not.toContain('candidato');
+  });
+
+  it('depois de gravar, os candidatos a cotacao da quinzena sao invalidados', async () => {
+    put.mockResolvedValue({ data: { acao: 'update', decisao: decisao({ quantidadeKg: 2000 }) } });
+    const client = renderPage();
+    const invalidar = vi.spyOn(client, 'invalidateQueries');
+    const campo = await abrir('PRODUTO A');
+    fireEvent.change(campo, { target: { value: '2.000' } });
+    fireEvent.keyDown(campo, { key: 'Enter' });
+    await waitFor(() => expect(invalidar).toHaveBeenCalledWith({ queryKey: ['forecast', 'candidatos', 7] }));
   });
 
   it('a frase de apoio saiu da tela: o texto segue no DOM so para leitor de tela e o icone "i" do titulo abre o balao', async () => {

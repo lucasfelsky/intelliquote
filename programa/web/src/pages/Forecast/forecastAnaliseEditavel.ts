@@ -41,25 +41,20 @@ export function validarQuantidade(texto: string): QuantidadeValidada {
 
 /**
  * Linha fora da lista de compra: sem falta (AN > 0) ou sem AN. A lista de compra do relatorio so tem item com falta; o
- * backend e quem decide (se o item for da lista, a flag `incluidoManualmente` e ignorada; se nao for candidato, recusa).
+ * backend e quem decide (se o item for da lista, a flag `incluidoManualmente` e ignorada; se nao for candidato, so registra).
  */
 export function foraDaListaDeCompra(linha: Pick<ForecastLinha, 'AN'>): boolean {
   return linha.AN === null || linha.AN > 0;
 }
 
-/** A decisao existente de item de fora da lista segue como incluida de proposito (o PUT reenvia a flag). */
-export function incluiManualmente(linha: Pick<ForecastLinha, 'AN'>, decisao: ForecastDecisao | undefined): boolean {
-  return decisao?.incluidoManualmente === true || foraDaListaDeCompra(linha);
-}
-
 export const DICA_FORA_DA_LISTA =
-  'Item fora da lista de compra (sem falta): ao preencher, ele entra como incluído manualmente e passa a ser candidato a cotação.';
+  'Item fora da lista de compra: ao preencher, ele entra como incluído manualmente e passa a ser candidato a cotação, mesmo sem demanda (precisa de fonte e de código vinculado ao catálogo; 0 kg só registra).';
 
 /** Dica da coluna ANALISE FORECAST (balao do icone "i" no titulo; o mesmo texto fica no DOM para leitor de tela). */
 export const APOIO_ANALISE_PREENCHER =
   'Clique na célula para preencher a quantidade fechada no forecast. Enter grava, Esc cancela e campo vazio apaga.';
 export const APOIO_ANALISE_CANDIDATO =
-  'Item fora da lista de compra (sem falta) preenchido passa a ser candidato a cotação. Item já em cotação fica só para leitura.';
+  'Item fora da lista de compra preenchido, com ou sem demanda, passa a ser candidato a cotação e aparece no Relatório de compras. Item já em cotação fica só para leitura.';
 
 export const MOTIVO_SEM_CADASTRO = 'Item fora do cadastro do Forecast: não recebe quantidade fechada.';
 
@@ -77,16 +72,18 @@ export function somenteLeitura(linha: ForecastLinha, decisao: ForecastDecisao | 
 
 /**
  * Corpo do PUT. `kg` nulo apaga. Decisao existente: so a quantidade (status e observacao ficam como estao no servidor).
- * Decisao nova: o status do item (como o editor antigo). A flag so vai quando o item esta fora da lista.
+ * Decisao nova: o status do item (como o editor antigo). A flag `incluidoManualmente` vai SEMPRE: o backend a ignora para item
+ * da lista de compra e, para item de fora com cadastro, decide se vira candidato a cotacao (ou so registra o valor).
  */
 export function corpoDaGravacao(
-  linha: Pick<ForecastLinha, 'AN' | 'status'>,
+  linha: Pick<ForecastLinha, 'status'>,
   decisao: ForecastDecisao | undefined,
   kg: number | null,
 ): ForecastDecisaoPut {
   if (kg === null) return { quantidadeKg: null };
-  const manual = incluiManualmente(linha, decisao) ? { incluidoManualmente: true } : {};
-  return decisao ? { quantidadeKg: kg, ...manual } : { quantidadeKg: kg, status: linha.status, ...manual };
+  return decisao
+    ? { quantidadeKg: kg, incluidoManualmente: true }
+    : { quantidadeKg: kg, status: linha.status, incluidoManualmente: true };
 }
 
 /** Lista nova com a decisao devolvida pelo PUT no lugar do item (ou sem ele, quando apagada). */

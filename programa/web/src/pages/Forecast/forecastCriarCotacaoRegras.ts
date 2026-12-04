@@ -149,6 +149,8 @@ export function etiquetaDoCandidato(c: Pick<ForecastCandidato, 'motivoForaDaList
       return 'Compra sob demanda';
     case 'coberto-por-grupo':
       return c.grupoNome ? `Coberto pelo grupo ${c.grupoNome}` : 'Coberto por grupo de equivalência';
+    case 'sem-demanda-com-analise':
+      return 'Sem demanda: incluído pela análise forecast';
     default:
       return 'Sem consumo na média, com movimento';
   }

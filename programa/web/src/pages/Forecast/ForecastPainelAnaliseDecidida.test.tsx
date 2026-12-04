@@ -71,7 +71,11 @@ function linha(over: Record<string, unknown> = {}) {
   };
 }
 
-const LINHAS = [linha(), linha({ linha: 4, n: 2, item: 'PRODUTO B', codigos: ['C0003'], analiseForecast: 70, productId: null })];
+const LINHAS = [
+  linha(),
+  linha({ linha: 4, n: 2, item: 'PRODUTO B', codigos: ['C0003'], analiseForecast: 70, productId: null }),
+  linha({ linha: 5, n: 3, item: 'PRODUTO SEM AN', codigos: ['SD-003'], analiseForecast: null, productId: 48, AN: null, AQ: null }),
+];
 
 function detalhe(id: number) {
   return {
@@ -213,6 +217,14 @@ beforeEach(() => {
 });
 
 describe('Painel - coluna ANALISE FORECAST com a quantidade decidida', () => {
+  it('decisao de item sem AN (sugerida 0, demanda 0, incluida pela analise) aparece na coluna', async () => {
+    mockApi(comDecisoes(decisao({ productId: 48, quantidadeKg: 25, sugeridaKg: 0, demandaKg: 0, incluidoManualmente: true })));
+    renderPage();
+    await waitFor(async () => {
+      expect((await celulaAnalise('PRODUTO SEM AN')).querySelector('.fcad-decidida')?.textContent).toBe('25,0');
+    });
+  });
+
   it.each(['admin', 'comprador', 'gestor', 'viewer'])('%s ve a quantidade decidida, com dica e texto acessivel', async (papel) => {
     mockRole = papel;
     mockApi(comDecisoes(decisao({ observacao: 'OBS SINTETICA' })));

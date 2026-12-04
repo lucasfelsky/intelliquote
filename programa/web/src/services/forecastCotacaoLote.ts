@@ -14,14 +14,31 @@ export const forecastCotacaoLoteKeys = {
 
 // ---------- candidatos (E3) ----------
 
-export type ForecastMotivoForaDaLista = 'sem-falta' | 'sob-demanda' | 'coberto-por-grupo' | 'sem-consumo-com-movimento';
+export type ForecastMotivoForaDaLista =
+  | 'sem-falta'
+  | 'sob-demanda'
+  | 'coberto-por-grupo'
+  | 'sem-consumo-com-movimento'
+  | 'sem-demanda-com-analise';
+
+/** Por que um item fora da lista com analise gravada NAO e candidato a cotacao. */
+export type ForecastMotivoAnaliseSemCotacao = 'sem-fonte' | 'sem-vinculo-catalogo' | 'membro-de-grupo' | 'quantidade-zero';
+
+/** Item fora da lista de compra com analise forecast que nao virou candidato (aditivo; ausente = nenhum). */
+export interface ForecastAnaliseSemCotacao {
+  productId: number;
+  item: string;
+  codigos: string[];
+  fonte: string;
+  motivo: ForecastMotivoAnaliseSemCotacao;
+}
 
 export interface ForecastCandidato {
   productId: number;
   item: string;
   codigos: string[];
   fonte: string;
-  /** Consumo previsto nos 6 meses da projecao; sempre > 0. */
+  /** Consumo previsto nos 6 meses da projecao; > 0 (>= 0 quando o item entrou so pela analise forecast). */
   demandaKg: number;
   /** O que a lista de compra sugeriria; nulo quando o calculo nao aponta compra. */
   quantidadeSugeridaKg: number | null;
@@ -38,6 +55,7 @@ export interface ForecastCandidatos {
   label: string;
   fonte: string | null;
   fontes: Array<{ fonte: string; itens: ForecastCandidato[] }>;
+  analiseSemCotacao: ForecastAnaliseSemCotacao[];
 }
 
 /** `GET /forecast/snapshots/:id/candidatos-cotacao[?fonte=]`; sem `fonte` devolve todas, agrupado por fonte. */
@@ -52,6 +70,7 @@ export async function getForecastCandidatos(snapshotId: number, fonte: string | 
     label: d.label ?? '',
     fonte: d.fonte ?? null,
     fontes: Array.isArray(d.fontes) ? d.fontes : [],
+    analiseSemCotacao: Array.isArray(d.analiseSemCotacao) ? d.analiseSemCotacao : [],
   };
 }
 
