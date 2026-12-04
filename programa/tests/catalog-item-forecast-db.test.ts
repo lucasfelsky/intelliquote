@@ -334,4 +334,101 @@ describe('Catalogo -> Forecast: vinculo na transacao (DB)', () => {
     expect(outras.resultados.map((r) => r.status)).toEqual(['item_mudou', 'conflito']);
     expect(await prisma.forecastProductCode.findUnique({ where: { code: CODE_BF_MUDOU } })).toBeNull();
   });
+
+  // PUT /catalog-items/:id e o vinculo catalogItemId do codigo no Forecast (so preenche se nulo; nunca sobrescreve).
+  const produtoComCodigoSemDono = async (sufixo: string, code: string) => {
+    const nome = `PRODUTO ${U} ${sufixo}`;
+    const produto = await prisma.forecastProduct.create({
+      data: {
+        name: nome,
+        normalizedName: nome,
+        sheetOrder: null,
+        sourceId,
+        origin: 'dbcorp',
+        codes: { create: [{ position: 1, code }] },
+      },
+    });
+    return produto.id;
+  };
+  const auditoriasDeLigacao = (productId: number) =>
+    prisma.auditLog.count({
+      where: { entityType: 'forecast_product', action: 'code_catalog_link', entityId: String(productId) },
+    });
+
+  testDbSkip('g. PUT so com notes em item ativo cujo codigo esta no Forecast sem dono: 200 e o vinculo continua nulo', async () => {
+    const code = `${U}V1`;
+    const productId = await produtoComCodigoSemDono('V1', code);
+    const item = await prisma.catalogItem.create({
+      data: { commercialName: `Item ${runId} V1`, marketName: `ITEM ${U} V1`, dbcorpCode: code },
+    });
+
+    const res = await put(`/api/v1/catalog-items/${item.id}`, { notes: `nota sintetica ${runId}` });
+    expect(res.status).toBe(200);
+    expect(res.body.notes).toBe(`nota sintetica ${runId}`);
+    // Caminho rapido (sem transacao do vinculo): salvar uma edicao nao religa o codigo.
+    expect(res.body.forecastVinculo).toBeUndefined();
+    expect(await prisma.forecastProductCode.findUnique({ where: { code } })).toMatchObject({ productId, catalogItemId: null });
+    expect(await auditoriasDeLigacao(productId)).toBe(0);
+  });
+
+  testDbSkip('h. inativar e reativar (PUT isActive true) religa o codigo sem dono ao item e audita code_catalog_link', async () => {
+    const code = `${U}V2`;
+    const productId = await produtoComCodigoSemDono('V2', code);
+    const item = await prisma.catalogItem.create({
+      data: { commercialName: `Item ${runId} V2`, marketName: `ITEM ${U} V2`, dbcorpCode: code },
+    });
+
+    const inativado = await request(app).delete(`/api/v1/catalog-items/${item.id}`).set('Cookie', cookies);
+    expect(inativado.status).toBe(200);
+    expect(inativado.body.isActive).toBe(false);
+    expect(await prisma.forecastProductCode.findUnique({ where: { code } })).toMatchObject({ catalogItemId: null });
+
+    const reativado = await put(`/api/v1/catalog-items/${item.id}`, { isActive: true });
+    expect(reativado.status).toBe(200);
+    expect(reativado.body.isActive).toBe(true);
+    expect(reativado.body.forecastVinculo).toMatchObject({ situacao: 'ja_no_forecast', produto: { id: productId } });
+
+    const row = await prisma.forecastProductCode.findUnique({ where: { code } });
+    expect(row).toMatchObject({ productId, catalogItemId: item.id });
+    const audit = await prisma.auditLog.findFirst({
+      where: { entityType: 'forecast_product', action: 'code_catalog_link', entityId: String(productId) },
+    });
+    expect(audit?.metadata).toMatchObject({ source: 'catalogo', codeId: row?.id, catalogItemId: item.id });
+    expect(audit?.performedById).toBe(adminId);
+    expect(await auditoriasDeLigacao(productId)).toBe(1);
+  });
+
+  testDbSkip('i. dois itens com o mesmo codigo: reativar um liga ELE; reativar o outro nao sobrescreve o vinculo', async () => {
+    const code = `${U}V3`;
+    const productId = await produtoComCodigoSemDono('V3', code);
+    const primeiro = await prisma.catalogItem.create({
+      data: { commercialName: `Item ${runId} V3A`, marketName: `ITEM ${U} V3A`, dbcorpCode: code },
+    });
+    const segundo = await prisma.catalogItem.create({
+      data: { commercialName: `Item ${runId} V3B`, marketName: `ITEM ${U} V3B`, dbcorpCode: code, isActive: false },
+    });
+
+    const inativado = await request(app).delete(`/api/v1/catalog-items/${primeiro.id}`).set('Cookie', cookies);
+    expect(inativado.status).toBe(200);
+    expect(await prisma.forecastProductCode.findUnique({ where: { code } })).toMatchObject({ catalogItemId: null });
+
+    const reativaPrimeiro = await put(`/api/v1/catalog-items/${primeiro.id}`, { isActive: true });
+    expect(reativaPrimeiro.status).toBe(200);
+    expect(await prisma.forecastProductCode.findUnique({ where: { code } })).toMatchObject({
+      productId,
+      catalogItemId: primeiro.id,
+    });
+    expect(await auditoriasDeLigacao(productId)).toBe(1);
+
+    const reativaSegundo = await put(`/api/v1/catalog-items/${segundo.id}`, { isActive: true });
+    expect(reativaSegundo.status).toBe(200);
+    expect(reativaSegundo.body.isActive).toBe(true);
+    expect(reativaSegundo.body.forecastVinculo).toMatchObject({ situacao: 'ja_no_forecast', produto: { id: productId } });
+    // Vinculo ja preenchido: continua do primeiro e nenhuma auditoria nova de ligacao.
+    expect(await prisma.forecastProductCode.findUnique({ where: { code } })).toMatchObject({
+      productId,
+      catalogItemId: primeiro.id,
+    });
+    expect(await auditoriasDeLigacao(productId)).toBe(1);
+  });
 });
