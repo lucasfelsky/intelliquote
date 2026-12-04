@@ -114,10 +114,10 @@ describe('sigilo do cliente no envio', () => {
 
     expect(res.status).toBe(422);
     expect(res.body.message).toBe(
-      'O conteúdo do e-mail identifica o cliente (campo: subject). Revise o item ou o porto antes de enviar.',
+      'O conteúdo do e-mail identifica o cliente (campo: firstItemName). Revise o item ou o porto antes de enviar.',
     );
     expect(res.body.message).not.toContain('Vale');
-    expect(warned.join('\n')).toContain('"field":"subject"');
+    expect(warned.join('\n')).toContain('"field":"firstItemName"');
     expect(warned.join('\n')).not.toContain('Vale do Itajai');
     expectNothingSent();
   });

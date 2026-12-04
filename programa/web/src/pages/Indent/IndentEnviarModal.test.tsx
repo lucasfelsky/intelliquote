@@ -40,7 +40,8 @@ function contexto(extra: Obj = {}, fornecedor: Obj = {}) {
   return {
     processRef: '275/26',
     kind: 'REQUEST',
-    subject: '275/26 · Indent quotation request · Citric acid anhydrous',
+    subject: '275/26 || NEW INQUIRY | SQ QUÍMICA x customer',
+    subjectWithClient: '275/26 || NEW INQUIRY | SQ QUÍMICA x Indústria Química Vale do Itajaí Ltda',
     fromDisplay: 'SQ Quimica | Indent <indent-envio@sqquimica.test>',
     replyTo: 'indent@sqquimica.com',
     supplier: { id: 5, name: 'Wei Zhang Trading', hasPartnership: true, contactEmails: ['wei@supplier.example', 'sales@supplier.example'], ...fornecedor },
@@ -202,9 +203,31 @@ describe('IndentEnviarModal - cabecalho, parceria e destinatarios', () => {
     expect(Array.from(dl.querySelectorAll('dd')).map((dd) => dd.textContent)).toEqual([
       'SQ Quimica | Indent <indent-envio@sqquimica.test>',
       'indent@sqquimica.com',
-      '275/26 · Indent quotation request · Citric acid anhydrous',
+      '275/26 || NEW INQUIRY | SQ QUÍMICA x Indústria Química Vale do Itajaí Ltda',
     ]);
     expect(dl.querySelectorAll('dd')[2]?.className).toContain('indent-dl__mono');
+  });
+
+  const assuntoMostrado = () => (document.querySelectorAll('dl.indent-dl dd')[2] as HTMLElement).textContent;
+
+  it('desmarcar "Mostrar o nome do cliente": o assunto volta para o "x customer"', async () => {
+    await abrir();
+    expect(assuntoMostrado()).toContain('Indústria Química Vale do Itajaí Ltda');
+    fireEvent.click(mostrarCliente());
+    expect(assuntoMostrado()).toBe('275/26 || NEW INQUIRY | SQ QUÍMICA x customer');
+    fireEvent.click(mostrarCliente());
+    expect(assuntoMostrado()).toContain('Indústria Química Vale do Itajaí Ltda');
+  });
+
+  it('sem parceria: o assunto mostra "x customer"', async () => {
+    await abrir(contexto({ subjectWithClient: null }, SEM_PARCERIA));
+    expect(assuntoMostrado()).toBe('275/26 || NEW INQUIRY | SQ QUÍMICA x customer');
+  });
+
+  it('backend antigo (contexto sem subjectWithClient): mostra o subject', async () => {
+    const { subjectWithClient: _omitido, ...antigo } = contexto();
+    await abrir(antigo);
+    expect(assuntoMostrado()).toBe('275/26 || NEW INQUIRY | SQ QUÍMICA x customer');
   });
 
   it('porto de destino vem preenchido do contexto, com dica; anexos e mensagem com os textos do plano', async () => {

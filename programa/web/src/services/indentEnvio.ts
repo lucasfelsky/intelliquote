@@ -16,6 +16,8 @@ export interface IndentSendContext {
   processRef: string;
   kind: 'REQUEST' | 'REVISION';
   subject: string;
+  /** Assunto com o nome do cliente; null quando o fornecedor nao tem parceria. */
+  subjectWithClient?: string | null;
   fromDisplay: string;
   replyTo: string;
   supplier: { id: number; name: string; hasPartnership: boolean; contactEmails: string[] };
