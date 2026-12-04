@@ -118,13 +118,14 @@ interface PainelProps {
 }
 
 function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origemDoItem }: PainelProps) {
-  // Filtro, busca e colunas ocultas vivem na URL (`filtro`, `busca`, `ocultas`): abrir um item e voltar pela aba Painel
+  // Filtro, busca, colunas ocultas e "só com análise forecast" vivem na URL (`filtro`, `busca`, `ocultas`, `analise`): abrir um item e voltar pela aba Painel
   // devolve a grade como estava. A busca digitada fica em estado local (digitacao fluida, sem uma navegacao por tecla)
   // e vai para a URL depois de uma pausa.
   const [params, setParams] = useSearchParams();
   const filtroUrl = params.get('filtro');
   const filtro: FiltroId = FILTROS.find((f) => f.id === filtroUrl)?.id ?? 'todos';
   const ocultas = params.get('ocultas') === '1';
+  const soComAnalise = params.get('analise') === '1';
   const buscaUrl = params.get('busca') ?? '';
   const [busca, setBusca] = useState(buscaUrl);
   const termo = useDeferredValue(busca);
@@ -181,6 +182,7 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
   }, [busca, buscaUrl, atualizarUrl]);
   const setFiltro = (id: FiltroId) => atualizarUrl((n) => (id === 'todos' ? n.delete('filtro') : n.set('filtro', id)));
   const alternarOcultas = () => atualizarUrl((n) => (ocultas ? n.delete('ocultas') : n.set('ocultas', '1')));
+  const alternarAnalise = () => atualizarUrl((n) => (soComAnalise ? n.delete('analise') : n.set('analise', '1')));
 
   // Cada item da grade e um <Link> para a pagina do item (/forecast/item/:linha) levando quinzena, filtro, busca e colunas
   // ocultas (Ctrl+clique e nova aba funcionam). A busca e a deferida (a que filtra a grade): a query string e uma string
@@ -196,8 +198,10 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
     else next.delete('busca');
     if (ocultas) next.set('ocultas', '1');
     else next.delete('ocultas');
+    if (soComAnalise) next.set('analise', '1');
+    else next.delete('analise');
     return `?${next.toString()}`;
-  }, [params, idDaQuinzena, filtro, termo, ocultas]);
+  }, [params, idDaQuinzena, filtro, termo, ocultas, soComAnalise]);
 
   // Quantidades decididas pelo comprador: mesma chave do relatorio de compras (salvar la atualiza a grade). A grade
   // nunca some: sem dados (carregando ou erro sem cache) a coluna ANALISE FORECAST mostra o valor congelado.
@@ -242,6 +246,14 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
   const statusPorLinha = useMemo(() => statusDoPainelPorLinha(detail.linhas, mapaDecisoes), [detail.linhas, mapaDecisoes]);
   const statusDe = useCallback((l: ForecastLinha) => statusPorLinha?.get(l.linha)?.classe ?? l.status, [statusPorLinha]);
   const contagem = useMemo(() => contarPorFiltro(base, statusDe), [base, statusDe]);
+  // "Só com análise forecast": mesmo critério do relatório de compras (productId com quantidade decidida). Sem decisões
+  // (carregando/erro sem cache) o filtro fica suspenso: a grade nunca some e a contagem não vira um 0 falso.
+  const temAnalise = useCallback(
+    (l: ForecastLinha) => mapaDecisoes !== null && l.productId != null && mapaDecisoes.has(l.productId),
+    [mapaDecisoes],
+  );
+  const comAnalise = useMemo(() => (mapaDecisoes ? base.filter(temAnalise).length : null), [base, mapaDecisoes, temAnalise]);
+  const filtroAnaliseAtivo = soComAnalise && mapaDecisoes !== null;
   const divergencias = useMemo(() => {
     const mapa = new Map<string, ForecastDivergencia>();
     for (const d of detail.conferencia?.divergencias ?? []) mapa.set(chaveDaDivergencia(d.linha, d.coluna), d);
@@ -250,21 +262,25 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
 
   const visiveis = useMemo(() => {
     const teste = FILTROS.find((f) => f.id === filtro)?.teste ?? (() => true);
-    return base.filter((l) => teste(l, statusDe(l)) && casaBusca(l, termo));
-  }, [base, filtro, termo, statusDe]);
+    return base.filter((l) => teste(l, statusDe(l)) && casaBusca(l, termo) && (!filtroAnaliseAtivo || temAnalise(l)));
+  }, [base, filtro, termo, statusDe, filtroAnaliseAtivo, temAnalise]);
 
   // Itens ocultos pelo filtro de sem venda que casariam com o chip e a busca atuais (explica o estado vazio).
   const ocultosQueCasariam = useMemo(() => {
     if (mostrarSemVenda || visiveis.length > 0) return 0;
     const teste = FILTROS.find((f) => f.id === filtro)?.teste ?? (() => true);
-    return detail.linhas.filter((l) => ocultavelPorSemVenda(l) && teste(l, statusDe(l)) && casaBusca(l, termo)).length;
-  }, [detail.linhas, mostrarSemVenda, visiveis.length, filtro, termo, statusDe]);
+    return detail.linhas.filter(
+      (l) => ocultavelPorSemVenda(l) && teste(l, statusDe(l)) && casaBusca(l, termo) && (!filtroAnaliseAtivo || temAnalise(l)),
+    ).length;
+  }, [detail.linhas, mostrarSemVenda, visiveis.length, filtro, termo, statusDe, filtroAnaliseAtivo, temAnalise]);
 
   let mensagemVazia: string | undefined;
   if (base.length === 0 && detail.linhas.length > 0) {
     mensagemVazia = 'Todos os produtos desta quinzena estão ocultos pelo filtro “sem venda há 6 meses ou mais”.';
   } else if (ocultosQueCasariam > 0) {
     mensagemVazia = `Nenhum produto visível com esses filtros: ${ocultosQueCasariam} sem venda há 6 meses ou mais ${ocultosQueCasariam === 1 ? 'está oculto' : 'estão ocultos'}.`;
+  } else if (filtroAnaliseAtivo && visiveis.length === 0) {
+    mensagemVazia = 'Nenhum produto com análise forecast preenchida com esses filtros.';
   }
 
   const decisoesIndisponiveis = decisoes.isError && decisoesData === undefined;
@@ -343,6 +359,9 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
             mostrarSemVenda={mostrarSemVenda}
             ocultaveis={ocultaveis}
             onAlternarSemVenda={() => onMostrarSemVenda(!mostrarSemVenda)}
+            soComAnalise={soComAnalise}
+            comAnalise={comAnalise}
+            onAlternarAnalise={alternarAnalise}
           />
           <ForecastFiltroSemVenda mostrar={mostrarSemVenda} ocultaveis={ocultaveis} />
           <ForecastNotasIcone />

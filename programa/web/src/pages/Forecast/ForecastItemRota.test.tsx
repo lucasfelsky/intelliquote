@@ -297,6 +297,38 @@ describe('Forecast - rota /forecast/item/:linha', () => {
     expect(itensDaGrade()).toEqual(['PRODUTO B']);
   });
 
+  it('"Só com análise forecast": analise=1 vai no href do item e volta pela aba Painel com o filtro ligado', async () => {
+    // Só o PRODUTO B (productId 43) tem quantidade decidida; os outros dois não casam com o filtro.
+    const linhas7 = [LINHAS_7[0], { ...LINHAS_7[1], productId: 43 }, { ...LINHAS_7[2], productId: null }];
+    const decisaoB = {
+      productId: 43, quantidadeKg: 1000, status: 'nao', observacao: null, sugeridaKg: 900, demandaKg: 100, decididaPorId: 1,
+      criadaEm: '2026-10-20T12:00:00.000Z', atualizadaEm: '2026-10-20T12:00:00.000Z',
+    };
+    get.mockImplementation(async (path: string) => {
+      if (path === '/v1/forecast/snapshots') return { data: RESUMOS };
+      if (path.endsWith('/pendentes')) return { data: PENDENTES };
+      if (path.endsWith('/decisoes')) return { data: { decisoes: [decisaoB] } };
+      const id = Number(path.split('/').pop());
+      return { data: id === 7 ? { ...detalhe(7), linhas: linhas7 } : detalhe(id) };
+    });
+    renderRota('/forecast?quinzena=7');
+    fireEvent.click(await screen.findByTestId('fc-filtros-botao'));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Só com análise forecast 1' }));
+    await waitFor(() => expect(itensDaGrade()).toEqual(['PRODUTO B']));
+    const link = screen.getByRole('link', { name: /PRODUTO B/ });
+    const href = link.getAttribute('href') ?? '';
+    expect(href.startsWith('/forecast/item/4?')).toBe(true);
+    expect(Object.fromEntries(new URLSearchParams(href.split('?')[1]))).toEqual({ quinzena: '7', analise: '1' });
+    fireEvent.click(link);
+    await memoria();
+    expect(query().get('analise')).toBe('1');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Painel' }));
+    expect(await screen.findByRole('table')).toBeTruthy();
+    expect(chaveDoFiltro('Só com análise forecast 1').getAttribute('aria-checked')).toBe('true');
+    expect(itensDaGrade()).toEqual(['PRODUTO B']);
+  });
+
   it('o Relatorio de compras sai da pagina do item para /forecast?visao=compras', async () => {
     renderRota('/forecast/item/4?quinzena=7');
     await memoria();
