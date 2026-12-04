@@ -16488,3 +16488,23 @@ i.fc-status--preco { background: var(--info); }
   .fcr-dc, .fcr-dec { padding: 6px 8px; break-inside: avoid; }
   .fcr-dci { display: none; }
 }
+
+/* Forecast: busca do relatório de compras (nome do item ou código DBCorp). Fica em .fcr-controles, que some no papel. */
+.fc-pagina .fcr-controles .fcr-busca { position: relative; flex: 1 1 220px; width: auto; min-width: 180px; max-width: 320px; margin-left: auto; }
+.fc-pagina .fcr-controles .fcr-busca .input { width: 100%; padding-right: 36px; }
+.fc-pagina .fcr-controles .fcr-busca .input::-webkit-search-cancel-button { display: none; }
+.fcr-busca__limpar {
+  position: absolute; top: 50%; right: 2px; transform: translateY(-50%); display: inline-flex; align-items: center; justify-content: center;
+  box-sizing: border-box; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: var(--ink-soft); cursor: pointer;
+}
+.fcr-busca__limpar:hover { background: var(--surface-alt); color: var(--ink); }
+.fcr-busca__limpar:focus-visible { outline: 2px solid transparent; box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--primary-700); }
+.fcr-busca__vazio { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+@media (pointer: coarse) {
+  .fcr-busca__limpar { width: 44px; height: 44px; right: 0; }
+}
+@media screen and (max-width: 700px) {
+  .fc-pagina .fcr-controles .fcr-busca { flex-basis: 100%; max-width: none; margin-left: 0; }
+  .fc-pagina .fcr-controles .fcr-busca .input { min-height: 44px; }
+  .fcr-busca__limpar { width: 44px; height: 44px; right: 0; }
+}
