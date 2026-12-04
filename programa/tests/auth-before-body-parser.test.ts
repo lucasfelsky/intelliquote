@@ -2,6 +2,7 @@ import fs from 'fs';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ATTACHMENT_JSON_BODY_LIMIT_BYTES } from '../src/constants/attachments';
+import { PO_JSON_BODY_LIMIT_BYTES } from '../src/constants/purchaseOrder';
 import { hashPassword } from '../src/utils/password';
 
 vi.mock('../src/lib/prisma', () => {
@@ -66,6 +67,12 @@ describe('Autenticacao antes do parser de corpo grande', () => {
     ['/api/v1/attachments', ATTACHMENT_JSON_BODY_LIMIT_BYTES],
     ['/api/v1/catalog-items/import', TEN_MB],
     ['/api/v1/suppliers/import', TEN_MB],
+    // O limite destas duas rotas (PO_JSON_BODY_LIMIT_BYTES, 14 MiB) passa do teto de descarte sem login
+    // (UNAUTHENTICATED_DRAIN_MAX_BYTES, 11 MiB): acima dele o 401 sai com a conexao encerrada (ECONNRESET
+    // no cliente do supertest). Aqui o corpo (10 MiB) fica abaixo do teto de descarte e abaixo do parser de PO, entao
+    // estes dois casos NAO provam a ordem login-antes-do-corpo; quem prova, contra o `app` real, e o describe
+    // 'app real: login antes do corpo nas rotas de PO' (http.request cru, content-length de 20 MiB). O describe
+    // 'descarte limitado' usa o middleware isolado, nao o app.
     ['/api/v1/quote-responses', TEN_MB],
     ['/api/v1/credit-support-requests/1/purchase-order', TEN_MB],
   ];
@@ -108,6 +115,26 @@ describe('Autenticacao antes do parser de corpo grande', () => {
       .send({ contentBase64: 'A'.repeat(TEN_MB + 1) });
 
     expect(response.status).toBe(413);
+  });
+
+  it.each([
+    '/api/v1/quote-responses/1/purchase-order',
+    '/api/v1/credit-support-requests/1/purchase-order',
+  ])('com login, %s aceita corpo de 12 MiB (parser de PO) e recusa acima de PO_JSON_BODY_LIMIT_BYTES com 413', async (path) => {
+    const cookies = await loginAs('comprador');
+
+    const dentro = await request(app)
+      .post(path)
+      .set('Cookie', cookies)
+      .send({ contentBase64: 'A'.repeat(12 * 1024 * 1024) });
+    // Passou pelo parser e caiu na validacao do corpo (faltam campos), nao no 413.
+    expect(dentro.status).toBe(400);
+
+    const fora = await request(app)
+      .post(path)
+      .set('Cookie', cookies)
+      .send({ contentBase64: 'A'.repeat(PO_JSON_BODY_LIMIT_BYTES + 1) });
+    expect(fora.status).toBe(413);
   });
 
   it('com login a request segue para o requireAuth/allowRoles da rota (viewer recebe 403)', async () => {
@@ -273,4 +300,63 @@ describe('requireAuthBeforeBody - descarte limitado', () => {
       server.close();
     }
   });
+});
+
+// Review da rodada 1 (PO com varios PDFs): contra o `app` REAL, sem login o 401 sai ANTES de o parser de 14 MiB ler o corpo.
+// supertest nao serve aqui: com content-length acima do teto de descarte o servidor encerra a conexao e o cliente leva
+// ECONNRESET. Cliente cru: declara 20 MiB, escreve so o inicio e le o status. Sem requireAuthBeforeBody, o express.json
+// ficaria esperando o corpo e a resposta nunca chegaria (timeout abaixo).
+describe('app real: login antes do corpo nas rotas de PO', () => {
+  const TWENTY_MIB = 20 * 1024 * 1024;
+
+  async function postSemLogin(path: string) {
+    const http = await import('http');
+    const server = http.createServer(app);
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+    const { port } = server.address() as { port: number };
+    let req: import('http').ClientRequest | undefined;
+    try {
+      return await new Promise<{ status: number; body: string }>((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('sem resposta em 3s: o corpo foi lido antes do login')), 3_000);
+        req = http.request(
+          {
+            host: '127.0.0.1',
+            port,
+            path,
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'content-length': TWENTY_MIB },
+          },
+          (res) => {
+            let body = '';
+            res.setEncoding('utf8');
+            res.on('data', (chunk) => (body += chunk));
+            res.on('end', () => {
+              clearTimeout(timer);
+              resolve({ status: res.statusCode ?? 0, body });
+            });
+          },
+        );
+        req.on('error', (error) => {
+          clearTimeout(timer);
+          reject(error);
+        });
+        // So o inicio do corpo: os 20 MiB declarados nunca sao enviados.
+        req.write('{"contentBase64":"' + 'A'.repeat(1024));
+      });
+    } finally {
+      req?.destroy();
+      server.closeAllConnections();
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  }
+
+  it.each(['/api/v1/quote-responses', '/api/v1/credit-support-requests/1/purchase-order'])(
+    'POST %s sem login com content-length de 20 MiB devolve 401 sem esperar o corpo',
+    async (path) => {
+      const { status, body } = await postSemLogin(path);
+
+      expect(status).toBe(401);
+      expect(JSON.parse(body)).toEqual({ message: 'Token de acesso ausente.' });
+    },
+  );
 });

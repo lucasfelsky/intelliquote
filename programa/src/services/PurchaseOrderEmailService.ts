@@ -13,6 +13,13 @@ import {
   isEmailLogoPlaceholder,
 } from '../mailer/emailLogo';
 import type { MailAttachment } from '../mailer/Mailer';
+import {
+  PO_MAX_ATTACHMENTS,
+  PO_MAX_TOTAL_ATTACHMENT_BYTES,
+  PO_SINGLE_FILE_TOO_LARGE_MESSAGE,
+  PO_TOO_MANY_FILES_MESSAGE,
+  PO_TOTAL_TOO_LARGE_MESSAGE,
+} from '../constants/purchaseOrder';
 import { quotePurchaseOrderSchema } from '../validators/domain';
 import { HttpError } from '../utils/http';
 import { mergeCc, resolveContactRecipients } from '../utils/contactRecipients';
@@ -28,9 +35,9 @@ import {
 // Extraido SEM mudar o comportamento do caminho do fornecedor: mesmas queries, mesma
 // ordem, mesmas mensagens e status.
 
-// Limite do PDF anexado (base64 em JSON) -- ver override de body-parser em
-// app.ts (10mb) e a TRAP do limite global de 1mb.
-export const PO_MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+// Limite TOTAL dos PDFs anexados (1 a 5 arquivos, base64 em JSON) -- ver override de body-parser
+// em app.ts (PO_JSON_BODY_LIMIT_BYTES) e a TRAP do limite global de 1mb.
+export const PO_MAX_FILE_SIZE_BYTES = PO_MAX_TOTAL_ATTACHMENT_BYTES;
 
 export function decodePoAttachment(content: string): Buffer {
   const normalized = content.includes(',') ? content.split(',').pop() ?? '' : content;
@@ -42,6 +49,64 @@ export function decodePoAttachment(content: string): Buffer {
 }
 
 export type QuotePurchaseOrderPayload = z.infer<typeof quotePurchaseOrderSchema>;
+
+export interface PoAnexoPreparado {
+  fileName: string;
+  content: Buffer;
+}
+
+// Valida e decodifica os PDFs da PO: o principal (campos atuais) primeiro, depois `extraAttachments`.
+// Mesmas checagens do PDF unico de antes (tamanho declarado, vazio, tamanho real), agora sobre a SOMA.
+// Com 1 arquivo as mensagens continuam as antigas.
+export function prepararAnexosDaPo(
+  payload: Pick<
+    QuotePurchaseOrderPayload,
+    'fileName' | 'contentBase64' | 'fileSize' | 'extraAttachments'
+  >,
+): PoAnexoPreparado[] {
+  const arquivos = [
+    {
+      fileName: payload.fileName,
+      contentBase64: payload.contentBase64,
+      fileSize: payload.fileSize,
+      principal: true,
+    },
+    ...(payload.extraAttachments ?? []).map((extra) => ({
+      fileName: extra.fileName,
+      contentBase64: extra.contentBase64,
+      fileSize: extra.fileSize,
+      principal: false,
+    })),
+  ];
+  if (arquivos.length > PO_MAX_ATTACHMENTS) {
+    throw new HttpError(400, PO_TOO_MANY_FILES_MESSAGE);
+  }
+  const mensagemDeExcesso =
+    arquivos.length === 1 ? PO_SINGLE_FILE_TOO_LARGE_MESSAGE : PO_TOTAL_TOO_LARGE_MESSAGE;
+
+  const somaDeclarada = arquivos.reduce((acc, arquivo) => acc + arquivo.fileSize, 0);
+  if (somaDeclarada > PO_MAX_TOTAL_ATTACHMENT_BYTES) {
+    throw new HttpError(400, mensagemDeExcesso);
+  }
+
+  const preparados: PoAnexoPreparado[] = [];
+  let somaReal = 0;
+  for (const arquivo of arquivos) {
+    const content = decodePoAttachment(arquivo.contentBase64);
+    if (content.length === 0) {
+      throw new HttpError(
+        400,
+        arquivo.principal ? 'Conteudo do PDF vazio.' : `O PDF "${arquivo.fileName}" está vazio.`,
+      );
+    }
+    somaReal += content.length;
+    preparados.push({ fileName: arquivo.fileName, content });
+  }
+  if (somaReal > PO_MAX_TOTAL_ATTACHMENT_BYTES) {
+    throw new HttpError(400, mensagemDeExcesso);
+  }
+  return preparados;
+}
 
 export interface PurchaseOrderEmailInput {
   payload: QuotePurchaseOrderPayload;
@@ -141,17 +206,12 @@ export async function sendPurchaseOrderEmail(
 ): Promise<PurchaseOrderEmailResult> {
   const { payload, quoteRequest, recipient, cc: companyCc, user } = input;
 
-  if (payload.fileSize > PO_MAX_FILE_SIZE_BYTES) {
-    throw new HttpError(400, 'O PDF excede o limite de 10MB.');
-  }
-
-  const buffer = decodePoAttachment(payload.contentBase64);
-  if (buffer.length === 0) {
-    throw new HttpError(400, 'Conteudo do PDF vazio.');
-  }
-  if (buffer.length > PO_MAX_FILE_SIZE_BYTES) {
-    throw new HttpError(400, 'O PDF excede o limite de 10MB.');
-  }
+  const anexosPdf = prepararAnexosDaPo(payload);
+  // So nome e tamanho decodificado vao ao MailLog e ao audit; nunca o conteudo.
+  const listaDeAnexos = anexosPdf.map((anexo) => ({
+    fileName: anexo.fileName,
+    fileSize: anexo.content.length,
+  }));
 
   // forwarderId e' so' rastreio (o texto do e-mail continua sendo forwarderInfo);
   // inativo e' aceito, excluido nao.
@@ -221,13 +281,11 @@ export async function sendPurchaseOrderEmail(
 
   const { html, text } = rendered;
 
-  const attachments: MailAttachment[] = [
-    {
-      filename: payload.fileName,
-      content: buffer,
-      contentType: 'application/pdf',
-    },
-  ];
+  const attachments: MailAttachment[] = anexosPdf.map((anexo) => ({
+    filename: anexo.fileName,
+    content: anexo.content,
+    contentType: 'application/pdf',
+  }));
   // Cada imagem inline so' e' anexada se o HTML final a referenciar
   // (template customizado pode ter removido o placeholder).
   if (html.includes(`cid:${EMAIL_LOGO_CID}`)) {
@@ -255,6 +313,7 @@ export async function sendPurchaseOrderEmail(
       forwarderId,
       hasCustomMessage: Boolean(message),
       hasSignatureImage: Boolean(signatureImage),
+      attachments: listaDeAnexos,
     },
     relatedEntityType: input.related.type,
     relatedEntityId: input.related.id,
@@ -272,7 +331,9 @@ export async function sendPurchaseOrderEmail(
       status: sendResult.status,
       subject: rendered.subject,
       fileName: payload.fileName,
-      fileSize: buffer.length,
+      fileSize: anexosPdf[0].content.length,
+      attachments: listaDeAnexos,
+      attachmentCount: listaDeAnexos.length,
       forwarderId,
       ...(input.audit.metadata ?? {}),
     },

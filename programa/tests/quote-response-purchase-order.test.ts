@@ -814,3 +814,109 @@ describe('PO ao fornecedor: todos os contatos (principal no Para, demais em Cc)'
     expect(res.body.message).toBe('Fornecedor nao possui contato cadastrado para receber a resposta.');
   });
 });
+
+describe('POST /api/v1/quote-responses/:id/purchase-order - varios PDFs', () => {
+  const PO_URL_MULTI = '/api/v1/quote-responses/77/purchase-order';
+  const MB = 1024 * 1024;
+
+  // PDF SINTETICO (repo publico): cabecalho + zeros.
+  function pdfBase64(bytes: number): string {
+    const buf = Buffer.alloc(bytes);
+    buf.write('%PDF-1.4');
+    return buf.toString('base64');
+  }
+  function arquivo(fileName: string, bytes: number) {
+    return { fileName, contentBase64: pdfBase64(bytes), fileType: 'application/pdf', fileSize: bytes };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    prismaMock.emailTemplate.findUnique.mockResolvedValue(null);
+    prismaMock.userEmailSignature.findUnique.mockResolvedValue(null);
+    prismaMock.companyProfile.findUnique.mockResolvedValue({
+      id: 1,
+      companyName: 'SQ Quimica',
+      dispatchCc: JSON.stringify(['cc1@sqquimica.com']),
+    });
+    prismaMock.quoteResponse.findFirst.mockResolvedValue(winnerQuoteResponse);
+    prismaMock.supplierContact.findMany.mockResolvedValue([
+      { id: 9, name: 'John Supplier', email: 'john@acme.com', isPrimary: true },
+    ]);
+    sendAndLogMock.mockResolvedValue({ status: 'sent', providerMessageId: 'msg-po-multi' });
+  });
+
+  it('PO com 2 extras: o e-mail leva 3 PDFs + logo, na ordem', async () => {
+    const cookieHeader = await loginAsComprador();
+
+    const res = await request(app)
+      .post(PO_URL_MULTI)
+      .set('Cookie', cookieHeader)
+      .send({
+        ...basePoBody,
+        extraAttachments: [arquivo('anexo-2.pdf', 120), arquivo('anexo-3.pdf', 130)],
+      });
+
+    expect(res.status).toBe(200);
+    const call = sendAndLogMock.mock.calls[0][0];
+    expect(call.attachments).toHaveLength(4);
+    expect(call.attachments.slice(0, 3).map((a: { filename: string }) => a.filename)).toEqual([
+      'PO-2026-005.pdf',
+      'anexo-2.pdf',
+      'anexo-3.pdf',
+    ]);
+    expect(call.attachments[2].content.length).toBe(130);
+    const auditArgs = prismaMock.auditLog.create.mock.calls[0][0];
+    expect(auditArgs.data.metadata.attachmentCount).toBe(3);
+  });
+
+  it('soma acima de 10 MB: 400 com a mensagem do total', async () => {
+    const cookieHeader = await loginAsComprador();
+
+    const res = await request(app)
+      .post(PO_URL_MULTI)
+      .set('Cookie', cookieHeader)
+      .send({
+        ...basePoBody,
+        fileSize: 6 * MB,
+        extraAttachments: [{ ...arquivo('anexo-2.pdf', 100), fileSize: 5 * MB }],
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Os PDFs somam mais de 10 MB. O limite é de 10 MB no total.');
+    expect(sendAndLogMock).not.toHaveBeenCalled();
+  });
+
+  it('5 extras: 400 de quantidade', async () => {
+    const cookieHeader = await loginAsComprador();
+
+    const res = await request(app)
+      .post(PO_URL_MULTI)
+      .set('Cookie', cookieHeader)
+      .send({
+        ...basePoBody,
+        extraAttachments: [2, 3, 4, 5, 6].map((n) => arquivo(`anexo-${n}.pdf`, 50)),
+      });
+
+    expect(res.status).toBe(400);
+    expect(JSON.stringify(res.body)).toContain('no máximo 5 PDFs');
+    expect(sendAndLogMock).not.toHaveBeenCalled();
+  });
+
+  it('corpo de ~13 MB (10 MB de PDF em 3 arquivos) passa pelo parser: 200, nao 413', async () => {
+    const cookieHeader = await loginAsComprador();
+
+    const res = await request(app)
+      .post(PO_URL_MULTI)
+      .set('Cookie', cookieHeader)
+      .send({
+        ...basePoBody,
+        ...arquivo('PO-2026-005.pdf', 4 * MB),
+        extraAttachments: [arquivo('anexo-2.pdf', 3 * MB), arquivo('anexo-3.pdf', 3 * MB)],
+      });
+
+    expect(res.status).toBe(200);
+    const call = sendAndLogMock.mock.calls[0][0];
+    expect(call.attachments).toHaveLength(4);
+    expect(call.attachments[0].content.length).toBe(4 * MB);
+  });
+});

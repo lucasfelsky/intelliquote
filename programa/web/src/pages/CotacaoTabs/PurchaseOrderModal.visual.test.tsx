@@ -171,33 +171,37 @@ describe('PurchaseOrderModal: visual (Suite COMEX, F8)', () => {
     expect(inline(erro)).toEqual([]);
   });
 
-  it('arquivo: botao "Escolher arquivo" + upload ligado ao #poFile (focavel e rotulado); "Selecionado: nome" num no e "(0,42 MB)" com virgula ao lado', async () => {
+  it('arquivo: botao "Escolher arquivos" + upload multiplo ligado ao #poFile (focavel e rotulado); lista com o nome num no e "(0,42 MB)" com virgula ao lado', async () => {
     const { scope, dialog } = renderModal();
     const input = scope.getByLabelText('PDF da Ordem de Compra') as HTMLInputElement;
     expect(input.id).toBe('poFile');
     expect(input.type).toBe('file');
     expect(input.accept).toBe('application/pdf');
+    expect(input.multiple).toBe(true);
     // sem arquivo: bloco tracejado com o icone de upload e a dica, sem o botao
     const bloco = dialog.querySelector('label.cmp-po__arquivo') as HTMLLabelElement;
     expect(bloco.htmlFor).toBe('poFile');
     expect(bloco.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     expect(bloco.textContent).toContain('Nenhum arquivo selecionado');
-    expect(bloco.textContent).toContain('Somente PDF, até 10 MB');
-    expect(scope.queryByText('Escolher arquivo')).toBeNull();
+    expect(bloco.textContent).toContain('Arraste os PDFs para cá ou clique. Até 5 PDFs, 10 MB no total');
+    expect(scope.queryByText('Escolher arquivos')).toBeNull();
 
     const file = new File([new Uint8Array(440_401)], 'po.pdf', { type: 'application/pdf' });
     fireEvent.change(input, { target: { files: [file] } });
-    const selecionado = await scope.findByText(/Selecionado: po\.pdf/);
-    expect(selecionado.textContent).toBe('Selecionado: po.pdf');
-    const linha = selecionado.closest('p') as HTMLElement;
-    expect(linha.textContent).toBe('Selecionado: po.pdf (0,42 MB)');
-    expect(linha.querySelector('.cmp-mono')?.textContent).toBe('0,42');
+    const nome = await scope.findByText('po.pdf');
+    expect(nome.className).toContain('cmp-mono');
+    const linha = nome.closest('li') as HTMLElement;
+    expect(linha.className).toContain('cmp-po__anexo');
+    expect(linha.textContent).toBe('po.pdfPrincipal(0,42 MB)Remover');
+    expect(linha.querySelector('.cmp-po__anexo-tamanho .cmp-mono')?.textContent).toBe('0,42');
     expect(linha.textContent).not.toContain('0.42');
+    expect(scope.getByRole('list', { name: 'PDFs anexados' })).toBeTruthy();
+    expect(scope.getByText('Total: 0,42 MB de 10 MB')).toBeTruthy();
     const ok = dialog.querySelector('label.cmp-po__arquivo--ok') as HTMLElement;
     expect(ok).not.toBeNull();
-    expect(ok.querySelector('.cmp-po__arquivo-nome')?.textContent).toBe('po.pdf');
+    expect(ok.querySelector('.cmp-po__arquivo-nome')?.textContent).toBe('Adicionar mais PDFs');
     const botao = ok.querySelector('.cmp-po__arquivo-botao') as HTMLElement;
-    expect(botao.textContent).toBe('Escolher arquivo');
+    expect(botao.textContent).toBe('Escolher arquivos');
     expect(botao.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     expect(inline(dialog)).toEqual([]);
   });

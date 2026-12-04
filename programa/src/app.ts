@@ -19,6 +19,7 @@ import {
   INDENT_SEND_JSON_BODY_LIMIT_BYTES,
   INDENT_SEND_TOO_LARGE_MESSAGE,
 } from './constants/indentPortal';
+import { PO_JSON_BODY_LIMIT_BYTES } from './constants/purchaseOrder';
 import {
   SUPPLIER_DOCUMENT_JSON_BODY_LIMIT_BYTES,
   SUPPLIER_DOCUMENT_TOO_LARGE_MESSAGE,
@@ -98,19 +99,25 @@ app.use('/api/v1/suppliers/import', requireAuthBeforeBody, express.json({ limit:
 // ANTES de chegar ao controller. O corpo do reply (mesmo prefixo) é minúsculo,
 // sem efeito colateral prático em aumentar o limite aqui também.
 // Rota interna autenticada (o portal do fornecedor usa /api/portal/:token, nao este prefixo).
-app.use('/api/v1/quote-responses', requireAuthBeforeBody, express.json({ limit: '10mb' }));
+// A PO aceita ate 5 PDFs somando 10 MB; em base64 isso pede ~14 MiB de corpo (PO_JSON_BODY_LIMIT_BYTES).
+app.use('/api/v1/quote-responses', requireAuthBeforeBody, express.json({ limit: PO_JSON_BODY_LIMIT_BYTES }));
 
 // Idem para a Ordem de Compra ao PARCEIRO de Credit Support (PR4b): mesmo PDF em base64 no corpo.
-// So' este path ganha 10mb; revoke/resend do mesmo prefixo continuam no parser global de 1mb.
+// So' este path ganha o parser grande (PO_JSON_BODY_LIMIT_BYTES: ate 5 PDFs, 10 MB no total);
+// revoke/resend do mesmo prefixo continuam no parser global de 1mb.
 app.use(
   '/api/v1/credit-support-requests/:id/purchase-order',
   requireAuthBeforeBody,
-  express.json({ limit: '10mb' }),
+  express.json({ limit: PO_JSON_BODY_LIMIT_BYTES }),
 );
 
-// PO direta do Forecast (item de preco fechado): mesmo PDF em base64 (ate 10MB) no corpo. So' este path ganha o parser grande;
-// o resto de /forecast segue no global de 1mb. Sem login responde 401 antes de ler o corpo.
-app.use('/api/v1/forecast/snapshots/:id/po-preco-fechado', requireAuthBeforeBody, express.json({ limit: '14mb' }));
+// PO direta do Forecast (item de preco fechado): mesmos PDFs em base64 (ate 5, 10 MB no total) no corpo. So' este path ganha o
+// parser grande; o resto de /forecast segue no global de 1mb. Sem login responde 401 antes de ler o corpo.
+app.use(
+  '/api/v1/forecast/snapshots/:id/po-preco-fechado',
+  requireAuthBeforeBody,
+  express.json({ limit: PO_JSON_BODY_LIMIT_BYTES }),
+);
 
 // /attachments recebe o arquivo em base64 no JSON (limite de negocio: 5MB).
 // Com o parser global de 1mb, qualquer anexo acima de ~740KB seria rejeitado

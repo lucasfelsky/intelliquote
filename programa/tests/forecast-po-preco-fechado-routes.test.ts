@@ -284,3 +284,45 @@ async function loginAs(role: Role) {
   const login = await request(app).post('/api/v1/auth/login').send({ email: usuario.email, password: 'ChangeMe123!' });
   return login.headers['set-cookie'];
 }
+
+describe('POST /forecast/snapshots/:id/po-preco-fechado - varios PDFs', () => {
+  const extra = (n: number) => ({
+    fileName: `anexo-${n}.pdf`,
+    contentBase64: Buffer.from(`%PDF-1.4 sintetico ${n}`).toString('base64'),
+    fileType: 'application/pdf',
+    fileSize: 20,
+  });
+
+  it('extraAttachments chega ao servico junto com a chaveEnvio intacta', async () => {
+    const cookies = await loginAs('comprador');
+    const res = await request(app)
+      .post(PATH)
+      .set('Cookie', cookies)
+      .send(corpo({ extraAttachments: [extra(2), extra(3)] }));
+    expect(res.status).toBe(201);
+    expect(enviar).toHaveBeenCalledTimes(1);
+    const [, input] = enviar.mock.calls[0]!;
+    expect(input.chaveEnvio).toBe('k-0123456789abcdef');
+    expect(input.extraAttachments).toEqual([extra(2), extra(3)]);
+  });
+
+  it('5 extras -> 400 sem enviar', async () => {
+    const cookies = await loginAs('comprador');
+    const res = await request(app)
+      .post(PATH)
+      .set('Cookie', cookies)
+      .send(corpo({ extraAttachments: [2, 3, 4, 5, 6].map(extra) }));
+    expect(res.status).toBe(400);
+    expect(enviar).not.toHaveBeenCalled();
+  });
+
+  it('chave desconhecida continua 400', async () => {
+    const cookies = await loginAs('comprador');
+    const res = await request(app)
+      .post(PATH)
+      .set('Cookie', cookies)
+      .send(corpo({ extraAttachments: [extra(2)], anexosExtras: [extra(3)] }));
+    expect(res.status).toBe(400);
+    expect(enviar).not.toHaveBeenCalled();
+  });
+});

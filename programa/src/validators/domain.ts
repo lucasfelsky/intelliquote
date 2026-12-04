@@ -1,5 +1,11 @@
 import { Incoterm, QuoteRequestStatus, SupplierStatus } from '@prisma/client';
 import { z } from 'zod';
+import {
+  PO_FILE_NAME_MAX_LENGTH,
+  PO_INVALID_FILE_NAME_MESSAGE,
+  PO_MAX_ATTACHMENTS,
+  PO_TOO_MANY_FILES_MESSAGE,
+} from '../constants/purchaseOrder';
 import { USER_ROLES } from '../constants/roles';
 import { cleanProposedName, normalizeItemNameKey } from '../utils/commercialItemName';
 import { normalizeAcceptedIncoterms } from '../utils/incoterm';
@@ -455,7 +461,10 @@ export const quoteResponseReplySchema = z.object({
 // /quote-responses/:id/purchase-order) na tela de Comparacao. Anexo = upload
 // de PDF em base64 (so'-envio, sem storage durave -- espelha o padrao do
 // attachmentCreateSchema). `forwarderInfo` e' o contato do despachante,
-// digitado na hora no modal.
+// digitado na hora no modal. O 1o PDF fica nos campos fileName/contentBase64/fileType/fileSize;
+// os demais (ate 4) vao em `extraAttachments`. So shape, SEM refine: `.omit()` em schema com
+// refinement lanca no Zod 4 (forecast.ts omite `nonWinner`). O limite total (soma dos bytes) e
+// aplicado no servico (PurchaseOrderEmailService.prepararAnexosDaPo).
 export const quotePurchaseOrderSchema = z.object({
   subject: z.string().trim().max(300).optional(),
   message: z.string().trim().max(4000).optional(),
@@ -468,6 +477,23 @@ export const quotePurchaseOrderSchema = z.object({
     'Apenas arquivos PDF sao aceitos para a Ordem de Compra.',
   ),
   fileSize: z.coerce.number().int().nonnegative(),
+  extraAttachments: z
+    .array(
+      z.object({
+        fileName: z
+          .string()
+          .trim()
+          .min(1, 'Informe o nome do arquivo.')
+          .max(PO_FILE_NAME_MAX_LENGTH, PO_INVALID_FILE_NAME_MESSAGE)
+          // eslint-disable-next-line no-control-regex
+          .refine((n) => !/[\\/\x00-\x1f\x7f]/.test(n), PO_INVALID_FILE_NAME_MESSAGE),
+        contentBase64: z.string().min(1, 'Envie o conteúdo do PDF em base64.'),
+        fileType: z.literal('application/pdf', 'Apenas arquivos PDF são aceitos para a Ordem de Compra.'),
+        fileSize: z.coerce.number().int().nonnegative(),
+      }),
+    )
+    .max(PO_MAX_ATTACHMENTS - 1, PO_TOO_MANY_FILES_MESSAGE)
+    .optional(),
   // PO a uma proposta que NAO e a vencedora (ex.: parte dos itens fechada com outro
   // fornecedor). So a rota da proposta direta le; sem a confirmacao o backend recusa.
   nonWinner: z.boolean().optional(),

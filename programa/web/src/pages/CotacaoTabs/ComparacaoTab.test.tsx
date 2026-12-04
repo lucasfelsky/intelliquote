@@ -367,7 +367,7 @@ describe('ComparacaoTab', () => {
     const file = new File(['%PDF-1.4 fake'], 'po.pdf', { type: 'application/pdf' });
     const fileInput = dialogScope.getByLabelText('PDF da Ordem de Compra') as HTMLInputElement;
     fireEvent.change(fileInput, { target: { files: [file] } });
-    await dialogScope.findByText(/Selecionado: po\.pdf/);
+    await dialogScope.findByText('po.pdf');
 
     fireEvent.change(dialogScope.getByLabelText('Contato do despachante (forwarder)'), {
       target: { value: 'Global Forwarders Ltda.\nmaria@globalforwarders.com' },
@@ -497,7 +497,7 @@ describe('ComparacaoTab', () => {
 
       const file = new File(['%PDF-1.4 fake'], 'po.pdf', { type: 'application/pdf' });
       fireEvent.change(poScope.getByLabelText('PDF da Ordem de Compra'), { target: { files: [file] } });
-      await poScope.findByText(/Selecionado: po\.pdf/);
+      await poScope.findByText('po.pdf');
       fireEvent.change(poScope.getByLabelText('Contato do despachante (forwarder)'), {
         target: { value: 'Forwarder Ltda' },
       });
@@ -1681,7 +1681,7 @@ describe('ComparacaoTab - Ordem de Compra para proposta nao vencedora', () => {
     const poScope = within(poDialog);
     const file = new File(['%PDF-1.4 fake'], 'po.pdf', { type: 'application/pdf' });
     fireEvent.change(poScope.getByLabelText('PDF da Ordem de Compra'), { target: { files: [file] } });
-    await poScope.findByText(/Selecionado: po\.pdf/);
+    await poScope.findByText('po.pdf');
     fireEvent.change(poScope.getByLabelText('Contato do despachante (forwarder)'), {
       target: { value: 'Forwarder Ltda' },
     });

@@ -46,6 +46,13 @@ export type ForecastPoDiretaCorpo = {
   contentBase64: string;
   fileType: 'application/pdf';
   fileSize: number;
+  /** 2o ao 5o PDF da PO (o 1o fica nos campos acima). So' vai quando ha mais de um arquivo. */
+  extraAttachments?: Array<{
+    fileName: string;
+    contentBase64: string;
+    fileType: 'application/pdf';
+    fileSize: number;
+  }>;
 };
 
 export interface ForecastPoDiretaItemEnviado {

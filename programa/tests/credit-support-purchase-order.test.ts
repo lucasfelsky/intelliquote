@@ -580,3 +580,92 @@ describe('PO ao parceiro: todos os contatos do parceiro (Para + Cc) e GET da lis
     expect(anon.status).toBe(401);
   });
 });
+
+describe('POST /api/v1/credit-support-requests/:id/purchase-order - varios PDFs', () => {
+  const MB = 1024 * 1024;
+
+  // PDF SINTETICO (repo publico): cabecalho + zeros.
+  function pdfBase64(bytes: number): string {
+    const buf = Buffer.alloc(bytes);
+    buf.write('%PDF-1.4');
+    return buf.toString('base64');
+  }
+  function arquivo(fileName: string, bytes: number) {
+    return { fileName, contentBase64: pdfBase64(bytes), fileType: 'application/pdf', fileSize: bytes };
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    db.emailTemplate.findUnique.mockResolvedValue(null);
+    db.userEmailSignature.findUnique.mockResolvedValue(null);
+    db.auditLog.create.mockResolvedValue({});
+    db.quoteRequest.update.mockResolvedValue({});
+    db.forwarder.findFirst.mockResolvedValue(null);
+    db.companyProfile.findUnique.mockResolvedValue({
+      id: 1,
+      companyName: 'SQ Quimica',
+      dispatchCc: JSON.stringify(['cc1@sqquimica.com']),
+    });
+    db.creditSupportRequest.findFirst.mockResolvedValue(winnerRow());
+    db.quoteResponse.findFirst.mockResolvedValue(originResponse());
+    db.creditPartnerContact.findMany.mockResolvedValue([
+      { id: 21, name: 'Paula Parceira', email: 'paula@parceiro.com' },
+    ]);
+    sendMock.mockResolvedValue({ status: 'sent', providerMessageId: 'msg-po-partner-multi' });
+  });
+
+  it('2 extras chegam ao e-mail do parceiro, depois do principal e antes do logo', async () => {
+    const cookie = await loginAs('comprador');
+
+    const res = await request(app)
+      .post(URL)
+      .set('Cookie', cookie)
+      .send({
+        ...baseBody,
+        extraAttachments: [arquivo('anexo-2.pdf', 120), arquivo('anexo-3.pdf', 130)],
+      });
+
+    expect(res.status).toBe(200);
+    const call = sendMock.mock.calls[0][0];
+    expect(call.attachments).toHaveLength(4);
+    expect(call.attachments.slice(0, 3).map((a: { filename: string }) => a.filename)).toEqual([
+      'PO-2026-005.pdf',
+      'anexo-2.pdf',
+      'anexo-3.pdf',
+    ]);
+    expect(call.attachments[0].contentType).toBe('application/pdf');
+  });
+
+  it('corpo de ~13 MB (10 MB de PDF em 3 arquivos) passa pelo parser: 200, nao 413', async () => {
+    const cookie = await loginAs('comprador');
+
+    const res = await request(app)
+      .post(URL)
+      .set('Cookie', cookie)
+      .send({
+        ...baseBody,
+        ...arquivo('PO-2026-005.pdf', 4 * MB),
+        extraAttachments: [arquivo('anexo-2.pdf', 3 * MB), arquivo('anexo-3.pdf', 3 * MB)],
+      });
+
+    expect(res.status).toBe(200);
+    expect(sendMock.mock.calls[0][0].attachments).toHaveLength(4);
+  });
+
+  it('400: soma dos PDFs acima de 10 MB', async () => {
+    const cookie = await loginAs('comprador');
+
+    const res = await request(app)
+      .post(URL)
+      .set('Cookie', cookie)
+      .send({
+        ...baseBody,
+        fileSize: 6 * MB,
+        extraAttachments: [{ ...arquivo('anexo-2.pdf', 100), fileSize: 5 * MB }],
+      });
+
+    expect(res.status).toBe(400);
+    expect(res.body.message).toBe('Os PDFs somam mais de 10 MB. O limite é de 10 MB no total.');
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+});
