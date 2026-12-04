@@ -7,6 +7,7 @@ import { dbDateToKey, todayKeyInSaoPaulo } from '../utils/supplierDocumentDates'
 import type { ForecastPoPrecoFechadoInput } from '../validators/forecast';
 import {
   ForecastPurchaseOrderService,
+  MENSAGEM_PO_JA_ENVIADA,
   type PoConcluida,
   type ReferenciaDecisao,
   type ReservaPoInput,
@@ -57,7 +58,9 @@ export class ForecastPoDiretaService {
   // com a flag de preco fechado do CADASTRO atual e o preco completo e valido, fonte ligada a fornecedor ativo (o MESMO fornecedor
   // para todos) e contato de e-mail. Usada pelo envio e pela lista de destinatarios do modal (que assim ja avisa o bloqueio antes
   // de o usuario preencher o formulario). Com varios itens a mensagem diz de qual item vem o motivo.
-  private static async elegibilidade(snapshotId: number, productIds: number[]) {
+  // `chavesDoEnvio` (so o envio): as chaves das POs deste envio; se alguma ja existe e o MESMO envio repetido e nao se bloqueia
+  // (o caminho idempotente do `reservarLote` responde). Sem chaves (consulta de destinatarios) o bloqueio vale sempre.
+  private static async elegibilidade(snapshotId: number, productIds: number[], chavesDoEnvio: string[] | null = null) {
     if (productIds.length === 0) throw new HttpError(400, 'Escolha ao menos um item para a PO.');
     const snapshot = await prisma.forecastSnapshot.findFirst({
       where: { id: snapshotId, deletedAt: null },
@@ -124,7 +127,48 @@ export class ForecastPoDiretaService {
     if (!recipients) {
       throw new HttpError(409, 'O fornecedor não tem contato com e-mail para receber a PO.');
     }
+    await ForecastPoDiretaService.recusarSeJaHaPo(snapshotId, products, chavesDoEnvio, varios);
     return { products, supplier, recipients };
+  }
+
+  /** `true` quando alguma das chaves ja tem PO gravada: e o MESMO envio sendo repetido. */
+  private static async ehEnvioRepetido(chavesDoEnvio: string[] | null): Promise<boolean> {
+    if (chavesDoEnvio === null || chavesDoEnvio.length === 0) return false;
+    const existente = await prisma.forecastPurchaseOrder.findFirst({
+      where: { requestKey: { in: chavesDoEnvio } },
+      select: { id: true },
+    });
+    return existente !== null;
+  }
+
+  // Item que ja tem PO 'enviando'/'enviada' (ou decisao em 'po') nesta quinzena nao recebe outra: o primeiro na ordem pedida
+  // gera o 409. PO 'falhou' nao bloqueia. Roda por ultimo para nao mudar a ordem das mensagens de elegibilidade. A checagem
+  // atomica (sob lock) fica no `reservarLote`; esta serve para avisar ja na consulta de destinatarios.
+  private static async recusarSeJaHaPo(
+    snapshotId: number,
+    products: Array<{ id: number; name: string }>,
+    chavesDoEnvio: string[] | null,
+    varios: boolean,
+  ): Promise<void> {
+    if (await ForecastPoDiretaService.ehEnvioRepetido(chavesDoEnvio)) return;
+    const ids = products.map((p) => p.id);
+    const [pos, decisoes] = await Promise.all([
+      prisma.forecastPurchaseOrder.findMany({
+        where: { snapshotId, productId: { in: ids }, status: { in: ['enviando', 'enviada'] } },
+        select: { productId: true },
+      }),
+      prisma.forecastPurchaseDecision.findMany({
+        where: { snapshotId, productId: { in: ids }, status: 'po' },
+        select: { productId: true },
+      }),
+    ]);
+    const comPo = new Set([...pos.map((p) => p.productId), ...decisoes.map((d) => d.productId)]);
+    const bloqueado = products.find((p) => comPo.has(p.id));
+    if (bloqueado) throw ForecastPoDiretaService.recusaPoJaEnviada(bloqueado.name, varios);
+  }
+
+  private static recusaPoJaEnviada(nome: string, varios: boolean): HttpError {
+    return new HttpError(409, varios ? `${nome}: ${MENSAGEM_PO_JA_ENVIADA}` : MENSAGEM_PO_JA_ENVIADA);
   }
 
   /** Quem recebe a PO direta (Para/Cc), a MESMA lista que o envio usa. Admin e comprador (rota). So leitura. */
@@ -149,7 +193,12 @@ export class ForecastPoDiretaService {
     const productIds = itens.map((i) => i.productId);
     const varios = productIds.length > 1;
 
-    const { products, supplier, recipients } = await ForecastPoDiretaService.elegibilidade(snapshotId, productIds);
+    // Um item: a chave do envio e a da PO. Varios: uma chave por PO, derivada (`<chave>-<produto>`), para o mesmo envio repetido
+    // reconhecer a lista inteira.
+    const chaveDoItem = (productId: number) => (varios ? `${chaveEnvio}-${productId}` : chaveEnvio);
+    const chaves = productIds.map(chaveDoItem);
+
+    const { products, supplier, recipients } = await ForecastPoDiretaService.elegibilidade(snapshotId, productIds, chaves);
 
     // Mesma referencia do PUT da decisao: so item da lista de compra desta quinzena (e o que o relatorio mostra).
     const relatorio = await ForecastSnapshotService.getRelatorioCompras(snapshotId);
@@ -159,11 +208,13 @@ export class ForecastPoDiretaService {
       if (!item) {
         throw new HttpError(400, varios ? `${product.name}: o item não está na lista de compra desta quinzena.` : 'O item não está na lista de compra desta quinzena.');
       }
+      // Status 'po' congelado da planilha importada: ja ha PO fora do sistema (exceto o MESMO envio repetido).
+      if (item.status === 'po' && !(await ForecastPoDiretaService.ehEnvioRepetido(chaves))) {
+        throw ForecastPoDiretaService.recusaPoJaEnviada(product.name, varios);
+      }
       referencias.set(product.id, { sugeridaKg: item.quantidadeFinal, demandaKg: item.demanda, manual: false });
     }
 
-    // Um item: a chave do envio e a da PO. Varios: uma chave por PO, derivada (`<chave>-<produto>`), para o mesmo envio repetido
-    // reconhecer a lista inteira.
     const reservas: ReservaPoInput[] = products.map((product, indice) => ({
       snapshotId,
       productId: product.id,
@@ -173,10 +224,11 @@ export class ForecastPoDiretaService {
       unitPrice: product.fixedPrice === null ? null : Number(product.fixedPrice),
       currency: product.fixedPriceCurrency,
       incoterm: product.fixedPriceIncoterm,
-      requestKey: varios ? `${chaveEnvio}-${product.id}` : chaveEnvio,
+      requestKey: chaveDoItem(product.id),
       userId,
     }));
-    const reserva = await ForecastPurchaseOrderService.reservarLote(reservas);
+    // Checagem atomica (sob o advisory lock do item) contra a corrida de duas abas/usuarios.
+    const reserva = await ForecastPurchaseOrderService.reservarLote(reservas, { semOutraPoAtiva: true });
     const poIds = reserva.pos.map((p) => p.id);
     const primeira = poIds[0] as number;
 

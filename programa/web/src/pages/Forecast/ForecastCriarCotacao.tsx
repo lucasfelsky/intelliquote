@@ -21,6 +21,7 @@ import ForecastPoDiretaModal from './ForecastPoDiretaModal';
 import ForecastPrecoFechadoModal from './ForecastPrecoFechadoModal';
 import { MAX_ITENS_DO_LOTE, type ItemSelecionado } from './forecastCriarCotacaoRegras';
 import { kgBr } from './forecastPainel';
+import { temPoEnviada } from './forecastTrackingRegras';
 import { textoSalvaEm } from './forecastDecisaoCampos';
 
 // Selecao em varias linhas e pop-up "Criar cotacao" (E6 do relatorio enxuto). O provedor guarda a selecao das tabelas, o
@@ -302,24 +303,40 @@ function ProvedorAtivo({ snapshotId, quinzena, diasCritico, itensDaLista, childr
     [qc, snapshotId],
   );
 
-  const abrirPoDireta = useCallback((itens: ForecastItemRelatorio[], origem?: HTMLElement | null) => {
-    if (itens.length === 0) return;
-    aberturaRef.current = origem ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
-    filaPoRef.current = { grupos: [], total: 0 };
-    setPosEnviadas([]);
-    setPo({ itens });
-  }, []);
+  // Item que ja tem PO enviada nao abre o modal (o botao por linha ja vem bloqueado; o servidor tambem recusa).
+  const semPoEnviada = useCallback(
+    (itens: ForecastItemRelatorio[]) =>
+      itens.filter((i) => {
+        const id = i.productId;
+        return !(id !== null && id !== undefined && temPoEnviada(i.status, decisoes?.mapa.get(id)));
+      }),
+    [decisoes],
+  );
 
-  // Itens selecionados que seguem como PO direta: preco fechado, no cadastro e sem preco ausente/vencido (o servidor valida de novo).
+  const abrirPoDireta = useCallback(
+    (todos: ForecastItemRelatorio[], origem?: HTMLElement | null) => {
+      const itens = semPoEnviada(todos);
+      if (itens.length === 0) return;
+      aberturaRef.current = origem ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
+      filaPoRef.current = { grupos: [], total: 0 };
+      setPosEnviadas([]);
+      setPo({ itens });
+    },
+    [semPoEnviada],
+  );
+
+  // Itens selecionados que seguem como PO direta: preco fechado, no cadastro, sem preco ausente/vencido e SEM PO ja enviada
+  // (o servidor valida de novo). A selecao em si continua livre: tambem serve ao "Criar cotacao".
   const itensParaPo = useMemo(
     () =>
       [...selecionados.values()].filter((s) => {
         const id = s.item.productId;
         if (s.item.precoFixo !== true || id === null || id === undefined) return false;
+        if (temPoEnviada(s.item.status, decisoes?.mapa.get(id))) return false;
         // So com o preco carregado e valido (o servidor valida de novo, mas a barra nao promete o que daria 409).
         return precoPorProduto.get(id)?.estado === 'ok';
       }),
-    [selecionados, precoPorProduto],
+    [selecionados, precoPorProduto, decisoes],
   );
 
   const abrirPoDaSelecao = useCallback(

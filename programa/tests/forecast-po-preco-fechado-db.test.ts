@@ -25,7 +25,7 @@ const EMAIL_COPIA = `${runId}-copia@fornecedor.example`;
 
 const PDF = Buffer.from('%PDF-1.4 sintetico').toString('base64');
 
-const produtoCongelado = (linha: number, letra: string, id: number) => ({
+const produtoCongelado = (linha: number, letra: string, id: number, status = 'nao') => ({
   linha,
   n: linha - 2,
   item: nome(letra),
@@ -39,7 +39,7 @@ const produtoCongelado = (linha: number, letra: string, id: number) => ({
   naoFraciona: '',
   qtdAmostra: '',
   solicitarAmostra: '',
-  status: 'nao',
+  status,
   productId: id,
 });
 
@@ -137,8 +137,14 @@ describe('Forecast - PO direta de item de preco fechado (DB)', () => {
     ids.J = await criar('J', fonteOk, true, 3.5); // elegivel, par do A num envio de varios itens
     ids.L = await criar('L', fonteOk, true, 0.75); // elegivel, 3o item do envio de varios itens
     ids.K = await criar('K', fonteOutro, true, 4); // elegivel, mas de OUTRO fornecedor
+    // Itens elegiveis SEM PO: os testes que precisam de um item "limpo" nao reaproveitam o A (que ja tem PO enviada e bloqueia).
+    ids.M = await criar('M', fonteOk, true, 1.25); // reenvio depois de PO que falhou
+    ids.N = await criar('N', fonteOk, true, 2.5); // consultas de destinatarios (nunca recebe PO)
+    ids.P = await criar('P', fonteOk, true, 3.25); // lotes recusados por outro motivo (nunca recebe PO enviada)
+    ids.Q = await criar('Q', fonteOk, true, 4.75); // idem
+    ids.R = await criar('R', fonteOk, true, 5.5); // status 'po' congelado na planilha importada
 
-    const letras = ['A', 'B', 'C', 'D', 'E', 'G', 'H', 'I', 'J', 'L', 'K'];
+    const letras = ['A', 'B', 'C', 'D', 'E', 'G', 'H', 'I', 'J', 'L', 'K', 'M', 'N', 'P', 'Q', 'R'];
     snapshotId = (
       await prisma.forecastSnapshot.create({
         data: {
@@ -147,7 +153,7 @@ describe('Forecast - PO direta de item de preco fechado (DB)', () => {
           half: 1,
           origin: 'planilha',
           months: { consumo: rotulos.consumo, chegada: rotulos.chegada, programacao: rotulos.programacao },
-          products: letras.map((l, i) => produtoCongelado(3 + i, l, ids[l]!)),
+          products: letras.map((l, i) => produtoCongelado(3 + i, l, ids[l]!, l === 'R' ? 'po' : 'nao')),
           inputs: {
             estoque: [{ codigo: codigo('E'), qtd: 1_000_000 }],
             vendasMes: letras.map((l) => ({ codigo: codigo(l), qtd: 400 })),
@@ -228,14 +234,16 @@ describe('Forecast - PO direta de item de preco fechado (DB)', () => {
     expect(Number((await decisao(ids.A!))!.finalKg)).toBe(25000);
   });
 
-  testDbSkip('uma 2a PO do mesmo item SOMA na Qtd. final (a quantidade decidida nao muda)', async () => {
+  testDbSkip('uma 2a PO do mesmo item (chave nova) e recusada: 409, nada soma, nenhum e-mail novo', async () => {
+    const [primeira] = await pos(ids.A!);
     const res = await enviar(corpo(ids.A!, { quantidadeKg: 5000.5 }));
-    expect(res.status).toBe(201);
-    expect(res.body.data.qtdFinalKg).toBe(30000.5);
-    const d = await decisao(ids.A!);
-    expect(Number(d!.finalKg)).toBe(30000.5);
-    expect(Number(d!.quantityKg)).toBe(25000);
-    expect(await pos(ids.A!)).toHaveLength(2);
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect(res.body.message).toMatch(/já tem PO enviada/);
+    expect(await pos(ids.A!)).toHaveLength(1);
+    expect(Number((await decisao(ids.A!))!.finalKg)).toBe(25000);
+    expect(await emails(primeira!.id)).toHaveLength(1);
+    // nenhuma PO nova (nem 'enviando'/'falhou') foi gravada para o item: nao houve tentativa de e-mail
+    expect(await prisma.forecastPurchaseOrder.count({ where: { snapshotId, productId: ids.A! } })).toBe(1);
   });
 
   testDbSkip('item sem preco fechado, fonte sem fornecedor, fornecedor sem contato: 409 e nada e criado', async () => {
@@ -272,29 +280,37 @@ describe('Forecast - PO direta de item de preco fechado (DB)', () => {
   });
 
   testDbSkip('e-mail recusado antes de sair (forwarder inexistente): 400, PO falhou e nada soma; reenvio com chave nova funciona', async () => {
-    const antes = Number((await decisao(ids.A!))!.finalKg);
     const k = chave();
-    const res = await enviar(corpo(ids.A!, { chaveEnvio: k, forwarderId: 2_000_000_000, quantidadeKg: 100 }));
+    const res = await enviar(corpo(ids.M!, { chaveEnvio: k, forwarderId: 2_000_000_000, quantidadeKg: 100 }));
     expect(res.status).toBe(400);
-    const falhou = (await pos(ids.A!)).find((p) => p.requestKey === k)!;
+    const falhou = (await pos(ids.M!)).find((p) => p.requestKey === k)!;
     expect(falhou).toMatchObject({ status: 'falhou', failureCode: 'http_400' });
     expect(await emails(falhou.id)).toHaveLength(0);
-    expect(Number((await decisao(ids.A!))!.finalKg)).toBe(antes);
+    expect(await decisao(ids.M!)).toBeNull();
 
     // a mesma chave de uma PO que falhou nao reenvia: o cliente gera outra
-    const repetida = await enviar(corpo(ids.A!, { chaveEnvio: k }));
+    const repetida = await enviar(corpo(ids.M!, { chaveEnvio: k }));
     expect(repetida.status).toBe(409);
     expect(repetida.body.message).toMatch(/falhou/);
 
-    const ok = await enviar(corpo(ids.A!, { quantidadeKg: 100 }));
+    // PO que falhou NAO bloqueia: o reenvio com chave nova sai e soma
+    const ok = await enviar(corpo(ids.M!, { quantidadeKg: 100 }));
     expect(ok.status).toBe(201);
-    expect(Number((await decisao(ids.A!))!.finalKg)).toBe(antes + 100);
+    expect(Number((await decisao(ids.M!))!.finalKg)).toBe(100);
+  });
+
+  testDbSkip('item com status "po" congelado na planilha: 409 no envio, nada criado', async () => {
+    const envio = await enviar(corpo(ids.R!));
+    expect(envio.status, JSON.stringify(envio.body)).toBe(409);
+    expect(envio.body.message).toMatch(/já tem PO enviada/);
+    expect(await pos(ids.R!)).toHaveLength(0);
+    expect(await decisao(ids.R!)).toBeNull();
   });
 
   testDbSkip('destinatarios: a mesma lista do envio; bloqueios (preco fechado, fonte, contato) avisam ANTES do formulario', async () => {
     const url = (productId: number) =>
       request(app).get(`/api/v1/forecast/snapshots/${snapshotId}/po-preco-fechado/destinatarios?productId=${productId}`).set('Cookie', cookies);
-    const ok = await url(ids.A!);
+    const ok = await url(ids.N!);
     expect(ok.status).toBe(200);
     expect(ok.body.data).toMatchObject({ fornecedor: `FORNECEDOR ${U}`, to: { name: 'Contato Principal', email: EMAIL_PRINCIPAL } });
     expect(ok.body.data.contactCc).toEqual([{ name: 'Contato Copia', email: EMAIL_COPIA }]);
@@ -304,6 +320,10 @@ describe('Forecast - PO direta de item de preco fechado (DB)', () => {
       expect((await url(ids[letra]!)).status, letra).toBe(409);
     }
     expect((await url(ids.F!)).status).toBe(400);
+    // item que ja tem PO enviada: o modal ja avisa ANTES do formulario
+    const comPo = await url(ids.A!);
+    expect(comPo.status).toBe(409);
+    expect(comPo.body.message).toMatch(/já tem PO enviada/);
   });
 
   describe('varios itens num envio (um e-mail, uma PO por item)', () => {
@@ -348,7 +368,7 @@ describe('Forecast - PO direta de item de preco fechado (DB)', () => {
 
     testDbSkip('itens de fornecedores diferentes: 409, nada criado (nem para o item que estava certo)', async () => {
       const antes = await prisma.forecastPurchaseOrder.count({ where: { snapshotId } });
-      const res = await enviar(corpoLote([{ productId: ids.A!, quantidadeKg: 1 }, { productId: ids.K!, quantidadeKg: 1 }]));
+      const res = await enviar(corpoLote([{ productId: ids.P!, quantidadeKg: 1 }, { productId: ids.K!, quantidadeKg: 1 }]));
       expect(res.status).toBe(409);
       expect(res.body.message).toMatch(/fornecedores diferentes/);
       expect(await prisma.forecastPurchaseOrder.count({ where: { snapshotId } })).toBe(antes);
@@ -356,7 +376,7 @@ describe('Forecast - PO direta de item de preco fechado (DB)', () => {
 
     testDbSkip('um item bloqueado (sem preco) barra o envio inteiro, com o nome do item na mensagem', async () => {
       const antes = await prisma.forecastPurchaseOrder.count({ where: { snapshotId } });
-      const res = await enviar(corpoLote([{ productId: ids.A!, quantidadeKg: 1 }, { productId: ids.G!, quantidadeKg: 1 }]));
+      const res = await enviar(corpoLote([{ productId: ids.P!, quantidadeKg: 1 }, { productId: ids.G!, quantidadeKg: 1 }]));
       expect(res.status).toBe(409);
       expect(res.body.message).toContain(nome('G'));
       expect(res.body.message).toMatch(/ainda não foi cadastrado/);
@@ -365,26 +385,33 @@ describe('Forecast - PO direta de item de preco fechado (DB)', () => {
 
     testDbSkip('item fora da lista de compra no meio do lote: 400 com o nome, nada criado', async () => {
       const antes = await prisma.forecastPurchaseOrder.count({ where: { snapshotId } });
-      const res = await enviar(corpoLote([{ productId: ids.A!, quantidadeKg: 1 }, { productId: ids.E!, quantidadeKg: 1 }]));
+      const res = await enviar(corpoLote([{ productId: ids.P!, quantidadeKg: 1 }, { productId: ids.E!, quantidadeKg: 1 }]));
       expect(res.status).toBe(400);
       expect(res.body.message).toContain(nome('E'));
       expect(await prisma.forecastPurchaseOrder.count({ where: { snapshotId } })).toBe(antes);
     });
 
+    testDbSkip('um item que ja tem PO enviada barra o lote inteiro, com o nome do item; nada criado', async () => {
+      const antes = await prisma.forecastPurchaseOrder.count({ where: { snapshotId } });
+      const res = await enviar(corpoLote([{ productId: ids.N!, quantidadeKg: 1 }, { productId: ids.A!, quantidadeKg: 1 }]));
+      expect(res.status, JSON.stringify(res.body)).toBe(409);
+      expect(res.body.message).toContain(nome('A'));
+      expect(res.body.message).toMatch(/já tem PO enviada/);
+      expect(await prisma.forecastPurchaseOrder.count({ where: { snapshotId } })).toBe(antes);
+      expect(await pos(ids.N!)).toHaveLength(0);
+    });
+
     testDbSkip('e-mail recusado antes de sair (forwarder inexistente): todas as POs do lote viram falhou e nada soma', async () => {
       const k = chave();
-      const antesA = Number((await decisao(ids.A!))!.finalKg);
-      const antesJ = Number((await decisao(ids.J!))!.finalKg);
-      const res = await enviar(corpoLote([{ productId: ids.A!, quantidadeKg: 10 }, { productId: ids.J!, quantidadeKg: 20 }], { chaveEnvio: k, forwarderId: 2_000_000_000 }));
+      const res = await enviar(corpoLote([{ productId: ids.P!, quantidadeKg: 10 }, { productId: ids.Q!, quantidadeKg: 20 }], { chaveEnvio: k, forwarderId: 2_000_000_000 }));
       expect(res.status).toBe(400);
-      for (const id of [ids.A!, ids.J!]) {
+      for (const id of [ids.P!, ids.Q!]) {
         const falhou = (await pos(id)).find((p) => p.requestKey === `${k}-${id}`)!;
         expect(falhou, String(id)).toMatchObject({ status: 'falhou', failureCode: 'http_400' });
+        expect(await decisao(id), String(id)).toBeNull();
       }
-      expect(Number((await decisao(ids.A!))!.finalKg)).toBe(antesA);
-      expect(Number((await decisao(ids.J!))!.finalKg)).toBe(antesJ);
       // a mesma chave de um lote que falhou nao reenvia: o cliente gera outra
-      const repetida = await enviar(corpoLote([{ productId: ids.A!, quantidadeKg: 10 }, { productId: ids.J!, quantidadeKg: 20 }], { chaveEnvio: k }));
+      const repetida = await enviar(corpoLote([{ productId: ids.P!, quantidadeKg: 10 }, { productId: ids.Q!, quantidadeKg: 20 }], { chaveEnvio: k }));
       expect(repetida.status).toBe(409);
       expect(repetida.body.message).toMatch(/falhou/);
     });
@@ -392,7 +419,7 @@ describe('Forecast - PO direta de item de preco fechado (DB)', () => {
     testDbSkip('destinatarios de varios itens: a mesma lista do envio; fornecedores diferentes e item bloqueado avisam antes', async () => {
       const url = (lista: number[]) =>
         request(app).get(`/api/v1/forecast/snapshots/${snapshotId}/po-preco-fechado/destinatarios?productIds=${lista.join(',')}`).set('Cookie', cookies);
-      const ok = await url([ids.A!, ids.J!, ids.L!]);
+      const ok = await url([ids.N!, ids.P!, ids.Q!]); // P e Q so tem PO 'falhou': nao bloqueia
       expect(ok.status).toBe(200);
       expect(ok.body.data).toMatchObject({ fornecedor: `FORNECEDOR ${U}`, to: { email: EMAIL_PRINCIPAL } });
       expect((await url([ids.A!, ids.K!])).status).toBe(409);

@@ -22,6 +22,7 @@ vi.mock('../src/services/ForecastPoDiretaService', () => ({ ForecastPoDiretaServ
 import { app } from '../src/app';
 import { prisma } from '../src/lib/prisma';
 import { ForecastPoDiretaService } from '../src/services/ForecastPoDiretaService';
+import { MENSAGEM_PO_JA_ENVIADA } from '../src/services/ForecastPurchaseOrderService';
 
 type Mock = ReturnType<typeof vi.fn>;
 const prismaMock = prisma as unknown as {
@@ -149,6 +150,15 @@ describe('POST /forecast/snapshots/:id/po-preco-fechado - corpo e respostas', ()
     const res = await request(app).post(PATH).set('Cookie', cookies).send(corpo());
     expect(res.status).toBe(status);
     expect(res.body.message).toBe(message);
+  });
+
+  it('item que ja tem PO enviada: o 409 do servico chega ao cliente com a mensagem do bloqueio', async () => {
+    enviar.mockRejectedValue(new HttpError(409, MENSAGEM_PO_JA_ENVIADA));
+    const cookies = await loginAs('comprador');
+    const res = await request(app).post(PATH).set('Cookie', cookies).send(corpo());
+    expect(res.status).toBe(409);
+    expect(res.body.message).toBe(MENSAGEM_PO_JA_ENVIADA);
+    expect(res.body.message).toMatch(/já tem PO enviada/);
   });
 
   it('aceita um PDF de ~5 MB em base64 (parser proprio da rota, acima do global de 1 MB)', async () => {

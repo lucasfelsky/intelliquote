@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ForecastLinha, ForecastStatus } from '@/services/forecast';
 import type { ForecastCotacaoVinculada, ForecastDecisao } from '@/services/forecastDecisoes';
 import { STATUS_ROTULO } from './forecastPainel';
-import { statusDaLinha, statusDoPainel, statusDoPainelPorLinha } from './forecastTrackingRegras';
+import { statusDaLinha, statusDoPainel, statusDoPainelPorLinha, temPoEnviada } from './forecastTrackingRegras';
 
 // Dados 100% sinteticos.
 function linha(over: Partial<ForecastLinha> = {}): ForecastLinha {
@@ -177,6 +177,41 @@ describe('statusDaLinha', () => {
     const r = statusDaLinha('nao', decisao({ status: 'po' }), false);
     expect(r.origem).toBe('decisao');
     expect(r.status).toBe('po');
+  });
+});
+
+describe('temPoEnviada (bloqueio do "Enviar PO")', () => {
+  it('cotacao vinculada com PO enviada: true (mesmo com o congelado "nao")', () => {
+    expect(temPoEnviada('nao', decisao({ cotacao: cotacao('po_enviada'), statusDerivado: 'po' }))).toBe(true);
+    // backend antigo, sem statusDerivado: o status vem da cotacao
+    expect(temPoEnviada('nao', decisao({ cotacao: cotacao('po_enviada') }))).toBe(true);
+  });
+
+  it('decisao "po" sem cotacao (PO direta ja enviada): true', () => {
+    expect(temPoEnviada('nao', decisao({ status: 'po', statusDerivado: 'po' }))).toBe(true);
+  });
+
+  it('status "po" congelado da planilha importada, com ou sem decisao: true', () => {
+    expect(temPoEnviada('po', undefined)).toBe(true);
+    expect(temPoEnviada('po', decisao({ status: 'confirmado', statusDerivado: 'confirmado' }))).toBe(true);
+  });
+
+  it('confirmado, preco, cotando, cotacao criada/enviada/fechada e sem decisao: false', () => {
+    expect(temPoEnviada('nao', undefined)).toBe(false);
+    expect(temPoEnviada('confirmado', undefined)).toBe(false);
+    expect(temPoEnviada('preco', undefined)).toBe(false);
+    expect(temPoEnviada('nao', decisao({ status: 'confirmado', statusDerivado: 'confirmado' }))).toBe(false);
+    // 'preco' com decisao (D4): a regra de status nao muda; quem barra e o servidor
+    expect(temPoEnviada('preco', decisao({ status: 'preco', statusDerivado: 'preco' }))).toBe(false);
+    for (const s of ['criada', 'enviada', 'fechada'] as const) {
+      expect(temPoEnviada('nao', decisao({ cotacao: cotacao(s) }))).toBe(false);
+    }
+  });
+
+  it('ignora o rascunho: a funcao nao recebe o rascunho local e a PO enviada continua valendo', () => {
+    const d = decisao({ status: 'po', statusDerivado: 'po' });
+    expect(statusDaLinha('nao', d, true).status).toBe('rascunho');
+    expect(temPoEnviada('nao', d)).toBe(true);
   });
 });
 

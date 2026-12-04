@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { prisma } from '../src/lib/prisma';
-import { ForecastPurchaseOrderService } from '../src/services/ForecastPurchaseOrderService';
+import { ForecastPurchaseOrderService, MENSAGEM_PO_JA_ENVIADA } from '../src/services/ForecastPurchaseOrderService';
 
 const testDbSkip = process.env.RUN_DB_TESTS !== 'true' ? it.skip : it;
 const runId = `po${Date.now()}`;
@@ -12,6 +12,11 @@ describe('ForecastPurchaseOrderService (banco)', () => {
   let produtoA = 0;
   let produtoB = 0;
   let produtoC = 0;
+  let produtoD = 0;
+  let produtoE = 0;
+  let produtoF = 0;
+  let produtoG = 0;
+  let produtoH = 0;
   let userId = 0;
   let seq = 0;
   const chave = () => `${runId}-k${(seq += 1)}-abcdefgh`;
@@ -53,13 +58,18 @@ describe('ForecastPurchaseOrderService (banco)', () => {
     produtoA = await produto('A');
     produtoB = await produto('B');
     produtoC = await produto('C');
+    produtoD = await produto('D');
+    produtoE = await produto('E');
+    produtoF = await produto('F');
+    produtoG = await produto('G');
+    produtoH = await produto('H');
   });
 
   afterAll(async () => {
     if (process.env.RUN_DB_TESTS !== 'true') return;
     await prisma.forecastPurchaseOrder.deleteMany({ where: { snapshotId: { in: [snapshotId, otherSnapshotId] } } });
     await prisma.forecastPurchaseDecision.deleteMany({ where: { snapshotId: { in: [snapshotId, otherSnapshotId] } } });
-    await prisma.forecastProduct.deleteMany({ where: { id: { in: [produtoA, produtoB, produtoC] } } });
+    await prisma.forecastProduct.deleteMany({ where: { id: { in: [produtoA, produtoB, produtoC, produtoD, produtoE, produtoF, produtoG, produtoH] } } });
     await prisma.forecastSnapshot.deleteMany({ where: { id: { in: [snapshotId, otherSnapshotId] } } });
     await prisma.auditLog.deleteMany({ where: { performedById: userId } });
     await prisma.user.deleteMany({ where: { id: userId } });
@@ -211,6 +221,67 @@ describe('ForecastPurchaseOrderService (banco)', () => {
       await expect(
         ForecastPurchaseOrderService.reservarLote([base(produtoA), { ...base(produtoB), snapshotId: otherSnapshotId }]),
       ).rejects.toMatchObject({ status: 400 });
+    });
+
+    // Opcao `semOutraPoAtiva` (PO direta): produtos proprios (D, E, F) para nao herdar as POs dos testes acima.
+    describe('semOutraPoAtiva', () => {
+      const opcoes = { semOutraPoAtiva: true };
+      const contar = (k: string) => prisma.forecastPurchaseOrder.count({ where: { requestKey: k } });
+
+      testDbSkip('item com PO enviada de OUTRA chave: 409 e nada e criado (nem para o item livre do mesmo lote)', async () => {
+        const existente = await ForecastPurchaseOrderService.reservar(base(produtoD));
+        await ForecastPurchaseOrderService.concluir(existente.id, userId, referencia);
+        const k = [chave(), chave()];
+        await expect(ForecastPurchaseOrderService.reservarLote(lote([produtoF, produtoD], k), opcoes)).rejects.toMatchObject({
+          status: 409,
+          message: MENSAGEM_PO_JA_ENVIADA,
+        });
+        expect(await contar(k[0] as string)).toBe(0);
+        expect(await contar(k[1] as string)).toBe(0);
+      });
+
+      testDbSkip('item com PO "enviando" (e-mail em andamento) tambem bloqueia', async () => {
+        await ForecastPurchaseOrderService.reservar(base(produtoF));
+        const k = chave();
+        await expect(ForecastPurchaseOrderService.reservarLote(lote([produtoF], [k]), opcoes)).rejects.toMatchObject({ status: 409 });
+        expect(await contar(k)).toBe(0);
+      });
+
+      testDbSkip('so PO "falhou": nao bloqueia e cria a reserva', async () => {
+        const falha = await ForecastPurchaseOrderService.reservar(base(produtoE));
+        await ForecastPurchaseOrderService.falhar(falha.id, userId, 'SMTP: conexão recusada');
+        const k = chave();
+        const r = await ForecastPurchaseOrderService.reservarLote(lote([produtoE], [k]), opcoes);
+        expect(r).toMatchObject({ jaExistia: false });
+        expect(r.pos[0]).toMatchObject({ productId: produtoE, status: 'enviando' });
+        expect(await contar(k)).toBe(1);
+      });
+
+      testDbSkip('o MESMO envio repetido (mesma chave) segue idempotente, mesmo com a PO ja enviada', async () => {
+        const k = chave();
+        const primeira = await ForecastPurchaseOrderService.reservarLote(lote([produtoH], [k]), opcoes);
+        await ForecastPurchaseOrderService.concluir(primeira.pos[0]!.id, userId, referencia);
+        const repetida = await ForecastPurchaseOrderService.reservarLote(lote([produtoH], [k]), opcoes);
+        expect(repetida.jaExistia).toBe(true);
+        expect(repetida.pos.map((p) => p.id)).toEqual(primeira.pos.map((p) => p.id));
+      });
+
+      testDbSkip('sem a opcao o comportamento de sempre: uma 2a PO com chave nova e reservada', async () => {
+        const k = chave();
+        // produtoD ja tem PO enviada (primeiro teste do grupo)
+        const r = await ForecastPurchaseOrderService.reservarLote(lote([produtoD], [k]));
+        expect(r.jaExistia).toBe(false);
+        expect(await contar(k)).toBe(1);
+      });
+
+      testDbSkip('dois lotes concorrentes para o mesmo item novo: so um reserva, o outro leva 409', async () => {
+        const k = [chave(), chave()];
+        const resultados = await Promise.allSettled(k.map((c) => ForecastPurchaseOrderService.reservarLote(lote([produtoG], [c]), opcoes)));
+        expect(resultados.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+        const recusado = resultados.find((r) => r.status === 'rejected') as PromiseRejectedResult;
+        expect(recusado.reason).toMatchObject({ status: 409 });
+        expect((await contar(k[0] as string)) + (await contar(k[1] as string))).toBe(1);
+      });
     });
   });
 });
