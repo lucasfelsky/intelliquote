@@ -14,22 +14,14 @@ import { formatForwarderInfo, listForwarders } from '@/services/forwarders';
 import { Modal } from '@/components/Modal';
 import { Icon } from '@/components/icons';
 import { useConfirm } from '@/components/useConfirm';
-import { ehArquivoPdf, useSoltarArquivo } from '@/components/useSoltarArquivo';
-
-// Espelha o limite do backend (app.ts / QuoteResponseController) -- valida
-// no cliente antes de gastar o upload/base64 num arquivo que sera rejeitado.
-const MAX_PO_FILE_SIZE_BYTES = 10 * 1024 * 1024;
+import { useSoltarArquivo } from '@/components/useSoltarArquivo';
+import { AnexosPdfDaPo, corpoDosAnexosDaPo, type AnexoPdfDaPo } from '@/components/AnexosPdfDaPo';
 
 // Mesmo limite do Zod do backend (quotePurchaseOrderSchema.forwarderInfo).
 const MAX_FORWARDER_INFO_LENGTH = 2000;
 
 function formatRecipient(contact: { name: string; email: string }): string {
   return contact.name.trim() ? `${contact.name} <${contact.email}>` : contact.email;
-}
-
-// Tamanho do PDF em MB, com virgula decimal (pt-BR), como o resto da tela.
-function formatMb(bytes: number): string {
-  return (bytes / 1024 / 1024).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 // Campos do candidato que o modal realmente le (linha do ranking OU entrada de "Fora do ranking").
@@ -49,8 +41,8 @@ interface PurchaseOrderModalProps {
 }
 
 // Modal "Enviar Ordem de Compra" -- da proposta vencedora (r.isWinner) ou, apos confirmacao,
-// de qualquer proposta direta (nonWinner). Anexo = upload de PDF em base64 (so'-envio, sem storage
-// duravel). Forwarder = texto editavel que o seletor PREENCHE a partir do cadastro
+// de qualquer proposta direta (nonWinner). Anexo = upload de 1 a 5 PDFs em base64 (10 MB no total;
+// so'-envio, sem storage duravel). Forwarder = texto editavel que o seletor PREENCHE a partir do cadastro
 // (o e-mail leva so' o texto; forwarderId e' enviado apenas para rastreio).
 // O estado nasce a cada abertura (o pai usa key={quoteResponseId}).
 export function PurchaseOrderModal({
@@ -64,9 +56,7 @@ export function PurchaseOrderModal({
   const [poSubject, setPoSubject] = useState(`Purchase Order - ${productName || 'SQ Quimica'}`);
   const [poForwarderInfo, setPoForwarderInfo] = useState('');
   const [poMessage, setPoMessage] = useState('');
-  const [poFileName, setPoFileName] = useState('');
-  const [poFileBase64, setPoFileBase64] = useState('');
-  const [poFileSize, setPoFileSize] = useState(0);
+  const [anexos, setAnexos] = useState<AnexoPdfDaPo[]>([]);
   const [poModalError, setPoModalError] = useState<string | null>(null);
   const [forwarderId, setForwarderId] = useState<number | null>(null);
   const confirm = useConfirm();
@@ -147,10 +137,7 @@ export function PurchaseOrderModal({
         message: poMessage,
         forwarderInfo: poForwarderInfo,
         ...(forwarderId !== null ? { forwarderId } : {}),
-        fileName: poFileName,
-        contentBase64: poFileBase64,
-        fileType: 'application/pdf' as const,
-        fileSize: poFileSize,
+        ...corpoDosAnexosDaPo(anexos),
       };
       // PR4b: vencedora via parceiro -> a PO vai ao parceiro (rota do encaminhamento).
       if (viaPartner && target.creditSupportRequestId) {
@@ -163,48 +150,8 @@ export function PurchaseOrderModal({
     onError: (err) => setPoModalError(messageOf(err)),
   });
 
-  function handlePoFileChange(file: File | null) {
-    if (!file) {
-      setPoFileName('');
-      setPoFileBase64('');
-      setPoFileSize(0);
-      return;
-    }
-    if (!ehArquivoPdf(file)) {
-      setPoModalError('Selecione um arquivo PDF.');
-      return;
-    }
-    if (file.size > MAX_PO_FILE_SIZE_BYTES) {
-      setPoModalError('O PDF excede o limite de 10MB.');
-      return;
-    }
-    setPoModalError(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      setPoFileName(file.name);
-      setPoFileBase64(String(reader.result ?? ''));
-      setPoFileSize(file.size);
-    };
-    reader.onerror = () => setPoModalError('Não foi possível ler o arquivo selecionado.');
-    reader.readAsDataURL(file);
-  }
-
-  // Arrastar o PDF direto para o campo (alem de clicar): mais de um arquivo e recusado; um so passa pela mesma validacao do seletor.
-  const soltar = useSoltarArquivo((arquivos) => {
-    if (arquivos.length === 0) return;
-    if (arquivos.length > 1) {
-      setPoModalError('Solte um arquivo PDF por vez.');
-      return;
-    }
-    handlePoFileChange(arquivos[0] ?? null);
-  }, poSendMutation.isPending);
-  const classeDoCampo = [
-    'cmp-po__arquivo',
-    poFileName ? 'cmp-po__arquivo--ok' : '',
-    soltar.arrastando ? 'cmp-po__arquivo--arrastando' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  // Queda ERRADA (fora do campo de anexo) nao pode abrir o PDF no navegador e tirar a pessoa do formulario: so o recipiente.
+  const { recipiente } = useSoltarArquivo(() => undefined);
 
   return (
     <Modal
@@ -222,7 +169,7 @@ export function PurchaseOrderModal({
         </>
       }
     >
-      <div className="cmp-po" {...soltar.recipiente}>
+      <div className="cmp-po" {...recipiente}>
         {nonWinner && (
           <p className="cmp-po-aviso cmp-po-aviso--atencao cmp-po-nonwinner-notice" data-testid="po-nonwinner-notice">
             <Icon name="alert-triangle" size={16} strokeWidth={1.9} />
@@ -281,43 +228,7 @@ export function PurchaseOrderModal({
           />
         </div>
 
-        <div className="cmp-campo cmp-po__arquivo-campo">
-          <label className="field-label" htmlFor="poFile">
-            PDF da Ordem de Compra
-          </label>
-          <input
-            id="poFile"
-            type="file"
-            className="cmp-po__arquivo-input"
-            accept="application/pdf"
-            onChange={(e) => handlePoFileChange(e.target.files?.[0] ?? null)}
-          />
-          <label htmlFor="poFile" className={classeDoCampo} {...soltar.campo}>
-            <span className="cmp-po__arquivo-icone" aria-hidden="true">
-              <Icon name={poFileName ? 'file-text' : 'upload'} size={poFileName ? 20 : 18} strokeWidth={1.9} />
-            </span>
-            <span className="cmp-po__arquivo-texto">
-              <strong className={poFileName ? 'cmp-po__arquivo-nome cmp-mono' : 'cmp-po__arquivo-nome'}>
-                {poFileName || 'Nenhum arquivo selecionado'}
-              </strong>
-              <span>{poFileName ? 'Somente PDF, até 10 MB' : 'Arraste o PDF para cá ou clique. Somente PDF, até 10 MB'}</span>
-            </span>
-            {poFileName && (
-              <span className="cmp-po__arquivo-botao">
-                <Icon name="upload" size={14} strokeWidth={2} />
-                Escolher arquivo
-              </span>
-            )}
-          </label>
-          {poFileName && (
-            <p className="cmp-po__selecionado">
-              <span>Selecionado: {poFileName}</span>{' '}
-              <span>
-                (<span className="cmp-mono">{formatMb(poFileSize)}</span> MB)
-              </span>
-            </p>
-          )}
-        </div>
+        <AnexosPdfDaPo anexos={anexos} onChange={setAnexos} onErro={setPoModalError} desabilitado={poSendMutation.isPending} />
 
         <div className="cmp-campo">
           <label className="field-label" htmlFor="poForwarderSelect">
@@ -416,7 +327,7 @@ export function PurchaseOrderModal({
           disabled={
             poSendMutation.isPending ||
             !poSubject.trim() ||
-            !poFileBase64 ||
+            anexos.length === 0 ||
             !poForwarderInfo.trim() ||
             forwarderInfoTooLong
           }

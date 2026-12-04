@@ -3,7 +3,8 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Modal } from '@/components/Modal';
 import { Icon } from '@/components/icons';
 import { useConfirm } from '@/components/useConfirm';
-import { ehArquivoPdf, useSoltarArquivo } from '@/components/useSoltarArquivo';
+import { useSoltarArquivo } from '@/components/useSoltarArquivo';
+import { AnexosPdfDaPo, corpoDosAnexosDaPo, type AnexoPdfDaPo } from '@/components/AnexosPdfDaPo';
 import type { ForecastItemRelatorio } from '@/services/forecast';
 import {
   forecastPoDiretaErrorMessage,
@@ -22,22 +23,17 @@ import { dataBr, kgBr } from './forecastPainel';
 
 // "Enviar Ordem de Compra" de itens de PRECO FECHADO, direto do Relatorio de compras (sem cotacao). Mesmo desenho do modal da PO
 // da cotacao (PurchaseOrderModal): destinatarios Para/Cc, assunto, PDF em base64, forwarder e mensagem. Acrescenta a quantidade da
-// PO de cada item (soma na Qtd. final do item). Um envio leva UM ou VARIOS itens do mesmo fornecedor: um e-mail e um PDF, uma PO por
-// item. O preco (so admin/comprador, que sao quem abre este modal) aparece para conferencia e para o total estimado, mas NUNCA
+// PO de cada item (soma na Qtd. final do item). Um envio leva UM ou VARIOS itens do mesmo fornecedor: um e-mail com 1 a 5 PDFs
+// (10 MB no total), uma PO por item. O preco (so admin/comprador, que sao quem abre este modal) aparece para conferencia e para o total estimado, mas NUNCA
 // viaja daqui: o backend o le do cadastro. O estado nasce a cada abertura.
 
 // Espelham o backend (app.ts / quotePurchaseOrderSchema / forecastPoPrecoFechadoSchema).
-const MAX_PO_FILE_SIZE_BYTES = 10 * 1024 * 1024;
 const MAX_FORWARDER_INFO_LENGTH = 2000;
 const MAX_QUANTIDADE_KG = 1_000_000_000;
 const ASSUNTO_NOMES_MAX = 150;
 
 function formatRecipient(contact: { name: string; email: string }): string {
   return contact.name.trim() ? `${contact.name} <${contact.email}>` : contact.email;
-}
-
-function formatMb(bytes: number): string {
-  return (bytes / 1024 / 1024).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 /** Quantidade digitada em kg (aceita virgula): > 0, ate 1 bilhao e ate 3 casas decimais (mesma regra do backend). */
@@ -91,9 +87,7 @@ export default function ForecastPoDiretaModal({ snapshotId, quinzena, itens, pos
   const [poSubject, setPoSubject] = useState(() => assuntoPadraoDaPo(itens.map((i) => i.item || 'SQ Quimica')));
   const [poForwarderInfo, setPoForwarderInfo] = useState('');
   const [poMessage, setPoMessage] = useState('');
-  const [poFileName, setPoFileName] = useState('');
-  const [poFileBase64, setPoFileBase64] = useState('');
-  const [poFileSize, setPoFileSize] = useState(0);
+  const [anexos, setAnexos] = useState<AnexoPdfDaPo[]>([]);
   const [erro, setErro] = useState<string | null>(null);
   const [forwarderId, setForwarderId] = useState<number | null>(null);
   // Uma chave por TENTATIVA: repetir a mesma (rede caiu, duplo clique) nunca envia duas vezes; trocar so depois de uma recusa.
@@ -185,10 +179,7 @@ export default function ForecastPoDiretaModal({ snapshotId, quinzena, itens, pos
         message: poMessage,
         forwarderInfo: poForwarderInfo,
         ...(forwarderId !== null ? { forwarderId } : {}),
-        fileName: poFileName,
-        contentBase64: poFileBase64,
-        fileType: 'application/pdf',
-        fileSize: poFileSize,
+        ...corpoDosAnexosDaPo(anexos),
       });
     },
     onSuccess: (resultado) => onEnviada(resultado),
@@ -198,48 +189,8 @@ export default function ForecastPoDiretaModal({ snapshotId, quinzena, itens, pos
     },
   });
 
-  function handlePoFileChange(file: File | null) {
-    if (!file) {
-      setPoFileName('');
-      setPoFileBase64('');
-      setPoFileSize(0);
-      return;
-    }
-    if (!ehArquivoPdf(file)) {
-      setErro('Selecione um arquivo PDF.');
-      return;
-    }
-    if (file.size > MAX_PO_FILE_SIZE_BYTES) {
-      setErro('O PDF excede o limite de 10MB.');
-      return;
-    }
-    setErro(null);
-    const reader = new FileReader();
-    reader.onload = () => {
-      setPoFileName(file.name);
-      setPoFileBase64(String(reader.result ?? ''));
-      setPoFileSize(file.size);
-    };
-    reader.onerror = () => setErro('Não foi possível ler o arquivo selecionado.');
-    reader.readAsDataURL(file);
-  }
-
-  // Arrastar o PDF direto para o campo (alem de clicar): mais de um arquivo e recusado; um so passa pela mesma validacao do seletor.
-  const soltar = useSoltarArquivo((arquivos) => {
-    if (arquivos.length === 0) return;
-    if (arquivos.length > 1) {
-      setErro('Solte um arquivo PDF por vez.');
-      return;
-    }
-    handlePoFileChange(arquivos[0] ?? null);
-  }, envio.isPending);
-  const classeDoCampo = [
-    'cmp-po__arquivo',
-    poFileName ? 'cmp-po__arquivo--ok' : '',
-    soltar.arrastando ? 'cmp-po__arquivo--arrastando' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
+  // Queda ERRADA (fora do campo de anexo) nao pode abrir o PDF no navegador e tirar a pessoa do formulario: so o recipiente.
+  const { recipiente } = useSoltarArquivo(() => undefined);
 
   // Fechar (Cancelar, Esc, X) durante o envio abriria outra tentativa com chave nova e o e-mail poderia sair em dobro.
   const fechar = () => {
@@ -248,7 +199,7 @@ export default function ForecastPoDiretaModal({ snapshotId, quinzena, itens, pos
 
   const bloqueada = destinatariosQuery.isError;
   const podeEnviar =
-    !envio.isPending && !bloqueada && destinatarios !== undefined && todasValidas && poSubject.trim() !== '' && poFileBase64 !== '' && poForwarderInfo.trim() !== '' && !forwarderInfoTooLong;
+    !envio.isPending && !bloqueada && destinatarios !== undefined && todasValidas && poSubject.trim() !== '' && anexos.length > 0 && poForwarderInfo.trim() !== '' && !forwarderInfoTooLong;
 
   const subtitulo = unico ? (
     <>
@@ -268,13 +219,13 @@ export default function ForecastPoDiretaModal({ snapshotId, quinzena, itens, pos
       title={`${destinatarios ? `Enviar Ordem de Compra — ${destinatarios.fornecedor}` : 'Enviar Ordem de Compra'}${posicao ? ` (PO ${posicao.atual} de ${posicao.total})` : ''}`}
       subtitle={subtitulo}
     >
-      <div className="cmp-po" {...soltar.recipiente}>
+      <div className="cmp-po" {...recipiente}>
         <p className="cmp-po-aviso cmp-po-aviso--info" role="status">
           <Icon name="info" size={16} strokeWidth={1.9} />
           <span>
             {unico
               ? 'Item de preço fechado: a PO vai ao fornecedor da fonte sem passar por cotação, e o item fica como “PO enviada”.'
-              : `Itens de preço fechado: um e-mail e um PDF para os ${itens.length} itens. Cada item vira uma PO, sem cotação, e fica como “PO enviada”.`}
+              : `Itens de preço fechado: um e-mail com os PDFs anexados para os ${itens.length} itens. Cada item vira uma PO, sem cotação, e fica como “PO enviada”.`}
           </span>
         </p>
 
@@ -414,43 +365,7 @@ export default function ForecastPoDiretaModal({ snapshotId, quinzena, itens, pos
           <input id="poSubject" className="input" value={poSubject} onChange={(e) => setPoSubject(e.target.value)} />
         </div>
 
-        <div className="cmp-campo cmp-po__arquivo-campo">
-          <label className="field-label" htmlFor="poFile">
-            PDF da Ordem de Compra
-          </label>
-          <input
-            id="poFile"
-            type="file"
-            className="cmp-po__arquivo-input"
-            accept="application/pdf"
-            onChange={(e) => handlePoFileChange(e.target.files?.[0] ?? null)}
-          />
-          <label htmlFor="poFile" className={classeDoCampo} {...soltar.campo}>
-            <span className="cmp-po__arquivo-icone" aria-hidden="true">
-              <Icon name={poFileName ? 'file-text' : 'upload'} size={poFileName ? 20 : 18} strokeWidth={1.9} />
-            </span>
-            <span className="cmp-po__arquivo-texto">
-              <strong className={poFileName ? 'cmp-po__arquivo-nome cmp-mono' : 'cmp-po__arquivo-nome'}>
-                {poFileName || 'Nenhum arquivo selecionado'}
-              </strong>
-              <span>{poFileName ? 'Somente PDF, até 10 MB' : 'Arraste o PDF para cá ou clique. Somente PDF, até 10 MB'}</span>
-            </span>
-            {poFileName && (
-              <span className="cmp-po__arquivo-botao">
-                <Icon name="upload" size={14} strokeWidth={2} />
-                Escolher arquivo
-              </span>
-            )}
-          </label>
-          {poFileName && (
-            <p className="cmp-po__selecionado">
-              <span>Selecionado: {poFileName}</span>{' '}
-              <span>
-                (<span className="cmp-mono">{formatMb(poFileSize)}</span> MB)
-              </span>
-            </p>
-          )}
-        </div>
+        <AnexosPdfDaPo anexos={anexos} onChange={setAnexos} onErro={setErro} desabilitado={envio.isPending} />
 
         <div className="cmp-campo">
           <label className="field-label" htmlFor="poForwarderSelect">

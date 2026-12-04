@@ -6209,6 +6209,55 @@ dialog.modal-dialog[open] {
   color: var(--rf-ink-soft);
   font-size: 12px;
 }
+/* Lista de PDFs anexados da PO (componente AnexosPdfDaPo). */
+.cmp-po__anexos {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.cmp-po__anexo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--rf-border);
+  border-radius: var(--rf-radius-control);
+  background: var(--rf-surface);
+  font-size: 13px;
+}
+.cmp-po__anexo-nome {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--rf-ink);
+  overflow-wrap: anywhere;
+}
+.cmp-po__anexo-principal {
+  flex: none;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--rf-tone-success-bg);
+  color: var(--rf-primary-700);
+  font-size: 11px;
+  font-weight: 700;
+}
+.cmp-po__anexo-tamanho {
+  flex: none;
+  color: var(--rf-ink-soft);
+  font-size: 12px;
+}
+.cmp-po__anexo-total {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 0;
+  color: var(--rf-ink-soft);
+  font-size: 12px;
+}
 .cmp-po__dica {
   margin: 0;
   color: var(--rf-ink-soft);

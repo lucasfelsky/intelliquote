@@ -90,7 +90,14 @@ const textarea = (scope: Scope) =>
 async function attachPdf(scope: Scope) {
   const file = new File(['%PDF-1.4 fake'], 'po.pdf', { type: 'application/pdf' });
   fireEvent.change(scope.getByLabelText('PDF da Ordem de Compra'), { target: { files: [file] } });
-  await scope.findByText(/Selecionado: po\.pdf/);
+  await scope.findByText('po.pdf');
+}
+
+// Varios PDFs de uma vez (o 1o e o principal; os demais seguem em extraAttachments).
+async function attachPdfs(scope: Scope, nomes: string[]) {
+  const files = nomes.map((nome) => new File([`%PDF-1.4 ${nome}`], nome, { type: 'application/pdf' }));
+  fireEvent.change(scope.getByLabelText('PDF da Ordem de Compra'), { target: { files } });
+  await scope.findByText(nomes[nomes.length - 1] as string);
 }
 
 // Lista de destinatarios padrao pros describes que nao testam a lista em si.
@@ -512,30 +519,135 @@ describe('PurchaseOrderModal - arrastar o PDF para o campo de anexo', () => {
   it('soltar um PDF no campo anexa como pelo seletor e o envio leva o arquivo', async () => {
     const { scope, onSent } = renderModal();
     await waitFor(() => expect(select(scope).value).toBe('1'));
-    expect(campo(scope).textContent).toContain('Arraste o PDF para cá ou clique');
+    expect(campo(scope).textContent).toContain('Arraste os PDFs para cá ou clique. Até 5 PDFs, 10 MB no total');
 
     const label = campo(scope);
     fireEvent.dragEnter(label, arquivos([pdf()]));
     expect(label.className).toContain('cmp-po__arquivo--arrastando');
     fireEvent.drop(label, arquivos([pdf('PO-0042.pdf')]));
-    await scope.findByText(/Selecionado: PO-0042\.pdf/);
+    await scope.findByText('PO-0042.pdf');
 
     fireEvent.click(scope.getByRole('button', { name: 'Enviar Ordem de Compra' }));
     await waitFor(() => expect(onSent).toHaveBeenCalled());
-    expect(vi.mocked(sendPurchaseOrder).mock.calls[0]![1]).toMatchObject({ fileName: 'PO-0042.pdf', fileType: 'application/pdf' });
+    const payload = vi.mocked(sendPurchaseOrder).mock.calls[0]![1];
+    expect(payload).toMatchObject({ fileName: 'PO-0042.pdf', fileType: 'application/pdf' });
+    // com 1 PDF o corpo e o de sempre
+    expect('extraAttachments' in payload).toBe(false);
   });
 
-  it('PDF sem tipo informado pelo sistema (so a extensao) anexa; texto, 2 arquivos ou queda fora do campo sao recusados', async () => {
+  it('PDF sem tipo informado pelo sistema (so a extensao) anexa; texto ou queda fora do campo sao recusados', async () => {
     const { scope } = renderModal();
     await waitFor(() => expect(select(scope).value).toBe('1'));
     fireEvent.drop(campo(scope), arquivos([new File(['x'], 'a.txt', { type: 'text/plain' })]));
     await scope.findByText('Selecione um arquivo PDF.');
-    fireEvent.drop(campo(scope), arquivos([pdf('um.pdf'), pdf('dois.pdf')]));
-    await scope.findByText('Solte um arquivo PDF por vez.');
+    // queda fora do campo: o navegador nao pode abrir o PDF e nada e anexado
     expect(fireEvent.drop(scope.getByLabelText('Assunto'), arquivos([pdf()]))).toBe(false);
-    expect(scope.queryByText(/Selecionado:/)).toBeNull();
+    expect(scope.queryByRole('list', { name: 'PDFs anexados' })).toBeNull();
 
     fireEvent.drop(campo(scope), arquivos([pdf('PO-0043.pdf', '')]));
-    await scope.findByText(/Selecionado: PO-0043\.pdf/);
+    await scope.findByText('PO-0043.pdf');
+  });
+
+  it('soltar 2 PDFs de uma vez anexa os dois (nao ha mais "um por vez")', async () => {
+    const { scope } = renderModal();
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+
+    fireEvent.drop(campo(scope), arquivos([pdf('um.pdf'), pdf('dois.pdf')]));
+
+    await scope.findByText('dois.pdf');
+    expect(scope.getByText('um.pdf')).toBeTruthy();
+    expect(scope.queryByText('Solte um arquivo PDF por vez.')).toBeNull();
+  });
+});
+
+describe('PurchaseOrderModal - varios PDFs no envio', () => {
+  beforeEach(() => {
+    controls.confirm.mockReset();
+    mockDefaultRecipients();
+    vi.mocked(listForwarders).mockReset().mockResolvedValue([globalCargo, seaLink]);
+    vi.mocked(sendPurchaseOrder).mockReset().mockResolvedValue({ status: 'sent', to: 'x@acme.com', cc: [] });
+    vi.mocked(sendPurchaseOrderToPartner).mockReset().mockResolvedValue({ status: 'sent', to: 'ana@alfa.example', cc: [] });
+  });
+
+  it('com 2 PDFs, sendPurchaseOrder recebe o 1o nos campos de sempre e o 2o em extraAttachments', async () => {
+    const { scope, onSent } = renderModal();
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+
+    await attachPdfs(scope, ['po.pdf', 'anexo-2.pdf']);
+    fireEvent.click(scope.getByRole('button', { name: 'Enviar Ordem de Compra' }));
+
+    await waitFor(() => expect(onSent).toHaveBeenCalled());
+    const payload = vi.mocked(sendPurchaseOrder).mock.calls[0]![1];
+    expect(payload.fileName).toBe('po.pdf');
+    expect(payload.fileType).toBe('application/pdf');
+    expect(payload.extraAttachments).toHaveLength(1);
+    expect(payload.extraAttachments![0]).toMatchObject({ fileName: 'anexo-2.pdf', fileType: 'application/pdf' });
+    expect(payload.extraAttachments![0]!.contentBase64).toContain('base64,');
+  });
+
+  it('com 1 PDF o payload NAO tem extraAttachments', async () => {
+    const { scope, onSent } = renderModal();
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+
+    await attachPdf(scope);
+    fireEvent.click(scope.getByRole('button', { name: 'Enviar Ordem de Compra' }));
+
+    await waitFor(() => expect(onSent).toHaveBeenCalled());
+    expect('extraAttachments' in vi.mocked(sendPurchaseOrder).mock.calls[0]![1]).toBe(false);
+  });
+
+  it('remover o principal promove o 2o: o envio leva o 2o como principal e sem extras', async () => {
+    const { scope, onSent } = renderModal();
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+    await attachPdfs(scope, ['po.pdf', 'anexo-2.pdf']);
+
+    fireEvent.click(scope.getByRole('button', { name: 'Remover po.pdf' }));
+    fireEvent.click(scope.getByRole('button', { name: 'Enviar Ordem de Compra' }));
+
+    await waitFor(() => expect(onSent).toHaveBeenCalled());
+    const payload = vi.mocked(sendPurchaseOrder).mock.calls[0]![1];
+    expect(payload.fileName).toBe('anexo-2.pdf');
+    expect('extraAttachments' in payload).toBe(false);
+  });
+
+  it('sem nenhum PDF o botao de envio fica desabilitado', async () => {
+    const { scope } = renderModal();
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+    expect((scope.getByRole('button', { name: 'Enviar Ordem de Compra' }) as HTMLButtonElement).disabled).toBe(true);
+
+    await attachPdfs(scope, ['po.pdf', 'anexo-2.pdf']);
+    expect((scope.getByRole('button', { name: 'Enviar Ordem de Compra' }) as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(scope.getByRole('button', { name: 'Remover po.pdf' }));
+    fireEvent.click(scope.getByRole('button', { name: 'Remover anexo-2.pdf' }));
+    expect((scope.getByRole('button', { name: 'Enviar Ordem de Compra' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('via parceiro, sendPurchaseOrderToPartner recebe os extras', async () => {
+    const onSent = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(
+      <QueryClientProvider client={qc}>
+        <PurchaseOrderModal
+          target={{ ...target, creditSupportRequestId: 9, creditPartner: { id: 3, name: 'Banco Alfa' } } as unknown as ComparisonResult}
+          requestCode="RFQ-001"
+          productName="Produto X"
+          onClose={vi.fn()}
+          onSent={onSent}
+        />
+      </QueryClientProvider>,
+    );
+    const scope = within(view.container.querySelector('dialog') as HTMLDialogElement);
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+
+    await attachPdfs(scope, ['po.pdf', 'anexo-2.pdf', 'anexo-3.pdf']);
+    fireEvent.click(scope.getByRole('button', { name: 'Enviar Ordem de Compra' }));
+
+    await waitFor(() => expect(onSent).toHaveBeenCalled());
+    expect(sendPurchaseOrder).not.toHaveBeenCalled();
+    const [id, payload] = vi.mocked(sendPurchaseOrderToPartner).mock.calls[0]!;
+    expect(id).toBe(9);
+    expect(payload.fileName).toBe('po.pdf');
+    expect(payload.extraAttachments?.map((e) => e.fileName)).toEqual(['anexo-2.pdf', 'anexo-3.pdf']);
   });
 });

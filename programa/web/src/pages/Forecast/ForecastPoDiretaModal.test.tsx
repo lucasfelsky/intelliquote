@@ -104,7 +104,13 @@ const quantidade = (s: Scope) => s.getByLabelText('Quantidade da PO (kg)') as HT
 async function anexarPdf(s: Scope) {
   const file = new File(['%PDF-1.4 fake'], 'po.pdf', { type: 'application/pdf' });
   fireEvent.change(s.getByLabelText('PDF da Ordem de Compra'), { target: { files: [file] } });
-  await s.findByText(/Selecionado: po\.pdf/);
+  await s.findByText('po.pdf');
+}
+
+async function anexarPdfs(s: Scope, nomes: string[]) {
+  const files = nomes.map((nome) => new File(['%PDF-1.4 fake'], nome, { type: 'application/pdf' }));
+  fireEvent.change(s.getByLabelText('PDF da Ordem de Compra'), { target: { files } });
+  await s.findByText(nomes[nomes.length - 1] as string);
 }
 
 async function preparar(s: Scope) {
@@ -314,7 +320,7 @@ describe('ForecastPoDiretaModal', () => {
     });
   });
 
-  describe('varios itens num envio (um e-mail, um PDF)', () => {
+  describe('varios itens num envio (um e-mail, PDFs anexados)', () => {
     const quantidadeDe = (s: Scope, nome: string) => s.getByLabelText(`Quantidade da PO de ${nome} (kg)`) as HTMLInputElement;
     const resultadoLote = {
       ...resultado,
@@ -392,9 +398,9 @@ describe('ForecastPoDiretaModal', () => {
     it('soltar um PDF no campo anexa, igual a escolher pelo seletor, e habilita o envio', async () => {
       const { scope } = renderModal();
       await scope.findByText(/FORNECEDOR SINTETICO/);
-      expect(campo(scope).textContent).toContain('Arraste o PDF para cá ou clique');
+      expect(campo(scope).textContent).toContain('Arraste os PDFs para cá ou clique. Até 5 PDFs, 10 MB no total');
       fireEvent.drop(campo(scope), arquivos([pdf('PO-0007.pdf')]));
-      expect(await scope.findByText(/Selecionado: PO-0007\.pdf/)).toBeTruthy();
+      expect(await scope.findByText('PO-0007.pdf')).toBeTruthy();
       await waitFor(() => expect((scope.getByLabelText('Contato do despachante (forwarder)') as HTMLTextAreaElement).value).toContain('Atlas Sintetico'));
       await waitFor(() => expect(botaoEnviar(scope).disabled).toBe(false));
     });
@@ -406,29 +412,94 @@ describe('ForecastPoDiretaModal', () => {
       fireEvent.dragEnter(label, arquivos([pdf()]));
       expect(label.className).toContain('cmp-po__arquivo--arrastando');
       fireEvent.drop(label, arquivos([pdf()]));
-      await scope.findByText(/Selecionado: po\.pdf/);
-      expect(scope.getByText(/Selecionado:/).closest('div')!.querySelector('label.cmp-po__arquivo')!.className).not.toContain('--arrastando');
+      await scope.findByText('po.pdf');
+      expect(scope.getByText('po.pdf').closest('div')!.querySelector('label.cmp-po__arquivo')!.className).not.toContain('--arrastando');
     });
 
     it('PDF sem tipo informado pelo sistema (so a extensao) tambem anexa', async () => {
       const { scope } = renderModal();
       await scope.findByText(/FORNECEDOR SINTETICO/);
       fireEvent.drop(campo(scope), arquivos([pdf('PO-0008.pdf', '')]));
-      expect(await scope.findByText(/Selecionado: PO-0008\.pdf/)).toBeTruthy();
+      expect(await scope.findByText('PO-0008.pdf')).toBeTruthy();
     });
 
-    it('arquivo que nao e PDF, mais de um arquivo e queda fora do campo sao recusados sem anexar', async () => {
+    it('arquivo que nao e PDF e queda fora do campo sao recusados sem anexar', async () => {
       const { scope } = renderModal();
       await scope.findByText(/FORNECEDOR SINTETICO/);
       fireEvent.drop(campo(scope), arquivos([new File(['x'], 'a.txt', { type: 'text/plain' })]));
       expect(await scope.findByText('Selecione um arquivo PDF.')).toBeTruthy();
-      fireEvent.drop(campo(scope), arquivos([pdf('um.pdf'), pdf('dois.pdf')]));
-      expect(await scope.findByText('Solte um arquivo PDF por vez.')).toBeTruthy();
       // queda fora do campo: o navegador nao pode abrir o PDF; nada e anexado
       const fora = scope.getByLabelText('Assunto');
       expect(fireEvent.drop(fora, arquivos([pdf()]))).toBe(false);
-      expect(scope.queryByText(/Selecionado:/)).toBeNull();
+      expect(scope.queryByRole('list', { name: 'PDFs anexados' })).toBeNull();
       expect(botaoEnviar(scope).disabled).toBe(true);
     });
+
+    it('soltar 2 PDFs de uma vez anexa os dois (nao ha mais "um por vez")', async () => {
+      const { scope } = renderModal();
+      await scope.findByText(/FORNECEDOR SINTETICO/);
+      fireEvent.drop(campo(scope), arquivos([pdf('um.pdf'), pdf('dois.pdf')]));
+      expect(await scope.findByText('dois.pdf')).toBeTruthy();
+      expect(scope.getByText('um.pdf')).toBeTruthy();
+      expect(scope.queryByText('Solte um arquivo PDF por vez.')).toBeNull();
+    });
+  });
+});
+
+describe('ForecastPoDiretaModal - varios PDFs no envio', () => {
+  it('com 2 PDFs, o corpo leva o 1o nos campos de sempre e o 2o em extraAttachments', async () => {
+    const { scope, onEnviada } = renderModal();
+    await scope.findByText('FORNECEDOR SINTETICO', { exact: false });
+    await waitFor(() => expect((scope.getByLabelText('Contato do despachante (forwarder)') as HTMLTextAreaElement).value).toContain('Atlas Sintetico'));
+    await anexarPdfs(scope, ['po.pdf', 'anexo-2.pdf']);
+    await waitFor(() => expect(botaoEnviar(scope).disabled).toBe(false));
+    fireEvent.click(botaoEnviar(scope));
+
+    await waitFor(() => expect(onEnviada).toHaveBeenCalled());
+    const corpo = post.mock.calls[0]![1] as Record<string, unknown>;
+    expect(corpo.fileName).toBe('po.pdf');
+    expect(corpo.extraAttachments).toEqual([
+      expect.objectContaining({ fileName: 'anexo-2.pdf', fileType: 'application/pdf', fileSize: 13 }),
+    ]);
+  });
+
+  it('com 1 PDF o corpo NAO tem extraAttachments', async () => {
+    const { scope, onEnviada } = renderModal();
+    await preparar(scope);
+    await waitFor(() => expect(botaoEnviar(scope).disabled).toBe(false));
+    fireEvent.click(botaoEnviar(scope));
+
+    await waitFor(() => expect(onEnviada).toHaveBeenCalled());
+    expect('extraAttachments' in (post.mock.calls[0]![1] as object)).toBe(false);
+  });
+
+  it('a chaveEnvio se repete entre tentativas sem recusa e muda depois de um 400, como com 1 PDF', async () => {
+    post.mockRejectedValueOnce(new Error('Failed to fetch'));
+    post.mockRejectedValueOnce(new ApiError(400, { message: 'Os PDFs somam mais de 10 MB. O limite é de 10 MB no total.' }, 'Os PDFs somam mais de 10 MB. O limite é de 10 MB no total.'));
+    const { scope } = renderModal();
+    await scope.findByText('FORNECEDOR SINTETICO', { exact: false });
+    await waitFor(() => expect((scope.getByLabelText('Contato do despachante (forwarder)') as HTMLTextAreaElement).value).toContain('Atlas Sintetico'));
+    await anexarPdfs(scope, ['po.pdf', 'anexo-2.pdf']);
+    await waitFor(() => expect(botaoEnviar(scope).disabled).toBe(false));
+
+    fireEvent.click(botaoEnviar(scope));
+    await scope.findByRole('alert');
+    fireEvent.click(botaoEnviar(scope));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(2));
+    await scope.findByText('Os PDFs somam mais de 10 MB. O limite é de 10 MB no total.');
+    fireEvent.click(botaoEnviar(scope));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(3));
+
+    const chave = (n: number) => (post.mock.calls[n]![1] as { chaveEnvio: string }).chaveEnvio;
+    expect(chave(1)).toBe(chave(0));
+    expect(chave(2)).not.toBe(chave(1));
+    // os extras acompanham todas as tentativas
+    expect((post.mock.calls[2]![1] as { extraAttachments: unknown[] }).extraAttachments).toHaveLength(1);
+  });
+
+  it('o aviso de varios itens fala de PDFs anexados, nao de "um PDF"', async () => {
+    const { scope } = renderModal([item, item2]);
+    expect(await scope.findByText(/um e-mail com os PDFs anexados para os 2 itens/)).toBeTruthy();
+    expect(scope.queryByText(/um e-mail e um PDF/)).toBeNull();
   });
 });
