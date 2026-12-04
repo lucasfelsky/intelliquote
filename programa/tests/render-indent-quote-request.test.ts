@@ -30,28 +30,41 @@ function vars(overrides: Partial<IndentQuoteRequestVars> = {}): IndentQuoteReque
 }
 
 describe('buildIndentSubject', () => {
-  it('R1: NNN/AA · Indent quotation request · item', () => {
-    expect(buildIndentSubject('275/26', 1, 'Citric acid anhydrous')).toBe('275/26 · Indent quotation request · Citric acid anhydrous');
+  it('R1 com cliente: NNN/AA || NEW INQUIRY | SQ QUÍMICA x cliente', () => {
+    expect(buildIndentSubject('275/26', 1, 'Acme Ltda')).toBe('275/26 || NEW INQUIRY | SQ QUÍMICA x Acme Ltda');
   });
 
-  it('R2+: R<n> - NNN/AA · Indent price update requested · item', () => {
-    expect(buildIndentSubject('275/26', 2, 'STPP')).toBe('R2 - 275/26 · Indent price update requested · STPP');
-    expect(buildIndentSubject('275/26', 3, 'STPP')).toBe('R3 - 275/26 · Indent price update requested · STPP');
+  it('R1 sem cliente (null, vazio ou so espaco): customer', () => {
+    const esperado = '275/26 || NEW INQUIRY | SQ QUÍMICA x customer';
+
+    expect(buildIndentSubject('275/26', 1, null)).toBe(esperado);
+    expect(buildIndentSubject('275/26', 1, '')).toBe(esperado);
+    expect(buildIndentSubject('275/26', 1, '  \t ')).toBe(esperado);
   });
 
-  it('trunca o item em 80 caracteres com reticencias', () => {
+  it('R2+: R<n> - NNN/AA || NEW INQUIRY | ...', () => {
+    expect(buildIndentSubject('275/26', 2, null)).toBe('R2 - 275/26 || NEW INQUIRY | SQ QUÍMICA x customer');
+    expect(buildIndentSubject('275/26', 3, 'Acme Ltda')).toBe('R3 - 275/26 || NEW INQUIRY | SQ QUÍMICA x Acme Ltda');
+  });
+
+  it('trunca o cliente em 80 caracteres com reticencias', () => {
     const subject = buildIndentSubject('275/26', 1, 'A'.repeat(200));
-    const item = subject.split(' · ')[2];
+    const name = subject.split(' x ')[1];
 
-    expect(item).toHaveLength(80);
-    expect(item.endsWith('…')).toBe(true);
+    expect(name).toHaveLength(80);
+    expect(name.endsWith('…')).toBe(true);
   });
 
-  it('CR, LF e TAB no item viram espaco (sem injecao de cabecalho)', () => {
-    const subject = buildIndentSubject('275/26', 1, 'Acid\r\nBcc: x@evil.test\tmore');
+  it('CR, LF e TAB no cliente viram espaco (sem injecao de cabecalho)', () => {
+    const subject = buildIndentSubject('275/26', 1, 'Acme\r\nBcc: x@evil.test\tLtda');
 
     expect(subject).not.toMatch(/[\r\n\t]/);
-    expect(subject).toContain('Acid Bcc: x@evil.test more');
+    expect(subject).toContain('x Acme Bcc: x@evil.test Ltda');
+  });
+
+  it('o primeiro item nao aparece mais no assunto', () => {
+    expect(buildIndentSubject('275/26', 1, 'Acme Ltda')).not.toMatch(/Indent (quotation|price)/);
+    expect(buildIndentSubject('275/26', 2, null)).not.toMatch(/Indent (quotation|price)/);
   });
 });
 

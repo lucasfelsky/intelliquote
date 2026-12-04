@@ -431,7 +431,7 @@ function FormularioEnvio({
         <dt>Responder para</dt>
         <dd>{ctx.replyTo}</dd>
         <dt>Assunto</dt>
-        <dd className="indent-dl__mono">{ctx.subject}</dd>
+        <dd className="indent-dl__mono">{clienteVisivel && ctx.subjectWithClient ? ctx.subjectWithClient : ctx.subject}</dd>
       </dl>
 
       <div className="indent-envio__cliente">

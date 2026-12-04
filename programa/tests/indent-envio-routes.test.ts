@@ -169,7 +169,7 @@ describe('POST /quotes/:id/send - envio', () => {
       expect(mail.templateId).toBe('indent_quote_request');
       expect(mail.relatedEntityType).toBe('indent_quote');
       expect(mail.templateVars).toEqual({ quoteId: 100, ref: expect.any(String), kind: 'REQUEST', hasPartnership: false, showClientName: false });
-      expect(mail.subject).toMatch(/^\d{3}\/\d{2} · Indent quotation request · /);
+      expect(mail.subject).toMatch(/^\d{3}\/\d{2} \|\| NEW INQUIRY \| SQ QUÍMICA x customer$/);
     }
 
     const token = tx.indentPortalToken.create.mock.calls[0][0].data;
@@ -306,7 +306,7 @@ describe('POST /quotes/:id/send - envio', () => {
       data: { revokedAt: expect.any(Date), revokedReason: 'superseded' },
     });
     expect(tx.indentMailLog.create.mock.calls[0][0].data.kind).toBe('REVISION');
-    expect(sentMails()[0].subject).toMatch(/^R2 - \d{3}\/\d{2} · Indent price update requested · /);
+    expect(sentMails()[0].subject).toMatch(/^R2 - \d{3}\/\d{2} \|\| NEW INQUIRY \| SQ QUÍMICA x customer$/);
     expect(sentMails()[0].templateVars.kind).toBe('REVISION');
     expect(String(sentMails()[0].html)).toContain('Price update requested');
   });
@@ -315,6 +315,43 @@ describe('POST /quotes/:id/send - envio', () => {
     const cookie = await loginAs('comprador');
     await call('post', '/quotes/100/send', cookie, sendBody());
     expect(tx.indentPortalToken.updateMany).not.toHaveBeenCalled();
+  });
+});
+
+describe('POST /quotes/:id/send - assunto NEW INQUIRY (sigilo do cliente)', () => {
+  it('parceria + showClientName true: o assunto leva o nome do cliente e e o mesmo gravado no IndentMailLog', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentSupplier.findUnique.mockResolvedValue(envioSupplier({ hasPartnership: true }));
+
+    const res = await call('post', '/quotes/100/send', cookie, sendBody({ showClientName: true }));
+
+    expect(res.status).toBe(200);
+    const subject = sentMails()[0].subject as string;
+    expect(subject).toMatch(/^\d{3}\/\d{2} \|\| NEW INQUIRY \| SQ QUÍMICA x /);
+    expect(subject.endsWith(`x ${envioClient.name}`)).toBe(true);
+    expect(tx.indentMailLog.create.mock.calls[0][0].data.subject).toBe(subject);
+  });
+
+  it('parceria + showClientName false: customer', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentSupplier.findUnique.mockResolvedValue(envioSupplier({ hasPartnership: true }));
+
+    const res = await call('post', '/quotes/100/send', cookie, sendBody({ showClientName: false }));
+
+    expect(res.status).toBe(200);
+    expect(sentMails()[0].subject).toMatch(/ x customer$/);
+  });
+
+  it('sem parceria: o assunto nao cita o cliente (so customer)', async () => {
+    const cookie = await loginAs('comprador');
+
+    const res = await call('post', '/quotes/100/send', cookie, sendBody());
+
+    expect(res.status).toBe(200);
+    const subject = sentMails()[0].subject as string;
+    expect(subject).not.toContain('Vale');
+    expect(subject).not.toContain('Itajaí');
+    expect(subject.endsWith('x customer')).toBe(true);
   });
 });
 
@@ -632,6 +669,21 @@ describe('POST /quotes/:id/resend', () => {
       showClientName: true,
     });
     expect(String(sentMails()[0].html)).toContain(envioClient.name);
+    expect(sentMails()[0].subject).toMatch(new RegExp(`^\\d{3}/\\d{2} \\|\\| NEW INQUIRY \\| SQ QUÍMICA x ${envioClient.name}$`));
+    expect(tx.indentMailLog.create.mock.calls[0][0].data.subject).toBe(sentMails()[0].subject);
+  });
+
+  it('token com showClientName true mas fornecedor AGORA sem parceria: assunto customer e html sem o cliente', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentPortalToken.findMany.mockResolvedValue([activeToken(11, 'wei@acme.test', { showClientName: true })]);
+    tx.indentSupplier.findUnique.mockResolvedValue(envioSupplier({ hasPartnership: false }));
+
+    const res = await call('post', '/quotes/100/resend', cookie, {});
+
+    expect(res.status).toBe(200);
+    expect(sentMails()[0].subject).toMatch(/^\d{3}\/\d{2} \|\| NEW INQUIRY \| SQ QUÍMICA x customer$/);
+    expect(tx.indentMailLog.create.mock.calls[0][0].data.subject).toBe(sentMails()[0].subject);
+    expect(String(sentMails()[0].html)).not.toContain(envioClient.name);
   });
 
   it('falha parcial: o antigo de quem falhou continua valendo; o novo que falhou vira send_failed', async () => {
@@ -784,8 +836,21 @@ describe('GET /quotes/:id/send-context', () => {
       destinationPort: 'Itajaí',
       firstItemName: 'Zinco',
     });
-    expect(res.body.subject).toMatch(/^\d{3}\/\d{2} · Indent quotation request · Zinco$/);
+    expect(res.body.subject).toMatch(/^\d{3}\/\d{2} \|\| NEW INQUIRY \| SQ QUÍMICA x customer$/);
+    expect(res.body.subject).not.toContain('Zinco');
+    expect(res.body.subjectWithClient).toMatch(/^\d{3}\/\d{2} \|\| NEW INQUIRY \| SQ QUÍMICA x Cliente Exemplo Ltda$/);
     expect(typeof res.body.fromDisplay).toBe('string');
+  });
+
+  it('fornecedor sem parceria: subjectWithClient null (o nome do cliente nao sai do servidor no assunto)', async () => {
+    const cookie = await loginAs('comprador');
+    prismaMock.indentSupplier.findUnique.mockResolvedValue(envioSupplier({ hasPartnership: false }));
+
+    const res = await call('get', '/quotes/100/send-context', cookie);
+
+    expect(res.status).toBe(200);
+    expect(res.body.subjectWithClient).toBeNull();
+    expect(res.body.subject).toMatch(/x customer$/);
   });
 
   it('ENVIADA -> 409 (so RASCUNHO envia); revisao -> kind REVISION', async () => {
@@ -796,7 +861,7 @@ describe('GET /quotes/:id/send-context', () => {
     prismaMock.indentQuote.findUnique.mockResolvedValue(draftQuote({ revision: 3 }));
     const rev = await call('get', '/quotes/100/send-context', cookie);
     expect(rev.body.kind).toBe('REVISION');
-    expect(rev.body.subject).toMatch(/^R3 - /);
+    expect(rev.body.subject).toMatch(/^R3 - .* \|\| NEW INQUIRY/);
   });
 });
 

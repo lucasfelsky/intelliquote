@@ -73,7 +73,7 @@ function contexto(fornecedor: Obj = {}) {
   return {
     processRef: '275/26',
     kind: 'REQUEST',
-    subject: '275/26 · Indent quotation request · Citric acid anhydrous',
+    subject: '275/26 || NEW INQUIRY | SQ QUÍMICA x customer',
     fromDisplay: 'SQ Quimica | Indent <indent-envio@sqquimica.test>',
     replyTo: 'indent@sqquimica.com',
     supplier: { id: 5, name: 'Wei Zhang Trading', hasPartnership: true, contactEmails: ['wei@supplier.example'], ...fornecedor },

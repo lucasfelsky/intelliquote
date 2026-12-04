@@ -461,20 +461,24 @@ export class IndentDispatchService {
     const items = mailItems(quote);
     const processNumber = quote.request.processNumber ?? '';
     const firstItemName = items[0]?.name ?? '';
+    const hasPartnership = supplier?.hasPartnership ?? quote.supplier.hasPartnership;
+    const clientName = quote.request.client?.name ?? null;
 
     return {
       processRef: formatQuoteRef(quote.request.processNumber, quote.revision),
       kind: (quote.revision > 1 ? 'REVISION' : 'REQUEST') as 'REQUEST' | 'REVISION',
-      subject: buildIndentSubject(processNumber, quote.revision, firstItemName),
+      subject: buildIndentSubject(processNumber, quote.revision, null),
+      subjectWithClient:
+        hasPartnership && clientName ? buildIndentSubject(processNumber, quote.revision, clientName) : null,
       fromDisplay: mailerEnv.smtp.from || mailerEnv.smtp.user || '',
       replyTo: INDENT_MAILBOX,
       supplier: {
         id: quote.supplier.id,
         name: quote.supplier.name,
-        hasPartnership: supplier?.hasPartnership ?? quote.supplier.hasPartnership,
+        hasPartnership,
         contactEmails: supplier?.contactEmails ?? [],
       },
-      clientName: quote.request.client?.name ?? null,
+      clientName,
       destinationPort: quote.destination,
       firstItemName,
     };
@@ -499,7 +503,8 @@ export class IndentDispatchService {
 
       const items = mailItems(quote);
       const kind: IndentMailKindName = quote.revision > 1 ? 'REVISION' : 'REQUEST';
-      const subject = buildIndentSubject(processNumber, quote.revision, items[0].name);
+      const profile = buildIndentExposureProfile(supplier, input.showClientName);
+      const subject = buildIndentSubject(processNumber, quote.revision, profile.showClient ? client.name : null);
       const attachmentNames = attachments.map((file) => file.fileName);
 
       checkContent({
@@ -527,7 +532,6 @@ export class IndentDispatchService {
         );
       }
 
-      const profile = buildIndentExposureProfile(supplier, input.showClientName);
       const ref = formatQuoteRef(processNumber, quote.revision);
 
       if (quote.revision > 1) {
@@ -691,9 +695,9 @@ export class IndentDispatchService {
       const latest = active[0];
       const recipients = Array.from(new Set(active.map((token) => token.recipientEmail)));
       const items = mailItems(quote);
-      const subject = buildIndentSubject(processNumber, quote.revision, items[0].name);
       // Perfil recalculado com a parceria ATUAL: parceria desligada depois do envio some com o nome do cliente.
       const profile = buildIndentExposureProfile(supplier, latest.showClientName);
+      const subject = buildIndentSubject(processNumber, quote.revision, profile.showClient ? client.name : null);
 
       checkContent({
         mode: 'resend',

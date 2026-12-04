@@ -38,21 +38,25 @@ export function buildIndentPortalLink(rawToken: string): string {
   return `${base}/portal/indent?token=${encodeURIComponent(rawToken)}&v=${Date.now()}`;
 }
 
-const SUBJECT_ITEM_MAX = 80;
+const SUBJECT_CLIENT_MAX = 80;
 
 function singleLine(text: string): string {
   // eslint-disable-next-line no-control-regex
   return String(text ?? '').replace(/[\x00-\x1f\x7f\u2028\u2029]+/g, ' ').replace(/ {2,}/g, ' ').trim();
 }
 
-/** Assunto sem CR/LF/TAB (anti injecao de cabecalho). R1: `NNN/AA · ...`; R2+: `R<n> - NNN/AA · ...`. */
-export function buildIndentSubject(processNumber: string, revision: number, firstItemName: string): string {
+/**
+ * Assunto sem CR/LF/TAB (anti injecao de cabecalho): `{REF} || NEW INQUIRY` + marca SQ + cliente (ou `customer`).
+ * R1: `NNN/AA || ...`; R2+: `R<n> - NNN/AA || ...`. O renderer NAO decide sigilo: o chamador passa `null`
+ * quando o perfil de exposicao nao permite mostrar o cliente (vazio/so espaco tambem vira `customer`).
+ */
+export function buildIndentSubject(processNumber: string, revision: number, clientName: string | null): string {
   const ref = singleLine(formatQuoteRef(processNumber, revision));
-  const rawItem = singleLine(firstItemName);
-  const item = rawItem.length > SUBJECT_ITEM_MAX ? `${rawItem.slice(0, SUBJECT_ITEM_MAX - 1).trimEnd()}…` : rawItem;
-  const label = revision > 1 ? 'Indent price update requested' : 'Indent quotation request';
+  const raw = singleLine(clientName ?? '');
+  const name =
+    raw === '' ? 'customer' : raw.length > SUBJECT_CLIENT_MAX ? `${raw.slice(0, SUBJECT_CLIENT_MAX - 1).trimEnd()}…` : raw;
 
-  return `${ref} · ${label} · ${item}`;
+  return `${ref} || NEW INQUIRY | SQ QUÍMICA x ${name}`;
 }
 
 export interface IndentQuoteRequestVars {
