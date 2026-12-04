@@ -131,10 +131,20 @@ export interface ForecastCotacoesCriadas {
 /** `POST /forecast/snapshots/:id/cotacoes`: cria UMA cotacao por fonte, tudo ou nada. */
 export async function postForecastCotacoes(
   snapshotId: number,
-  corpo: { itens: ForecastCotacaoLoteItem[]; codigosCotacao?: ForecastCotacaoLoteCodigo[] },
+  corpo: {
+    itens: ForecastCotacaoLoteItem[];
+    codigosCotacao?: ForecastCotacaoLoteCodigo[];
+    destinationPort?: string;
+    deadlineAt?: string;
+  },
 ): Promise<ForecastCotacoesCriadas> {
   const r = await api.post<{ data: ForecastCotacoesCriadas }>(`/v1/forecast/snapshots/${snapshotId}/cotacoes`, corpo);
   return r.data;
+}
+
+/** Prazo (`YYYY-MM-DD` do input date) em ISO, meia-noite local; vazio = null. Espelho de CotacaoNova.tsx (deadlineAt) e CotacaoDetalhe.tsx (updateQuote). */
+export function prazoDaCotacaoParaIso(data: string): string | null {
+  return data ? new Date(`${data}T00:00:00`).toISOString() : null;
 }
 
 function mensagemDoBackend(err: ApiError): string | null {
