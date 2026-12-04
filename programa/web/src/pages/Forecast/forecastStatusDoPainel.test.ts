@@ -69,11 +69,11 @@ describe('statusDoPainel', () => {
     { nome: 'sem decisao, congelado "nao"', congelado: 'nao', decisao: undefined, classe: 'nao', rotulo: 'Cotação não enviada' },
     { nome: 'sem decisao, congelado "cotando"', congelado: 'cotando', decisao: undefined, classe: 'cotando', rotulo: 'Cotando' },
     {
-      nome: 'decisao SEM cotacao com status "po" segue o congelado (paridade com o relatorio)',
+      nome: 'decisao SEM cotacao com status "po" sobre congelado "nao" vira "po" (PO direta)',
       congelado: 'nao',
       decisao: decisao({ status: 'po' }),
-      classe: 'nao',
-      rotulo: 'Cotação não enviada',
+      classe: 'po',
+      rotulo: 'PO enviada',
     },
     {
       nome: 'cotacao enviada + statusDerivado "cotando"',
@@ -121,6 +121,65 @@ describe('statusDoPainel', () => {
   });
 });
 
+describe('statusDaLinha', () => {
+  it('(a) sem cotacao + decisao "po" + congelado "nao" -> origem decisao, selo success', () => {
+    const r = statusDaLinha('nao', decisao({ status: 'po', statusDerivado: 'po', finalKg: 500 }), false);
+    expect(r.origem).toBe('decisao');
+    expect(r.status).toBe('po');
+    expect(r.tom).toBe('success');
+  });
+
+  it('(b) sem cotacao + decisao "po" + congelado "preco" -> nao regride', () => {
+    const r = statusDaLinha('preco', decisao({ status: 'po', statusDerivado: 'po' }), false);
+    expect(r.origem).toBe('congelado');
+    expect(r.status).toBe('preco');
+    expect(r.tom).toBeNull();
+  });
+
+  it('(c) sem cotacao + decisao "nao" + congelado "cotando" -> nao regride', () => {
+    const r = statusDaLinha('cotando', decisao({ status: 'nao', statusDerivado: 'nao' }), false);
+    expect(r.origem).toBe('congelado');
+    expect(r.status).toBe('cotando');
+    expect(r.tom).toBeNull();
+  });
+
+  it('(d) sem cotacao + decisao igual ao congelado -> texto simples', () => {
+    const r = statusDaLinha('cotando', decisao({ status: 'cotando', statusDerivado: 'cotando' }), false);
+    expect(r.origem).toBe('congelado');
+    expect(r.tom).toBeNull();
+  });
+
+  it('(e) sem cotacao + decisao "confirmado" + congelado "nao" -> status fora do conjunto nao vence', () => {
+    const r = statusDaLinha('nao', decisao({ status: 'confirmado', statusDerivado: 'confirmado' }), false);
+    expect(r.origem).toBe('congelado');
+    expect(r.status).toBe('nao');
+    expect(r.tom).toBeNull();
+  });
+
+  it('(f) com cotacao enviada, o statusDerivado vence o status "po" da decisao', () => {
+    const r = statusDaLinha('nao', decisao({ status: 'po', cotacao: cotacao('enviada'), statusDerivado: 'cotando' }), false);
+    expect(r.origem).toBe('cotacao');
+    expect(r.status).toBe('cotando');
+  });
+
+  it('(g) sem decisao -> congelado', () => {
+    const r = statusDaLinha('nao', undefined, false);
+    expect(r.origem).toBe('congelado');
+    expect(r.tom).toBeNull();
+  });
+
+  it('(h) rascunho vence decisao "po" sem cotacao', () => {
+    const r = statusDaLinha('nao', decisao({ status: 'po', statusDerivado: 'po' }), true);
+    expect(r.origem).toBe('rascunho');
+  });
+
+  it('(i) backend antigo sem statusDerivado: decisao "po" sem cotacao + congelado "nao" -> "po"', () => {
+    const r = statusDaLinha('nao', decisao({ status: 'po' }), false);
+    expect(r.origem).toBe('decisao');
+    expect(r.status).toBe('po');
+  });
+});
+
 describe('statusDoPainelPorLinha', () => {
   it('sem decisoes carregadas (mapa nulo) devolve null', () => {
     expect(statusDoPainelPorLinha([linha()], null)).toBeNull();
@@ -142,5 +201,12 @@ describe('statusDoPainelPorLinha', () => {
     expect(r.get(3)).toEqual({ classe: 'cotando', rotulo: 'Cotando' });
     expect(r.get(4)).toEqual({ classe: 'cotando', rotulo: 'Cotando' });
     expect(r.get(5)).toEqual({ classe: 'po', rotulo: 'PO enviada' });
+  });
+
+  it('decisao "po" sem cotacao (PO direta) vira "PO enviada" na linha', () => {
+    const linhas = [linha({ linha: 6, productId: 88, status: 'nao' })];
+    const mapa = new Map<number, ForecastDecisao>([[88, decisao({ productId: 88, status: 'po', statusDerivado: 'po' })]]);
+    const r = statusDoPainelPorLinha(linhas, mapa)!;
+    expect(r.get(6)).toEqual({ classe: 'po', rotulo: 'PO enviada' });
   });
 });

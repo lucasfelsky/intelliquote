@@ -120,7 +120,10 @@ export function CelulaQtdFinal({ item }: { item: ForecastItemRelatorio }) {
   );
 }
 
-/** Conteudo da celula Status: rascunho local > status derivado da cotacao > status congelado (texto simples, como antes). */
+/**
+ * Conteudo da celula Status: rascunho local > status derivado da cotacao > status da decisao adiante do congelado (PO
+ * direta, em selo) > status congelado (texto simples, como antes).
+ */
 export function StatusDaLinha({ item }: { item: ForecastItemRelatorio }) {
   const decisao = useDecisaoDaLinha(item);
   const ctx = useCriarCotacao();

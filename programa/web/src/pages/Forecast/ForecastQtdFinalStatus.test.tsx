@@ -277,11 +277,24 @@ describe('status automatico', () => {
   });
 
   it('decisao sem cotacao (so quantidade decidida) nao muda o status congelado', async () => {
-    decisoes = [decisao({ productId: 51, status: 'po' })];
+    decisoes = [decisao({ productId: 51, status: 'nao' })];
     renderRelatorio();
     await screen.findByText('PRODUTO 051');
     await waitFor(() => expect(get.mock.calls.some(([p]) => String(p).endsWith('/decisoes'))).toBe(true));
     expect(celula('PRODUTO 051', 'fcr-status').textContent).toBe('Cotando');
+  });
+
+  it('PO direta (decisao "po" sem cotacao): selo "PO enviada" sem apoio de cotacao', async () => {
+    decisoes = [decisao({ productId: 52, status: 'po', statusDerivado: 'po', finalKg: 500, cotacao: null })];
+    renderRelatorio();
+    await screen.findByText('PRODUTO 052');
+    await waitFor(() => expect(celula('PRODUTO 052', 'fcr-status').querySelector('.badge--success')).not.toBeNull());
+    const st = celula('PRODUTO 052', 'fcr-status');
+    const selo = st.querySelector('.badge') as HTMLElement;
+    expect(selo.textContent).toBe('PO enviada');
+    expect(selo.classList.contains('badge--success')).toBe(true);
+    expect(st.querySelector('.fcr-status__apoio')).toBeNull();
+    expect(st.textContent).not.toContain('Cotação não enviada');
   });
 });
 

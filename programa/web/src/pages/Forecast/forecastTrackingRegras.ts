@@ -5,7 +5,8 @@ import { kgBr, STATUS_ROTULO } from './forecastPainel';
 
 // Regras PURAS da Qtd. final fixa, do status automatico e do tracking por linha do relatorio de compras (E7 do relatorio
 // enxuto). Sem React e sem HTTP. O status derivado vem do backend (`statusDerivado`, vocabulario T6); aqui so se escolhe
-// o que mostrar: rascunho local > status derivado da cotacao vinculada > status congelado da quinzena (itens antigos).
+// o que mostrar: rascunho local > status derivado da cotacao vinculada > status da decisao adiante do congelado (PO
+// direta) > status congelado da quinzena (itens antigos).
 
 export type StatusDaLinha = ForecastStatus | 'cotacao_criada' | 'rascunho';
 export type TomDoStatus = 'muted' | 'info' | 'warning' | 'success';
@@ -45,12 +46,20 @@ export function statusDaCotacaoVinculada(cotacao: ForecastCotacaoVinculada): Sta
 }
 
 export interface StatusExibido {
-  origem: 'rascunho' | 'cotacao' | 'congelado';
+  origem: 'rascunho' | 'cotacao' | 'decisao' | 'congelado';
   status: StatusDaLinha;
   rotulo: string;
-  /** `null` = status congelado de sempre (texto simples, como antes da E7); os demais viram selo. */
+  /** `null` = status congelado de sempre (texto simples, como antes da E7); os demais (rascunho, cotacao, PO direta) viram selo. */
   tom: TomDoStatus | null;
 }
+
+// Espelha ORDEM_STATUS de src/utils/forecastCotacaoVinculo.ts (backend). Status desconhecido = -1, como no backend.
+const ORDEM_DO_STATUS: Record<ForecastStatus, number> = { nao: 0, cotando: 1, confirmado: 2, po: 3, preco: 4 };
+const ordemDoStatus = (status: string): number => ORDEM_DO_STATUS[status as ForecastStatus] ?? -1;
+
+// Status da decisao que vale SEM cotacao vinculada: so a PO direta ('po'). 'cotando'/'confirmado' sem cotacao so sobram
+// de cotacao excluida, e nao devem aparecer como andamento real.
+const STATUS_DA_DECISAO_SEM_COTACAO: ReadonlySet<ForecastStatus> = new Set<ForecastStatus>(['po']);
 
 export function statusDaLinha(
   statusCongelado: ForecastStatus,
@@ -62,6 +71,15 @@ export function statusDaLinha(
   if (cotacao) {
     const status: StatusDaLinha = decisao?.statusDerivado ?? statusDaCotacaoVinculada(cotacao);
     return { origem: 'cotacao', status, rotulo: rotuloDoStatus(status), tom: TOM_DO_STATUS[status] ?? 'muted' };
+  }
+  if (decisao) {
+    const salvo = (decisao.statusDerivado ?? decisao.status) as StatusDaLinha;
+    if (
+      STATUS_DA_DECISAO_SEM_COTACAO.has(salvo as ForecastStatus) &&
+      ordemDoStatus(salvo) > ordemDoStatus(statusCongelado)
+    ) {
+      return { origem: 'decisao', status: salvo, rotulo: rotuloDoStatus(salvo), tom: TOM_DO_STATUS[salvo] };
+    }
   }
   return { origem: 'congelado', status: statusCongelado, rotulo: rotuloDoStatus(statusCongelado), tom: null };
 }

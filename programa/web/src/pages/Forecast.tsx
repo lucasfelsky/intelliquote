@@ -365,7 +365,8 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
             </ul>
             <p>
               “Cotação criada”: cotação aberta ainda não enviada aos fornecedores (mesma cor de “Cotação não enviada”). Com
-              cotação vinculada, o status segue a cotação, como no Relatório de compras.
+              cotação vinculada, o status segue a cotação, como no Relatório de compras. Sem cotação vinculada, uma PO direta
+              enviada pelo Relatório de compras aparece como “PO enviada”.
             </p>
           </InfoPopover>
           <span className="fc-legenda__total">
