@@ -168,6 +168,11 @@ export interface ColunaPainel {
   rotuloExtra?: ReactNode;
   /** Conteudo proprio da celula (ex.: campo editavel); nulo = o texto/destaque padrao. `texto`/`destaque` ja vem calculados. */
   celula?: (linha: ForecastLinha, base: { texto: string; destaque: string | undefined }) => ReactNode | null;
+  /** Tela cheia: rotulo curto do cabecalho (visivel); o `rotuloLongo` vai para leitor de tela e `title`. */
+  rotuloCurto?: string;
+  rotuloLongo?: string;
+  /** Tela cheia: a coluna absorve a largura que sobra (`<col>` sem width). */
+  larguraFlexivel?: boolean;
 }
 
 type ColunaDefinida = ColunaPainel & { oculta?: boolean };
@@ -316,7 +321,6 @@ function definirColunas(months: ForecastMonths): ColunaDefinida[] {
       texto: (l) => `${d1(l.R)}${semestralSemMeses(l) ? '*' : ''}`,
       titulo: tituloDaMedia(semestralSemMeses, semestralSemMesValido, (l) => l.mediaAjustada?.R),
     },
-    { id: 'S', grupo: 'anual', rotulo: 'MED.', colunaPlanilha: 'S', largura: 76, texto: (l) => d1(l.S) },
     {
       id: 'T',
       grupo: 'est',

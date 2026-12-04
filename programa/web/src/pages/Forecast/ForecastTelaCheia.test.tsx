@@ -1,0 +1,441 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
+import type { ForecastDecisao } from '@/services/forecastDecisoes';
+import Forecast from '../Forecast';
+
+let mockRole = 'comprador';
+vi.mock('@/auth/AuthProvider', () => ({
+  useAuth: () => ({ user: { id: 1, name: 'U', email: 'u@exemplo.invalid', role: mockRole } }),
+}));
+
+vi.mock('@/api/client', () => ({
+  api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), patch: vi.fn(), del: vi.fn() },
+  ApiError: class ApiError extends Error {
+    status: number;
+    body: unknown;
+    constructor(status: number, body: unknown, message?: string) {
+      super(message ?? `HTTP ${status}`);
+      this.status = status;
+      this.body = body;
+    }
+  },
+}));
+
+import { api } from '@/api/client';
+
+const get = vi.mocked(api.get);
+const put = vi.mocked(api.put);
+
+// Dados 100% sinteticos.
+const MONTHS = {
+  consumo: ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7 (ATUAL)'],
+  chegada: ['B1', 'B2', 'B3', 'B4', 'B5'],
+  programacao: ['C1', 'C2', 'C3', 'C4'],
+};
+
+function linha(over: Record<string, unknown> = {}) {
+  return {
+    linha: 3,
+    O: 100,
+    P: 50,
+    Q: 100,
+    R: 90,
+    S: 80,
+    T: 10,
+    U: 500,
+    chegadas: [0, 0, 0, 0, 0],
+    AA: 5,
+    programacoes: [0, 0, 0, 0],
+    AG: 100,
+    projecao: [400, 300, 200, 100, 50, 20],
+    AN: -40,
+    AQ: 30,
+    AP: '2026-11-20',
+    AR: 0,
+    AS: 0,
+    item: 'PRODUTO A',
+    codigos: ['C0001'],
+    fonte: 'FONTE SINTETICA 1',
+    status: 'nao',
+    analiseForecast: 50,
+    productId: 42,
+    n: 1,
+    historico: [11, 22, 33, 44, 55],
+    obs: '',
+    precoFixo: false,
+    ...over,
+  };
+}
+
+// A: com decisao | B: sem cadastro | C: fora da lista (sem falta) | D: com cotacao aberta | E: na lista, sem decisao
+const LINHAS = [
+  linha(),
+  linha({ linha: 4, n: 2, item: 'PRODUTO B', codigos: ['C0002'], analiseForecast: 70, productId: null, AN: -5 }),
+  linha({ linha: 5, n: 3, item: 'PRODUTO C', codigos: ['C0003'], analiseForecast: null, productId: 43, AN: 120 }),
+  linha({ linha: 6, n: 4, item: 'PRODUTO D', codigos: ['C0004'], analiseForecast: 10, productId: 44, AN: -10 }),
+  linha({ linha: 7, n: 5, item: 'PRODUTO E', codigos: ['C0005'], analiseForecast: 20, productId: 45, AN: -10, status: 'cotando' }),
+];
+
+const resumo = {
+  id: 7,
+  label: '10-2',
+  baseDate: '2026-10-15T00:00:00.000Z',
+  half: 2,
+  origin: 'planilha',
+  months: MONTHS,
+  files: [],
+  createdById: 1,
+  createdAt: '2026-10-20T12:00:00.000Z',
+};
+
+const detalhe = {
+  id: 7,
+  label: '10-2',
+  baseDate: '2026-10-15',
+  half: 2,
+  origin: 'planilha',
+  hoje: '2026-10-20',
+  months: MONTHS,
+  files: [],
+  createdAt: '2026-10-20T12:00:00.000Z',
+  linhas: LINHAS,
+  conferencia: { celulas: 84, batem: 84, porColuna: {}, totalDivergencias: 0, divergencias: [] },
+};
+
+function decisao(over: Partial<ForecastDecisao> = {}): ForecastDecisao {
+  return {
+    productId: 42,
+    quantidadeKg: 1600,
+    status: 'cotando',
+    observacao: 'OBS SINTETICA',
+    sugeridaKg: 40,
+    demandaKg: -40,
+    decididaPorId: 1,
+    criadaEm: '2026-10-26T17:30:00.000Z',
+    atualizadaEm: '2026-10-26T17:30:00.000Z',
+    ...over,
+  };
+}
+
+let decisoes: ForecastDecisao[] = [];
+
+function mockApi() {
+  get.mockImplementation(async (path: string) => {
+    if (path === '/v1/forecast/snapshots') return { data: [resumo] };
+    if (path === '/v1/forecast/products') return { data: [] };
+    if (path.endsWith('/decisoes')) return { data: { decisoes } };
+    if (path.endsWith('/pendentes')) return { data: { aplicavel: false } };
+    return { data: detalhe };
+  });
+}
+
+function renderPage() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter initialEntries={['/forecast']}>
+        <Forecast />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+}
+
+const botaoTelaCheia = () => screen.findByRole('button', { name: 'Tela cheia' });
+const dialogo = () => screen.getByRole('dialog', { name: 'Forecast em tela cheia' });
+const regiaoCheia = () => within(dialogo()).getByRole('region', { name: 'Grade do Forecast em tela cheia' });
+
+async function abrirTelaCheia(): Promise<HTMLElement> {
+  fireEvent.click(await botaoTelaCheia());
+  return dialogo();
+}
+
+/** `td` da coluna (pelo nome acessivel do cabecalho) da linha do item, dentro da grade em tela cheia. */
+function celulaCheia(coluna: string, item: string): HTMLTableCellElement {
+  const regiao = regiaoCheia();
+  const rotulos = within(regiao).getAllByRole('columnheader').filter((th) => th.closest('tr')?.classList.contains('fc-rotulos'));
+  const i = rotulos.findIndex((th) => th.textContent?.includes(coluna));
+  const link = Array.from(regiao.querySelectorAll('a.fc-item')).find((a) => a.textContent?.includes(item));
+  return link!.closest('tr')!.querySelectorAll('td')[i + 2] as HTMLTableCellElement;
+}
+
+const FOCAVEIS =
+  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+const prototipoElemento = HTMLElement.prototype as unknown as Record<string, unknown>;
+const docElemento = document.documentElement as unknown as Record<string, unknown>;
+const janela = window as unknown as Record<string, unknown>;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  mockRole = 'comprador';
+  decisoes = [decisao(), decisao({ productId: 44, quantidadeKg: 300, cotacao: { id: 9, requestCode: 'COT-0099', statusCotacao: 'enviada' } })];
+  mockApi();
+});
+
+afterEach(() => {
+  delete prototipoElemento.animate;
+  delete docElemento.requestFullscreen;
+  delete janela.matchMedia;
+  // `clientWidth` stubado nos testes de escala
+  delete (HTMLElement.prototype as unknown as Record<string, unknown>).clientWidth;
+  document.body.style.overflow = '';
+  vi.useRealTimers();
+});
+
+function stubarLarguraUtil(largura: number) {
+  Object.defineProperty(HTMLElement.prototype, 'clientWidth', { configurable: true, get: () => largura });
+}
+
+function stubarMatchMedia(reduzirMovimento: boolean) {
+  janela.matchMedia = (consulta: string) => ({
+    matches: reduzirMovimento && consulta.includes('prefers-reduced-motion'),
+    media: consulta,
+    onchange: null,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
+    dispatchEvent: () => false,
+  });
+}
+
+describe('Painel - Tela cheia', () => {
+  it('(a) o botao fica na barra e abre o dialogo modal com o foco em "Sair da tela cheia" e uma so grade', async () => {
+    renderPage();
+    const botao = await botaoTelaCheia();
+    expect(botao.closest('.fc-barra--linha')).not.toBeNull();
+    expect(screen.getAllByRole('region', { name: /^Grade do Forecast/ })).toHaveLength(1);
+
+    fireEvent.click(botao);
+    const dlg = dialogo();
+    expect(dlg.getAttribute('aria-modal')).toBe('true');
+    expect(document.activeElement).toBe(within(dlg).getByRole('button', { name: 'Sair da tela cheia' }));
+    const regioes = screen.getAllByRole('region', { name: /^Grade do Forecast/ });
+    expect(regioes).toHaveLength(1);
+    expect(regioes[0]?.getAttribute('aria-label')).toBe('Grade do Forecast em tela cheia');
+    expect(within(dlg).getByText('Quinzena 10-2')).toBeTruthy();
+  });
+
+  it('(b) Esc fecha, devolve o foco ao botao e restaura a rolagem do body', async () => {
+    document.body.style.overflow = 'auto';
+    renderPage();
+    const botao = await botaoTelaCheia();
+    fireEvent.click(botao);
+    expect(document.body.style.overflow).toBe('hidden');
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(botao);
+    expect(document.body.style.overflow).toBe('auto');
+    expect(screen.getByRole('region', { name: 'Grade do Forecast' })).toBeTruthy();
+  });
+
+  it('(c) "Sair da tela cheia" fecha igual', async () => {
+    renderPage();
+    const botao = await botaoTelaCheia();
+    const dlg = await abrirTelaCheia();
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Sair da tela cheia' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(botao);
+  });
+
+  it('(d) Esc dentro do campo de ANALISE FORECAST cancela a edicao e o dialogo segue aberto', async () => {
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Quantidade fechada de PRODUTO A' }));
+    const campo = within(dlg).getByRole('textbox', { name: 'Quantidade fechada de PRODUTO A' });
+    fireEvent.change(campo, { target: { value: '5' } });
+    fireEvent.keyDown(campo, { key: 'Escape' });
+    expect(within(dialogo()).queryByRole('textbox', { name: 'Quantidade fechada de PRODUTO A' })).toBeNull();
+    expect(within(dialogo()).getByRole('button', { name: 'Quantidade fechada de PRODUTO A' })).toBeTruthy();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it('(e) Fullscreen API que rejeita nao impede abrir; sair do fullscreen do navegador fecha o dialogo', async () => {
+    const pedido = vi.fn().mockRejectedValue(new Error('negado'));
+    docElemento.requestFullscreen = pedido;
+    renderPage();
+    await abrirTelaCheia();
+    expect(pedido).toHaveBeenCalledTimes(1);
+    expect(dialogo()).toBeTruthy();
+    act(() => {
+      document.dispatchEvent(new Event('fullscreenchange'));
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('(f) nenhuma faixa ANUAL na tela normal nem na cheia', async () => {
+    renderPage();
+    await botaoTelaCheia();
+    expect(screen.queryByRole('columnheader', { name: 'ANUAL' })).toBeNull();
+    expect(screen.getByRole('columnheader', { name: 'CONSUMO' })).toBeTruthy();
+    const dlg = await abrirTelaCheia();
+    expect(within(dlg).queryByRole('columnheader', { name: 'ANUAL' })).toBeNull();
+    expect(screen.queryByRole('columnheader', { name: 'ANUAL' })).toBeNull();
+    expect(within(dlg).getByRole('columnheader', { name: 'CONSUMO' })).toBeTruthy();
+  });
+
+  it('(g) grade compacta: rotulo curto com nome completo para leitor de tela, subtitulo so com o status, col do No 30 e OBS. flexivel', async () => {
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    const th = within(dlg).getByRole('columnheader', { name: 'SEGURANÇA' });
+    expect(th.querySelector('span[aria-hidden="true"]')?.textContent).toBe('SEGUR.');
+    expect(th.getAttribute('title')).toBe('SEGURANÇA');
+    expect(within(dlg).getByRole('columnheader', { name: 'ANÁLISE FORECAST' }).querySelector('span[aria-hidden="true"]')?.textContent).toBe('ANÁLISE');
+    expect(within(dlg).getByRole('columnheader', { name: 'PREÇO FIXO' }).querySelector('span[aria-hidden="true"]')?.textContent).toBe('P. FIXO');
+    // meses derivados da data base (2026-10-15): o atual e out/26; a tela normal segue com o rotulo do app
+    expect(within(dlg).getByRole('columnheader', { name: 'out/2026 (atual)' }).querySelector('span[aria-hidden="true"]')?.textContent).toBe('out/26');
+    expect(within(screen.getByRole('region', { name: 'Grade do Forecast em tela cheia' })).queryByText('M7 (ATUAL)')).toBeNull();
+
+    const link = Array.from(regiaoCheia().querySelectorAll('a.fc-item')).find((a) => a.textContent?.includes('PRODUTO A'));
+    const subtitulo = link?.querySelector('.fc-item__fonte')?.textContent ?? '';
+    expect(subtitulo).toContain('Cotação não enviada');
+    expect(subtitulo).not.toContain('FONTE SINTETICA 1');
+
+    const cols = regiaoCheia().querySelectorAll('col');
+    expect((cols[0] as HTMLElement).style.width).toBe('30px');
+    expect((cols[1] as HTMLElement).style.width).toBe('156px');
+    expect((cols[cols.length - 1] as HTMLElement).style.width).toBe('');
+    expect((cols[cols.length - 2] as HTMLElement).style.width).toBe('84px');
+  });
+
+  it('(h) escala: com a janela menor que a grade ela reduz (zoom) e mostra o indicador; com espaco de sobra nao', async () => {
+    stubarLarguraUtil(1216);
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    expect(within(dlg).getByText('Escala 80%')).toBeTruthy();
+    const zoom = regiaoCheia().querySelector('.fctc-zoom') as HTMLElement;
+    expect(zoom.style.zoom).toBe('0.8');
+    expect((zoom.querySelector('table') as HTMLElement).style.width).toBe('1520px');
+  });
+
+  it('(h) com espaco de sobra nao ha indicador de escala', async () => {
+    stubarLarguraUtil(2000);
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    expect(within(dlg).queryByText(/^Escala /)).toBeNull();
+    expect((regiaoCheia().querySelector('table') as HTMLElement).style.width).toBe('100%');
+  });
+
+  it.each(['admin', 'comprador'])('(i) %s edita ANALISE FORECAST e OBS. na tela cheia, com o toast de sempre', async (papel) => {
+    mockRole = papel;
+    put.mockResolvedValue({ data: { acao: 'update', decisao: decisao({ quantidadeKg: 2000, atualizadaEm: '2026-10-27T15:00:00.000Z' }) } });
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    expect(within(dlg).getByRole('button', { name: 'Observação de PRODUTO A' })).toBeTruthy();
+    expect(within(dlg).getByText(/Editáveis:/)).toBeTruthy();
+    expect(celulaCheia('PREÇO FIXO', 'PRODUTO A').querySelector('button')).toBeNull();
+    expect(celulaCheia('FONTE', 'PRODUTO A').querySelector('button')).toBeNull();
+
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Quantidade fechada de PRODUTO A' }));
+    const campo = within(dlg).getByRole('textbox', { name: 'Quantidade fechada de PRODUTO A' });
+    fireEvent.change(campo, { target: { value: '2.000' } });
+    fireEvent.keyDown(campo, { key: 'Enter' });
+    await waitFor(() => expect(put).toHaveBeenCalledWith('/v1/forecast/snapshots/7/decisoes/42', { quantidadeKg: 2000, incluidoManualmente: true }));
+    expect(await screen.findByText('Quantidade salva')).toBeTruthy();
+    expect(dialogo()).toBeTruthy();
+  });
+
+  it.each(['viewer', 'aprovador'])('(i) %s so le: sem botoes de edicao nem a nota de editaveis', async (papel) => {
+    mockRole = papel;
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    expect(within(dlg).queryByRole('button', { name: /^Quantidade fechada de / })).toBeNull();
+    expect(within(dlg).queryByRole('button', { name: /^Observação de / })).toBeNull();
+    expect(within(dlg).queryByText(/Editáveis:/)).toBeNull();
+    // so leitura: o valor decidido aparece como texto, sem botao
+    expect(within(dlg).getAllByText('Cotando').length).toBeGreaterThan(0);
+    expect(celulaCheia('ANÁLISE FORECAST', 'PRODUTO A').querySelector('button')).toBeNull();
+  });
+
+  it('(j) Tab no ultimo focavel volta ao primeiro; Shift+Tab no primeiro vai ao ultimo', async () => {
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    const lista = Array.from(dlg.querySelectorAll<HTMLElement>(FOCAVEIS));
+    const primeiro = lista[0] as HTMLElement;
+    const ultimo = lista[lista.length - 1] as HTMLElement;
+    expect(lista.length).toBeGreaterThan(3);
+    ultimo.focus();
+    fireEvent.keyDown(ultimo, { key: 'Tab' });
+    expect(document.activeElement).toBe(primeiro);
+    fireEvent.keyDown(primeiro, { key: 'Tab', shiftKey: true });
+    expect(document.activeElement).toBe(ultimo);
+  });
+
+  it('(k) com movimento reduzido nao ha animacao do circulo, cascata nem pilula', async () => {
+    stubarMatchMedia(true);
+    const animar = vi.fn();
+    prototipoElemento.animate = animar;
+    renderPage();
+    await abrirTelaCheia();
+    expect(animar).not.toHaveBeenCalled();
+    expect(regiaoCheia().querySelector('tbody')?.classList.contains('fctc-anim')).toBe(false);
+    await new Promise((r) => setTimeout(r, 1500));
+    expect(screen.queryByText(/Todas as \d+ colunas na tela/)).toBeNull();
+  });
+
+  it('(k) sem reduzir: circulo (animate), cascata ao abrir, pilula; a edicao nao religa a cascata, mas o filtro sim', async () => {
+    const animar = vi.fn();
+    prototipoElemento.animate = animar;
+    put.mockResolvedValue({ data: { acao: 'update', decisao: decisao({ quantidadeKg: 2100 }) } });
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    expect(animar).toHaveBeenCalledTimes(1);
+    const tbody = () => regiaoCheia().querySelector('tbody') as HTMLElement;
+    expect(tbody().classList.contains('fctc-anim')).toBe(true);
+    expect(await screen.findByText('Todas as 26 colunas na tela, sem rolar para o lado', {}, { timeout: 3000 })).toBeTruthy();
+
+    // a cascata sai sozinha depois de 2,2 s
+    await waitFor(() => expect(tbody().classList.contains('fctc-anim')).toBe(false), { timeout: 4000 });
+
+    // gravar a ANALISE nao a religa
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Quantidade fechada de PRODUTO A' }));
+    const campo = within(dlg).getByRole('textbox', { name: 'Quantidade fechada de PRODUTO A' });
+    fireEvent.change(campo, { target: { value: '2100' } });
+    fireEvent.keyDown(campo, { key: 'Enter' });
+    await waitFor(() => expect(put).toHaveBeenCalledTimes(1));
+    expect(await screen.findByText('Quantidade salva')).toBeTruthy();
+    expect(tbody().classList.contains('fctc-anim')).toBe(false);
+
+    // clicar num chip de filtro a religa
+    fireEvent.click(within(dlg).getByRole('button', { name: /Demanda ≤ 0/ }));
+    await waitFor(() => expect(tbody().classList.contains('fctc-anim')).toBe(true));
+
+    // sair com o circulo "stubado" (animate sem retorno) fecha na hora
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Sair da tela cheia' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  }, 20000);
+
+  it('(l) imprimir (beforeprint) fecha o dialogo e a grade normal volta', async () => {
+    renderPage();
+    await abrirTelaCheia();
+    expect(screen.queryByRole('region', { name: 'Grade do Forecast' })).toBeNull();
+    act(() => {
+      window.dispatchEvent(new Event('beforeprint'));
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Grade do Forecast' })).toBeTruthy();
+  });
+
+  it('(m) os chips e a busca do topo filtram a grade e o "N de M produtos"', async () => {
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    expect(within(dlg).getByText('5 de 5 produtos')).toBeTruthy();
+    fireEvent.click(within(dlg).getByRole('button', { name: /Demanda ≤ 0/ }));
+    expect(await within(dialogo()).findByText('4 de 5 produtos')).toBeTruthy();
+    fireEvent.click(within(dialogo()).getByRole('button', { name: /Todos/ }));
+    expect(await within(dialogo()).findByText('5 de 5 produtos')).toBeTruthy();
+    fireEvent.change(within(dialogo()).getByRole('searchbox', { name: 'Buscar produto, código ou fonte' }), { target: { value: 'PRODUTO C' } });
+    expect(await within(dialogo()).findByText('1 de 5 produtos')).toBeTruthy();
+    expect(within(regiaoCheia()).getAllByRole('link')).toHaveLength(1);
+  });
+
+  it('rodape com a legenda do status (so cor nunca: cada marca tem o rotulo)', async () => {
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    for (const r of ['Cotação não enviada', 'Cotando', 'Confirmado, aguarda PO', 'PO enviada', 'Só atualização de preço']) {
+      expect(within(dlg).getAllByText(r).length).toBeGreaterThan(0);
+    }
+  });
+});

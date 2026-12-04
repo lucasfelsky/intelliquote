@@ -74,7 +74,7 @@ const MONTHS: ForecastMonths = {
 };
 
 const IDS_PADRAO = [
-  'h3', 'h4', 'O', 'P', 'Q', 'R', 'S', 'T', 'U',
+  'h3', 'h4', 'O', 'P', 'Q', 'R', 'T', 'U',
   'V', 'W', 'X', 'Y', 'Z', 'AA',
   'AC', 'AD', 'AE', 'AF',
   'AN', 'analiseForecast', 'AP', 'precoFixo', 'fonte', 'obs',
@@ -169,6 +169,18 @@ describe('colunasDoPainel', () => {
     expect(colunas[0]?.rotulo).toBe('EMB.1–7');
   });
 
+  it('a coluna S (ANUAL / MED.) nao aparece na visualizacao, nem com ocultas', () => {
+    for (const ocultas of [false, true]) {
+      const colunas = colunasDoPainel(MONTHS, { ocultas });
+      expect(colunas.map((c) => c.id)).not.toContain('S');
+      expect(colunas.map((c) => c.grupo)).not.toContain('anual');
+      expect(colunas.map((c) => c.colunaPlanilha)).not.toContain('S');
+    }
+    expect(colunasDaGrade().has('S')).toBe(false);
+    expect(COLUNAS_INFORMATIVAS).toContain('S');
+    expect(NOME_COLUNA_PLANILHA.S).toBe('Média anual');
+  });
+
   it('rotulos dos meses vem de months (nunca fixos)', () => {
     const colunas = colunasDoPainel(MONTHS, { ocultas: true });
     const rotulo = (id: string) => colunas.find((c) => c.id === id)?.rotulo;
@@ -229,7 +241,7 @@ describe('colunasDoPainel', () => {
   it('colunaPlanilha so nas colunas que o motor calcula', () => {
     const colunas = colunasDoPainel(MONTHS, { ocultas: true });
     const comLetra = colunas.filter((c) => c.colunaPlanilha).map((c) => c.colunaPlanilha);
-    expect(comLetra).toEqual(['O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AC', 'AD', 'AE', 'AF', 'AN']);
+    expect(comLetra).toEqual(['O', 'P', 'Q', 'R', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AC', 'AD', 'AE', 'AF', 'AN']);
   });
 });
 
@@ -407,6 +419,13 @@ describe('textoDoSelo', () => {
       expect(selo.informativa).toBe(TEXTO_INFORMATIVA);
     });
 
+    it('divergencia so em S (media anual): aviso, coluna fora da grade (S saiu da visualizacao)', () => {
+      const selo = textoDoSelo(detail({ conferencia: confColunas({ S: 4 }) }));
+      expect(selo.tom).toBe('aviso');
+      expect(selo.colunas).toEqual(['4 em Média anual (col. S) — coluna fora da grade']);
+      expect(selo.informativa).toBe(TEXTO_INFORMATIVA);
+    });
+
     it('divergencia em coluna do calculo junto: erro, sem a frase informativa, por quantidade e com a nota da grade', () => {
       const selo = textoDoSelo(detail({ conferencia: confColunas({ AS: 97, AN: 3 }, 50, [], 'AN') }));
       expect(selo.tom).toBe('erro');
@@ -467,7 +486,7 @@ describe('textoDoSelo', () => {
 
     it('colunasDaGrade e a particao das colunas conferidas', () => {
       expect([...colunasDaGrade()].sort()).toEqual(
-        ['O', 'P', 'Q', 'R', 'S', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AC', 'AD', 'AE', 'AF', 'AN'].sort(),
+        ['O', 'P', 'Q', 'R', 'T', 'U', 'V', 'W', 'X', 'Y', 'Z', 'AA', 'AC', 'AD', 'AE', 'AF', 'AN'].sort(),
       );
       const todas = [...COLUNAS_INFORMATIVAS, ...COLUNAS_DO_CALCULO].sort();
       expect(todas).toEqual([...COLUNAS_28].sort());
