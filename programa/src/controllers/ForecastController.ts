@@ -29,6 +29,8 @@ import {
   forecastDecisaoPutSchema,
   forecastObservacaoPutSchema,
   FORECAST_PO_ITENS_MAX,
+  forecastPoCotadosElegiveisQuerySchema,
+  forecastPoCotadosQuerySchema,
   forecastPoPrecoFechadoSchema,
   forecastPrecoFechadoPutSchema,
   forecastRascunhoCotacaoPutSchema,
@@ -520,7 +522,29 @@ export class ForecastController {
         throw new HttpError(400, 'Produto inválido.');
       }
       const unicos = [...new Set(productIds as number[])];
-      const data = await ForecastPoDiretaService.destinatarios(id, unicos);
+      // PO conjunta: `?cotados=<productId>:<quoteResponseId>,...` valida tambem os itens cotados antes do formulario.
+      const cotados =
+        typeof req.query.cotados === 'string' && req.query.cotados !== '' ? forecastPoCotadosQuerySchema.parse(req.query.cotados) : [];
+      const data =
+        cotados.length > 0
+          ? await ForecastPoDiretaService.destinatarios(id, unicos, cotados)
+          : await ForecastPoDiretaService.destinatarios(id, unicos);
+      return res.status(200).json({ data });
+    } catch (error) {
+      return sendError(res, error);
+    }
+  }
+
+  // Itens COTADOS da quinzena que podem ir junto na PO dos itens de preco fechado `?productIds=` (mesmo fornecedor), com o
+  // motivo dos que nao podem. So leitura; admin/comprador (rota).
+  static async getPoPrecoFechadoCotadosElegiveis(req: Request, res: Response): Promise<Response> {
+    try {
+      const id = parseId(req.params.id);
+      if (id === null) {
+        throw new HttpError(400, 'Quinzena invalida.');
+      }
+      const { productIds } = forecastPoCotadosElegiveisQuerySchema.parse({ productIds: req.query.productIds });
+      const data = await ForecastPoDiretaService.cotadosElegiveis(id, [...new Set(productIds)]);
       return res.status(200).json({ data });
     } catch (error) {
       return sendError(res, error);

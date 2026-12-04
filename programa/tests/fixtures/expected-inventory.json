@@ -340,6 +340,7 @@
     "GET /forecast/snapshots/:id/cotacoes-abertas/:productId",
     "GET /forecast/snapshots/:id/decisoes",
     "GET /forecast/snapshots/:id/pendentes",
+    "GET /forecast/snapshots/:id/po-preco-fechado/cotados-elegiveis",
     "GET /forecast/snapshots/:id/po-preco-fechado/destinatarios",
     "GET /forecast/snapshots/:id/precos-fechados",
     "GET /forecast/snapshots/:id/rascunho-cotacao",

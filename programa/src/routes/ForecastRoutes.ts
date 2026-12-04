@@ -277,6 +277,14 @@ router.get(
   ForecastController.getPoPrecoFechadoDestinatarios,
 );
 
+// Itens cotados que podem ir junto na PO dos itens de preco fechado (PO conjunta): so leitura, admin/comprador.
+router.get(
+  '/forecast/snapshots/:id/po-preco-fechado/cotados-elegiveis',
+  requireAuth,
+  allowRoles(['admin', 'comprador']),
+  ForecastController.getPoPrecoFechadoCotadosElegiveis,
+);
+
 // PO direta de item de preco fechado (sem cotacao): admin/comprador. Corpo com o PDF em base64 (parser proprio no app.ts).
 router.post(
   '/forecast/snapshots/:id/po-preco-fechado',

@@ -12,7 +12,7 @@ import {
 } from '@/services/forecastCotacaoLote';
 import { cotacaoAbertaDaDecisao, forecastDecisoesKeys } from '@/services/forecastDecisoes';
 import type { ForecastItemRelatorio } from '@/services/forecast';
-import { PO_ITENS_MAX, type ForecastPoDiretaEnviada } from '@/services/forecastPoDireta';
+import { forecastPoDiretaKeys, PO_ITENS_MAX, type ForecastPoDiretaEnviada } from '@/services/forecastPoDireta';
 import { forecastPrecosKeys, getForecastPrecosFechados, type PrecoFechadoDoItem } from '@/services/forecastPrecoFechado';
 import { useDecisoesDaQuinzena } from './ForecastDecisaoCompra';
 import { useVinculosDeCotacao } from './ForecastGerarCotacao';
@@ -373,6 +373,12 @@ function ProvedorAtivo({ snapshotId, quinzena, diasCritico, itensDaLista, childr
     (resultado: ForecastPoDiretaEnviada) => {
       // As decisoes recarregam sempre: o e-mail saiu mesmo que o modal ja nao seja o mesmo.
       void qc.invalidateQueries({ queryKey: forecastDecisoesKeys.lista(snapshotId) });
+      // PO conjunta: a cotacao do item cotado passou a "PO enviada" (status e itens elegiveis mudaram).
+      if ((resultado.cotados?.length ?? 0) > 0) {
+        void qc.invalidateQueries({ queryKey: forecastPoDiretaKeys.cotadosTodos });
+        void qc.invalidateQueries({ queryKey: ['quote-requests'] });
+        for (const c of resultado.cotados ?? []) void qc.invalidateQueries({ queryKey: ['quote-request', c.quoteRequestId] });
+      }
       const atual = po;
       if (!atual) return;
       setPosEnviadas((lista) => [...lista, { itens: atual.itens.map((i) => i.item), resultado }]);
@@ -504,7 +510,13 @@ interface PoEnviadaAviso {
 function AvisoPoEnviada({ enviada, onDispensar }: { enviada: PoEnviadaAviso; onDispensar: () => void }) {
   const { resultado } = enviada;
   const pendente = resultado.registro === 'pendente';
+  const cotados = resultado.cotados ?? [];
+  const cotadosPendentes = cotados.filter((c) => c.registro === 'pendente');
   const descricao = enviada.itens.length === 1 ? `PO de ${enviada.itens[0]}` : `PO de ${enviada.itens.length} itens`;
+  const textoCotados =
+    cotados.length === 0
+      ? ''
+      : ` Foi junto a PO d${cotados.length === 1 ? 'a cotação' : 'as cotações'} ${[...new Set(cotados.map((c) => c.requestCode))].join(', ')} (status “PO enviada”; não soma na Qtd. final).`;
   return (
     <section className={`alert ${pendente ? 'alert--warning' : 'alert--success'} fcl-criadas`} role="status" aria-label="PO enviada">
       <div className="fcl-criadas__corpo">
@@ -513,8 +525,8 @@ function AvisoPoEnviada({ enviada, onDispensar }: { enviada: PoEnviadaAviso; onD
         </strong>
         <span>
           {pendente
-            ? 'O e-mail saiu. Confira o status dos itens antes de enviar outra PO e avise a TI se a Qtd. final não aparecer.'
-            : `Para ${resultado.para}${resultado.copia.length > 0 ? `, com ${resultado.copia.length} em cópia` : ''}. ${enviada.itens.length === 1 ? 'A Qtd. final do item foi atualizada.' : 'A Qtd. final de cada item foi atualizada.'}`}
+            ? `O e-mail saiu. Confira o status dos itens${cotadosPendentes.length > 0 ? ` e da cotação ${[...new Set(cotadosPendentes.map((c) => c.requestCode))].join(', ')}` : ''} antes de enviar outra PO e avise a TI se a Qtd. final não aparecer.`
+            : `Para ${resultado.para}${resultado.copia.length > 0 ? `, com ${resultado.copia.length} em cópia` : ''}. ${enviada.itens.length === 1 ? 'A Qtd. final do item foi atualizada.' : 'A Qtd. final de cada item foi atualizada.'}${textoCotados}`}
         </span>
         {enviada.itens.length > 1 && (
           <ul className="fcl-criadas__lista">
