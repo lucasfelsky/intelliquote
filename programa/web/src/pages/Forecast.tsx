@@ -1,4 +1,4 @@
-import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type MutableRefObject } from 'react';
+import { useCallback, useDeferredValue, useEffect, useId, useMemo, useRef, useState, type MouseEvent, type MutableRefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMatch, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/auth/AuthProvider';
@@ -28,6 +28,7 @@ import ForecastExportarMacro from './Forecast/ForecastExportarMacro';
 import ForecastFiltroSemVenda from './Forecast/ForecastFiltroSemVenda';
 import ForecastFiltrosMenu from './Forecast/ForecastFiltrosMenu';
 import ForecastNotasIcone, { ProvedorNotas } from './Forecast/ForecastNotas';
+import ForecastTelaCheia, { pedirFullscreen, type EstadoTelaCheia } from './Forecast/ForecastTelaCheiaOverlay';
 import { ForecastToast, useToastForecast } from './Forecast/ForecastToast';
 import { useMediaQuery } from './Forecast/useMediaQuery';
 import { InfoPopover } from '@/components/InfoPopover';
@@ -283,6 +284,21 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
     mensagemVazia = 'Nenhum produto com análise forecast preenchida com esses filtros.';
   }
 
+  // Tela cheia: o overlay mostra a grade compacta; com ele `aberta` a grade normal (e o alerta de erro) saem do DOM para haver uma grade so.
+  const botaoTelaCheia = useRef<HTMLButtonElement>(null);
+  const [telaCheia, setTelaCheia] = useState<{ origem: DOMRect } | null>(null);
+  const [estadoTelaCheia, setEstadoTelaCheia] = useState<EstadoTelaCheia>('entrando');
+  const abrirTelaCheia = (e: MouseEvent<HTMLButtonElement>) => {
+    pedirFullscreen();
+    setEstadoTelaCheia('entrando');
+    setTelaCheia({ origem: e.currentTarget.getBoundingClientRect() });
+  };
+  const aoFecharTelaCheia = useCallback(() => {
+    setTelaCheia(null);
+    botaoTelaCheia.current?.focus();
+  }, []);
+  const gradeNormalVisivel = !(telaCheia && estadoTelaCheia === 'aberta');
+
   const decisoesIndisponiveis = decisoes.isError && decisoesData === undefined;
   const decisoesNoIcone = useAviso(
     'decisoes',
@@ -388,6 +404,17 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
               enviada pelo Relatório de compras aparece como “PO enviada”.
             </p>
           </InfoPopover>
+          <button
+            ref={botaoTelaCheia}
+            type="button"
+            className="fctc-abrir"
+            title="Ver a planilha inteira, sem rolar para o lado"
+            aria-label="Tela cheia"
+            onClick={abrirTelaCheia}
+          >
+            <Icon name="tela-cheia" size={16} />
+            <span className="fctc-abrir__txt">Tela cheia</span>
+          </button>
           <span className="fc-legenda__total">
             {visiveis.length} de {detail.linhas.length} produtos
           </span>
@@ -412,12 +439,26 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
             Coluna ANÁLISE FORECAST: {APOIO_ANALISE_PREENCHER} {APOIO_ANALISE_CANDIDATO}
           </p>
         )}
-        {erroAnalise && (
+        {erroAnalise && gradeNormalVisivel && (
           <p className="fcad-aviso fcae-retorno fcae-retorno--erro" role="alert">
             {erroAnalise}
           </p>
         )}
-        <ForecastGrid
+        {gradeNormalVisivel && (
+          <ForecastGrid
+            colunas={colunas}
+            linhas={visiveis}
+            divergencias={divergencias}
+            buscaDoItem={buscaDoItem}
+            legenda={`Forecast da quinzena ${detail.label}: ${visiveis.length} de ${detail.linhas.length} produtos`}
+            mensagemVazia={mensagemVazia}
+            statusPorLinha={statusPorLinha}
+          />
+        )}
+      </section>
+      {telaCheia && (
+        <ForecastTelaCheia
+          detail={detail}
           colunas={colunas}
           linhas={visiveis}
           divergencias={divergencias}
@@ -425,8 +466,20 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
           legenda={`Forecast da quinzena ${detail.label}: ${visiveis.length} de ${detail.linhas.length} produtos`}
           mensagemVazia={mensagemVazia}
           statusPorLinha={statusPorLinha}
+          filtro={filtro}
+          contagem={contagem}
+          onFiltro={setFiltro}
+          busca={busca}
+          onBusca={setBusca}
+          total={visiveis.length}
+          totalGeral={detail.linhas.length}
+          podeEditar={podeEditarAnalise}
+          erro={erroAnalise}
+          origem={telaCheia.origem}
+          onEstado={setEstadoTelaCheia}
+          onFechada={aoFecharTelaCheia}
         />
-      </section>
+      )}
       {toast && <ForecastToast key={toast.id} dados={toast} onFechar={fecharToast} />}
     </>
   );

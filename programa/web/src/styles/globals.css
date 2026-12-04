@@ -16509,3 +16509,110 @@ i.fc-status--preco { background: var(--info); }
   .fc-pagina .fcr-controles .fcr-busca .input { min-height: 44px; }
   .fcr-busca__limpar { width: 44px; height: 44px; right: 0; }
 }
+
+/* Forecast em TELA CHEIA (mock aprovado: mockups/forecast-tela-cheia). Overlay `.fctc` renderizado DENTRO do Painel (sem portal), cobrindo a janela
+   com a mesma grade em densidade compacta: todas as colunas na tela, com escala (zoom) em vez de rolagem para o lado. Bloco FORA das regioes de tema:
+   so tokens legados do :root (os mesmos do mock), prefixo de classe `fctc`, nenhum !important. A grade compacta usa o prefixo `.fc-pagina .fctc` para
+   vencer, por ordem e especificidade, as regras da grade da tela F13 (que ficam intactas). Entrada/saida do circulo e as animacoes de topo, rodape,
+   faixas, linhas e pilula ficam desligadas em prefers-reduced-motion; no papel o overlay e o botao somem. */
+.fctc {
+  position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column;
+  background: var(--bg); color: var(--ink); outline: 0;
+}
+.fctc__topo, .fctc__rodape { background: var(--surface); }
+.fctc__topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
+.fctc__titulo { display: flex; flex-direction: column; margin-right: 6px; line-height: 1.15; }
+.fctc__titulo strong { font-size: 15px; font-weight: 800; }
+.fctc__titulo span { font-size: 11.5px; color: var(--ink-soft); }
+.fctc__escala { padding: 2px 8px; border-radius: 999px; background: var(--tone-info-bg); color: var(--info); font-size: 11.5px; font-weight: 700; }
+.fc-pagina .fctc__topo .fc-legenda__total { margin-left: auto; color: var(--ink-soft); font-size: 12.5px; font-weight: 600; }
+.fc-pagina .fctc .fc-filtros { gap: 8px; }
+.fc-pagina .fctc .fc-filtro { min-height: 30px; padding: 0 10px; font-size: 12.5px; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.15s; }
+.fc-pagina .fctc .fc-filtro:active { transform: scale(0.95); }
+.fc-pagina .fctc .fc-busca { width: 240px; }
+.fc-pagina .fctc .fc-busca .input { min-height: 30px; padding-left: 32px; font-size: 13px; }
+.fctc__sair, .fctc-abrir {
+  display: inline-flex; align-items: center; gap: 8px; box-sizing: border-box; min-height: 30px; margin: 0; padding: 0 12px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); color: var(--ink);
+  font: inherit; font-size: 13px; font-weight: 700; line-height: 1; white-space: nowrap; cursor: pointer;
+  transition: background-color 0.2s, transform 0.15s, box-shadow 0.2s;
+}
+.fctc__sair:hover { background: var(--hover-tint); }
+.fctc__sair:active, .fctc-abrir:active { transform: scale(0.96); }
+.fctc__sair:focus-visible, .fctc-abrir:focus-visible { outline: 2px solid var(--primary-700); outline-offset: 2px; box-shadow: 0 0 0 4px var(--focus-ring-strong); }
+.fctc-abrir { min-height: 34px; border-color: var(--primary-700); background: var(--primary-50); color: var(--primary-700); }
+.fctc-abrir:hover { background: var(--hover-tint); }
+.fctc kbd { padding: 1px 6px; border: 1px solid var(--border-strong); border-radius: 5px; background: var(--surface-alt); font: inherit; font-size: 11px; font-weight: 700; }
+.fctc__corpo { flex: 1; min-height: 0; display: flex; flex-direction: column; background: var(--surface); }
+.fctc__corpo > .fcad-aviso { flex: none; margin: 6px 14px; }
+.fctc__rodape { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 6px 14px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--ink-soft); }
+.fctc__rodape .fc-legenda__marca { height: 12px; margin-right: 5px; vertical-align: -2px; }
+.fctc__rodape b { color: var(--ink); }
+.fctc__nota { margin-left: auto; }
+.fctc-pilula {
+  position: fixed; left: 50%; bottom: 58px; z-index: 75; display: flex; align-items: center; gap: 8px; padding: 8px 14px;
+  border: 1px solid var(--primary-700); border-radius: 999px; background: var(--surface); color: var(--primary-700);
+  box-shadow: var(--shadow); font-size: 12.5px; font-weight: 700; opacity: 0; pointer-events: none; transform: translate(-50%, 16px);
+  animation: fctc-pilula 3.4s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* grade compacta (mesma tabela da tela normal; o overlay so troca densidade e larguras) */
+.fc-pagina .fctc .fc-scroll { flex: 1; min-height: 0; max-height: none; border-top: 0; overflow: auto; scrollbar-gutter: stable; scroll-padding-top: 54px; }
+.fc-pagina .fctc .fc-grid { font-size: 12px; }
+.fc-pagina .fctc .fc-grid th,
+.fc-pagina .fctc .fc-grid td:not(.fc-fixa--item) { padding: 0 6px; }
+.fc-pagina .fctc .fc-grid thead th.fc-fixa--item { padding: 0 6px; }
+.fc-pagina .fctc .fc-grid .fc-faixas th { height: 28px; font-size: 10.5px; letter-spacing: 0.9px; }
+.fc-pagina .fctc .fc-grid .fc-rotulos th { top: 28px; height: 26px; font-size: 10.5px; letter-spacing: 0.3px; }
+.fc-pagina .fctc .fc-grid .fc-cell { height: 34px; }
+.fc-pagina .fctc .fc-grid td.fc-cell:not(.fc-fixa--item):not(.fc-cell--esq):not(.fc-cell--obs) { font-size: 12px; }
+.fc-pagina .fctc .fc-grid td.fc-fixa--n { font-size: 11px; }
+.fc-pagina .fctc .fc-grid .fc-fixa--n { width: 30px; min-width: 30px; max-width: 30px; }
+.fc-pagina .fctc .fc-grid .fc-fixa--item { left: 30px; }
+.fc-pagina .fctc a.fc-item { height: 34px; min-height: 0; padding: 0 6px 0 12px; gap: 0; }
+.fc-pagina .fctc .fc-item__nome { font-size: 12px; }
+.fc-pagina .fctc .fc-item__fonte { font-size: 10px; line-height: 1.1; white-space: nowrap; }
+.fc-pagina .fctc .fc-pill--falta { height: 20px; padding: 0 6px; }
+.fc-pagina .fctc .fc-selo { height: 20px; padding: 0 8px; font-size: 11px; }
+.fc-pagina .fctc .fcae-botao, .fc-pagina .fctc .fcae-campo, .fc-pagina .fctc .fcoe-botao, .fc-pagina .fctc .fcoe-campo { min-height: 30px; }
+.fc-pagina .fctc .fc-grid .fcoe-botao, .fc-pagina .fctc .fc-grid .fcoe-campo { font-size: 11px; }
+/* ate 480 px as larguras vem dos <col> (religados aqui) e o zoom calcula o mesmo que o navegador desenha: nada de largura fixa do FZ1 em N e ITENS */
+@media screen and (max-width: 480px) {
+  .fc-pagina .fctc .fc-grid col { display: table-column; }
+  .fc-pagina .fctc .fc-grid .fc-fixa--item { width: auto; min-width: 0; max-width: none; }
+}
+
+/* animacoes: topo e rodape entram de fora, faixas descem, linhas sobem em cascata, pilula aparece e some */
+.fctc--entrando .fctc__topo, .fctc--aberta .fctc__topo { animation: fctc-topo 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s both; }
+.fctc--entrando .fctc__rodape, .fctc--aberta .fctc__rodape { animation: fctc-rodape 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s both; }
+.fctc--saindo .fctc__topo { animation: fctc-topo 0.3s ease reverse both; }
+.fctc--saindo .fctc__rodape { animation: fctc-rodape 0.3s ease reverse both; }
+.fctc--entrando .fc-faixas th, .fctc--aberta .fc-faixas th {
+  animation: fctc-faixa 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(0.4s + var(--k, 0) * 55ms);
+}
+.fctc-anim .fc-row { animation: fctc-linha 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(0.45s + var(--k, 0) * 18ms); }
+@keyframes fctc-topo { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: none; } }
+@keyframes fctc-rodape { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+@keyframes fctc-faixa { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+@keyframes fctc-linha { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes fctc-pilula {
+  0% { opacity: 0; transform: translate(-50%, 16px) scale(0.94); }
+  10% { opacity: 1; transform: translate(-50%, 0) scale(1); }
+  86% { opacity: 1; transform: translate(-50%, 0); }
+  100% { opacity: 0; transform: translate(-50%, -6px); }
+}
+
+/* barra do Painel: ate ~1180 px o botao fica so com o icone (o aria-label "Tela cheia" segue), como o menu Filtros */
+@media screen and (max-width: 1180px) {
+  .fc-pagina .fc-barra--linha .fctc-abrir__txt { display: none; }
+  .fc-pagina .fc-barra--linha .fctc-abrir { padding: 0 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fctc, .fctc .fctc__topo, .fctc .fctc__rodape, .fctc .fc-faixas th, .fctc-anim .fc-row, .fctc-abrir, .fctc__sair,
+  .fc-pagina .fctc .fc-filtro { animation: none; transition: none; }
+  .fctc-pilula { display: none; }
+}
+@media print {
+  .fctc, .fctc-pilula, .fctc-abrir { display: none; }
+}

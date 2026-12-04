@@ -1,10 +1,14 @@
-import { memo, useMemo } from 'react';
+import { memo, useMemo, type CSSProperties, type Ref } from 'react';
 import { Link } from 'react-router-dom';
 import type { ForecastDivergencia, ForecastLinha, ForecastStatus } from '@/services/forecast';
 import type { StatusDoPainel } from './forecastTrackingRegras';
 import { descreverDivergencia, GRUPOS, motivoSemSugestao, seloPendenteTexto, STATUS_ROTULO, type ColunaPainel, type GrupoId } from './forecastPainel';
 import { Icon } from '@/components/icons';
 import { semVendaHa6Meses } from './forecastSemVenda';
+import { LARGURA_N_COMPACTA, larguraItemCompacta } from './forecastTelaCheia';
+
+/** `normal` = a grade da pagina; `compacta` = a da tela cheia (fonte menor, colunas estreitas, sem a fonte no subtitulo do item). */
+export type DensidadeDaGrade = 'normal' | 'compacta';
 
 export type DivergenciasPorCelula = ReadonlyMap<string, ForecastDivergencia>;
 
@@ -22,14 +26,19 @@ interface RowProps {
   /** Classe `fc-status--*` e rotulo do status da compra (derivado da cotacao vinculada, ou o congelado). */
   statusClasse: ForecastStatus;
   statusRotulo: string;
+  densidade: DensidadeDaGrade;
+  /** Posicao da linha na lista (so a grade compacta usa: atraso da cascata de entrada). */
+  ordem: number;
 }
 
-const Row = memo(function Row({ linha, colunas, inicios, divergencias, buscaDoItem, statusClasse, statusRotulo }: RowProps) {
+const Row = memo(function Row({ linha, colunas, inicios, divergencias, buscaDoItem, statusClasse, statusRotulo, densidade, ordem }: RowProps) {
+  const compacta = densidade === 'compacta';
   // FZ4: linha sem cadastro nao tem produto/fonte: "Cotacao nao enviada" sugeriria uma acao impossivel, entao o status some (o selo explica).
-  const fonteEStatus = [linha.fonte, linha.pendenteCadastro ? '' : statusRotulo].filter(Boolean).join(' · ');
+  // Na grade compacta a fonte ja tem a sua coluna: o subtitulo traz so o status.
+  const fonteEStatus = [compacta ? '' : linha.fonte, linha.pendenteCadastro ? '' : statusRotulo].filter(Boolean).join(' · ');
   const semVenda = semVendaHa6Meses(linha);
   return (
-    <tr className="fc-row">
+    <tr className="fc-row" style={compacta ? ({ '--k': Math.min(ordem, 22) } as CSSProperties) : undefined}>
       <td className="fc-cell fc-fixa fc-fixa--n">{linha.n ?? ''}</td>
       <td className={`fc-cell fc-fixa fc-fixa--item fc-status--${statusClasse}`}>
         <Link
@@ -101,6 +110,20 @@ interface Props {
   mensagemVazia?: string;
   /** Status da compra por `linha.linha`; ausente/`null` = status congelado da importacao. */
   statusPorLinha?: ReadonlyMap<number, StatusDoPainel> | null;
+  /** Tela cheia: `compacta` (padrao `normal` = a tela de sempre). */
+  densidade?: DensidadeDaGrade;
+  /** `aria-label` da regiao rolavel (a tela cheia usa um nome proprio para nao haver duas regioes iguais). */
+  rotuloRegiao?: string;
+  /** Compacta: fator de `zoom` que faz a grade caber sem rolar para o lado (1 = sem reducao). */
+  escala?: number;
+  /** Compacta: largura natural da tabela (px), aplicada quando `escala < 1`; senao a tabela ocupa 100%. */
+  larguraTabela?: number | null;
+  /** Compacta: largura (px) da coluna ITENS (156; 240 em tela larga). */
+  larguraItem?: number;
+  /** Ref da regiao rolavel (a tela cheia mede a largura util dela). */
+  refRolagem?: Ref<HTMLDivElement>;
+  /** Compacta: liga a cascata de entrada das linhas (`fctc-anim` no tbody). */
+  animarLinhas?: boolean;
 }
 
 export default function ForecastGrid({
@@ -111,7 +134,15 @@ export default function ForecastGrid({
   legenda,
   mensagemVazia = 'Nenhum produto com esses filtros.',
   statusPorLinha,
+  densidade = 'normal',
+  rotuloRegiao = 'Grade do Forecast',
+  escala = 1,
+  larguraTabela = null,
+  larguraItem = larguraItemCompacta(false),
+  refRolagem,
+  animarLinhas = false,
 }: Props) {
+  const compacta = densidade === 'compacta';
   // Colunas vizinhas do mesmo grupo viram uma faixa so no cabecalho.
   const faixas = useMemo(() => {
     const lista: Array<{ grupo: GrupoId; span: number }> = [];
@@ -124,78 +155,106 @@ export default function ForecastGrid({
   }, [colunas]);
   const inicios = useMemo(() => colunas.map((c, i) => i > 0 && colunas[i - 1]?.grupo !== c.grupo), [colunas]);
 
-  return (
-    <div className="fc-scroll" tabIndex={0} role="region" aria-label="Grade do Forecast">
-      <table className="fc-grid">
-        <caption className="sr-only">{legenda}</caption>
-        <colgroup>
-          <col style={{ width: 44 }} />
-          <col style={{ width: 240 }} />
-          {colunas.map((c) => (
-            <col key={c.id} style={{ width: c.largura }} />
+  const tabela = (
+    <table className="fc-grid" style={compacta ? { width: escala < 1 && larguraTabela ? larguraTabela : '100%' } : undefined}>
+      <caption className="sr-only">{legenda}</caption>
+      <colgroup>
+        {compacta ? <col style={{ width: LARGURA_N_COMPACTA }} /> : <col style={{ width: 44 }} />}
+        {compacta ? <col style={{ width: larguraItem }} /> : <col style={{ width: 240 }} />}
+        {colunas.map((c) => (
+          // Compacta: a coluna flexivel (OBS.) fica sem width e absorve o que sobra da largura da tabela.
+          <col key={c.id} style={compacta && c.larguraFlexivel ? undefined : { width: c.largura }} />
+        ))}
+      </colgroup>
+      <thead>
+        <tr className="fc-faixas">
+          <th className="fc-fixa fc-fixa--n" scope="col" rowSpan={2}>
+            Nº
+          </th>
+          <th className="fc-fixa fc-fixa--item" scope="col" rowSpan={2}>
+            ITENS
+          </th>
+          {faixas.map((faixa, i) => (
+            <th
+              key={i}
+              colSpan={faixa.span}
+              scope="colgroup"
+              className={`fc-faixa fc-faixa--${faixa.grupo}`}
+              style={compacta ? ({ '--k': i + 1 } as CSSProperties) : undefined}
+            >
+              {GRUPOS[faixa.grupo]}
+            </th>
           ))}
-        </colgroup>
-        <thead>
-          <tr className="fc-faixas">
-            <th className="fc-fixa fc-fixa--n" scope="col" rowSpan={2}>
-              Nº
+        </tr>
+        <tr className="fc-rotulos">
+          {colunas.map((c, i) => (
+            <th
+              key={c.id}
+              scope="col"
+              className={[
+                'fc-rotulo',
+                // Rotulos em tom de atencao (mock v68): grupo ESTOQUE e a coluna do mes atual.
+                c.grupo === 'est' || c.rotulo.includes('(ATUAL)') ? 'fc-rotulo--atencao' : '',
+                inicios[i] ? 'fc-cell--divisa' : '',
+                c.esquerda ? 'fc-cell--esq' : '',
+              ]
+                .filter(Boolean)
+                .join(' ')}
+              title={compacta && c.rotuloLongo !== c.rotuloCurto ? c.rotuloLongo : undefined}
+            >
+              {compacta && c.rotuloCurto !== undefined && c.rotuloLongo !== undefined && c.rotuloCurto !== c.rotuloLongo ? (
+                // Compacta: o curto aparece; o longo vai para leitor de tela e title (o nome acessivel segue o da tela normal).
+                <>
+                  <span aria-hidden="true">{c.rotuloCurto}</span>
+                  <span className="sr-only">{c.rotuloLongo}</span>
+                </>
+              ) : (
+                (compacta ? c.rotuloCurto : undefined) ?? c.rotulo
+              )}
+              {c.rotuloExtra}
             </th>
-            <th className="fc-fixa fc-fixa--item" scope="col" rowSpan={2}>
-              ITENS
-            </th>
-            {faixas.map((faixa, i) => (
-              <th key={i} colSpan={faixa.span} scope="colgroup" className={`fc-faixa fc-faixa--${faixa.grupo}`}>
-                {GRUPOS[faixa.grupo]}
-              </th>
-            ))}
+          ))}
+        </tr>
+      </thead>
+      <tbody className={compacta && animarLinhas ? 'fctc-anim' : undefined}>
+        {linhas.length === 0 ? (
+          <tr>
+            <td className="fc-vazio" colSpan={colunas.length + 2}>
+              {mensagemVazia}
+            </td>
           </tr>
-          <tr className="fc-rotulos">
-            {colunas.map((c, i) => (
-              <th
-                key={c.id}
-                scope="col"
-                className={[
-                  'fc-rotulo',
-                  // Rotulos em tom de atencao (mock v68): grupo ESTOQUE e a coluna do mes atual.
-                  c.grupo === 'est' || c.rotulo.includes('(ATUAL)') ? 'fc-rotulo--atencao' : '',
-                  inicios[i] ? 'fc-cell--divisa' : '',
-                  c.esquerda ? 'fc-cell--esq' : '',
-                ]
-                  .filter(Boolean)
-                  .join(' ')}
-              >
-                {c.rotulo}
-                {c.rotuloExtra}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {linhas.length === 0 ? (
-            <tr>
-              <td className="fc-vazio" colSpan={colunas.length + 2}>
-                {mensagemVazia}
-              </td>
-            </tr>
-          ) : (
-            linhas.map((linha) => {
-              const status = statusPorLinha?.get(linha.linha);
-              return (
-                <Row
-                  key={linha.linha}
-                  linha={linha}
-                  colunas={colunas}
-                  inicios={inicios}
-                  divergencias={divergencias}
-                  buscaDoItem={buscaDoItem}
-                  statusClasse={status?.classe ?? linha.status}
-                  statusRotulo={status?.rotulo ?? STATUS_ROTULO[linha.status]}
-                />
-              );
-            })
-          )}
-        </tbody>
-      </table>
+        ) : (
+          linhas.map((linha, ordem) => {
+            const status = statusPorLinha?.get(linha.linha);
+            return (
+              <Row
+                key={linha.linha}
+                linha={linha}
+                colunas={colunas}
+                inicios={inicios}
+                divergencias={divergencias}
+                buscaDoItem={buscaDoItem}
+                statusClasse={status?.classe ?? linha.status}
+                statusRotulo={status?.rotulo ?? STATUS_ROTULO[linha.status]}
+                densidade={densidade}
+                ordem={ordem}
+              />
+            );
+          })
+        )}
+      </tbody>
+    </table>
+  );
+
+  return (
+    <div ref={refRolagem} className="fc-scroll" tabIndex={0} role="region" aria-label={rotuloRegiao}>
+      {compacta ? (
+        <div className="fctc-zoom" style={{ zoom: String(escala) }}>
+          {tabela}
+        </div>
+      ) : (
+        tabela
+      )}
     </div>
   );
 }

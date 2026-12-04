@@ -9,6 +9,7 @@ import type { SVGAttributes } from 'react';
 // paralelas nao editarem este objeto. F13-C: +4 do menu "Mais" e do cabecalho do Forecast (globe, layers, ellipsis, file-x); "Fontes e lead time" reusa `clock`, "Excluir quinzena" `trash`, "Importar" `upload`. Unica excecao ao "sem preenchimento": o meio-disco do icone automatico (ICON_FILLS).
 // Indent 5a.4: +1 (plug, "Integracao Pipedrive" do menu de administracao do Indent; path do mock v14).
 // Comparacao "Preco por item": +1 (grid, segmento do seletor de visao; <rect> + linhas do mock convertidos em path).
+// Forecast em tela cheia: +2 (tela-cheia e sair-tela-cheia, cantos do mock mockups/forecast-tela-cheia).
 export const ICONS = {
   overview: 'M3 4h7v8H3zM14 4h7v5h-7zM14 13h7v7h-7zM3 16h7v4H3z',
   cotacoes: 'M9 3h6v3H9zM6 4.5H5v16.5h14V4.5h-1M9 11h6M9 15h6M9 19h3',
@@ -76,6 +77,8 @@ export const ICONS = {
   send: 'M22 2 11 13M22 2l-7 20-4-9-9-4z',
   plug: 'M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71',
   grid: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM3 9h18M3 15h18M9 3v18M15 3v18',
+  'tela-cheia': 'M8 3H5a2 2 0 0 0-2 2v3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M16 21h3a2 2 0 0 0 2-2v-3',
+  'sair-tela-cheia': 'M8 3v3a2 2 0 0 1-2 2H3M21 8h-3a2 2 0 0 1-2-2V3M3 16h3a2 2 0 0 1 2 2v3M16 21v-3a2 2 0 0 1 2-2h3',
 } as const;
 
 // Camada preenchida (currentColor) por cima do traco: so o meio-disco do icone "automatico" do botao de tema.

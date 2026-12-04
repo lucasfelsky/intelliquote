@@ -1,0 +1,385 @@
+import { useCallback, useDeferredValue, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
+import { flushSync } from 'react-dom';
+import { Icon } from '@/components/icons';
+import type { ForecastLinha, ForecastSnapshotDetail } from '@/services/forecast';
+import ForecastGrid, { type DivergenciasPorCelula } from './ForecastGrid';
+import { FILTROS, STATUS_ORDEM, STATUS_ROTULO, type ColunaPainel, type FiltroId } from './forecastPainel';
+import type { StatusDoPainel } from './forecastTrackingRegras';
+import {
+  ATRASO_PILULA_MS,
+  colunasCompactas,
+  CONSULTA_TELA_LARGA,
+  DURACAO_CASCATA_MS,
+  DURACAO_ENTRADA_MS,
+  DURACAO_PILULA_MS,
+  escalaDaGrade,
+  larguraItemCompacta,
+  larguraMinimaDaGrade,
+  mostraEscala,
+  textoDaEscala,
+} from './forecastTelaCheia';
+import { useMediaQuery } from './useMediaQuery';
+
+/** Tela cheia do Forecast: a MESMA grade em densidade compacta, num overlay que cobre a janela (mock mockups/forecast-tela-cheia). */
+
+export type EstadoTelaCheia = 'entrando' | 'aberta' | 'saindo';
+
+const CONSULTA_MOVIMENTO_REDUZIDO = '(prefers-reduced-motion: reduce)';
+const CURVA_CIRCULO = 'cubic-bezier(.7,0,.2,1)';
+const FOCAVEIS =
+  'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+/** Pede a tela cheia do navegador. Precisa rodar no clique (gesto do usuario); falha em silencio: o overlay abre de qualquer jeito. */
+export function pedirFullscreen(): void {
+  try {
+    const promessa = document.documentElement.requestFullscreen?.();
+    if (promessa && typeof promessa.catch === 'function') promessa.catch(() => {});
+  } catch {
+    // sem Fullscreen API (ou bloqueada): a tela cheia segue so como overlay
+  }
+}
+
+interface Props {
+  detail: ForecastSnapshotDetail;
+  /** As colunas da tela normal (com os editaveis); aqui viram as compactas. */
+  colunas: ColunaPainel[];
+  /** Linhas visiveis (ja filtradas pela pagina). */
+  linhas: ForecastLinha[];
+  divergencias: DivergenciasPorCelula;
+  buscaDoItem: string;
+  legenda: string;
+  mensagemVazia?: string;
+  statusPorLinha?: ReadonlyMap<number, StatusDoPainel> | null;
+  filtro: FiltroId;
+  contagem: Record<FiltroId, number>;
+  onFiltro: (id: FiltroId) => void;
+  busca: string;
+  onBusca: (busca: string) => void;
+  /** "N de M produtos". */
+  total: number;
+  totalGeral: number;
+  /** admin/comprador: so eles editam ANALISE FORECAST e OBS. */
+  podeEditar: boolean;
+  /** Texto do alerta de erro da gravacao (o mesmo `erroAnalise` do Painel). */
+  erro: string;
+  /** Retangulo do botao que abriu: o circulo nasce dali (sem ele, do centro). */
+  origem: DOMRect | null;
+  onEstado: (estado: EstadoTelaCheia) => void;
+  onFechada: () => void;
+}
+
+export default function ForecastTelaCheia({
+  detail,
+  colunas,
+  linhas,
+  divergencias,
+  buscaDoItem,
+  legenda,
+  mensagemVazia,
+  statusPorLinha,
+  filtro,
+  contagem,
+  onFiltro,
+  busca,
+  onBusca,
+  total,
+  totalGeral,
+  podeEditar,
+  erro,
+  origem,
+  onEstado,
+  onFechada,
+}: Props) {
+  const reduzir = useMediaQuery(CONSULTA_MOVIMENTO_REDUZIDO);
+  const largo = useMediaQuery(CONSULTA_TELA_LARGA);
+  const raiz = useRef<HTMLDivElement>(null);
+  const rolagem = useRef<HTMLDivElement>(null);
+  const botaoSair = useRef<HTMLButtonElement>(null);
+  const animacao = useRef<Animation | null>(null);
+  const fechando = useRef(false);
+  const idBusca = useId();
+
+  const sabeAnimar = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.animate === 'function';
+  const [estado, setEstado] = useState<EstadoTelaCheia>(() => (reduzir || !sabeAnimar ? 'aberta' : 'entrando'));
+
+  // Callbacks do Painel mudam a cada render: os efeitos leem a versao atual por ref.
+  const aoEstado = useRef(onEstado);
+  aoEstado.current = onEstado;
+  const aoFechada = useRef(onFechada);
+  aoFechada.current = onFechada;
+  useEffect(() => {
+    aoEstado.current(estado);
+  }, [estado]);
+
+  // ---------- entrada e saida: circulo que cresce a partir do botao (WAAPI: sem variavel CSS nova) ----------
+  const centro = useCallback((): { x: string; y: string } => {
+    if (!origem) return { x: '50%', y: '50%' };
+    return { x: `${origem.left + origem.width / 2}px`, y: `${origem.top + origem.height / 2}px` };
+  }, [origem]);
+
+  useLayoutEffect(() => {
+    const el = raiz.current;
+    if (!el || reduzir || typeof el.animate !== 'function') return undefined;
+    const { x, y } = centro();
+    const anim = el.animate(
+      [{ clipPath: `circle(0px at ${x} ${y})` }, { clipPath: `circle(150vmax at ${x} ${y})` }],
+      { duration: DURACAO_ENTRADA_MS, easing: CURVA_CIRCULO },
+    );
+    if (!anim) {
+      setEstado('aberta');
+      return undefined;
+    }
+    animacao.current = anim;
+    anim.onfinish = () => setEstado((atual) => (atual === 'entrando' ? 'aberta' : atual));
+    return () => {
+      anim.onfinish = null;
+      anim.cancel();
+    };
+    // So na montagem: a origem e o movimento reduzido valem para esta abertura.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const fechar = useCallback(() => {
+    if (fechando.current) return;
+    fechando.current = true;
+    setEstado('saindo');
+    if (document.fullscreenElement) {
+      try {
+        void document.exitFullscreen().catch(() => {});
+      } catch {
+        // ja saiu
+      }
+    }
+    const el = raiz.current;
+    if (!reduzir && el && typeof el.animate === 'function') {
+      animacao.current?.cancel();
+      const { x, y } = centro();
+      const anim = el.animate(
+        [{ clipPath: `circle(150vmax at ${x} ${y})` }, { clipPath: `circle(0px at ${x} ${y})` }],
+        { duration: DURACAO_ENTRADA_MS, easing: CURVA_CIRCULO, fill: 'forwards' },
+      );
+      if (anim) {
+        animacao.current = anim;
+        anim.onfinish = () => aoFechada.current();
+        return;
+      }
+    }
+    aoFechada.current();
+  }, [reduzir, centro]);
+
+  // Sair do modo tela cheia do navegador (Esc nativo) fecha o overlay junto; imprimir fecha na hora (o papel sai com a grade normal).
+  useEffect(() => {
+    const aoMudarFullscreen = () => {
+      if (!document.fullscreenElement) fechar();
+    };
+    const antesDeImprimir = () => {
+      fechando.current = true;
+      flushSync(() => aoFechada.current());
+    };
+    document.addEventListener('fullscreenchange', aoMudarFullscreen);
+    window.addEventListener('beforeprint', antesDeImprimir);
+    return () => {
+      document.removeEventListener('fullscreenchange', aoMudarFullscreen);
+      window.removeEventListener('beforeprint', antesDeImprimir);
+    };
+  }, [fechar]);
+
+  // ---------- rolagem do body travada; fullscreen encerrado se o overlay sumir por outro caminho (ex.: abrir um item) ----------
+  useEffect(() => {
+    const anterior = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = anterior;
+      if (document.fullscreenElement) {
+        try {
+          void document.exitFullscreen().catch(() => {});
+        } catch {
+          // ja saiu
+        }
+      }
+    };
+  }, []);
+
+  // ---------- foco inicial ----------
+  useEffect(() => {
+    botaoSair.current?.focus({ preventScroll: true });
+  }, []);
+
+  // ---------- escala: a grade reduz em vez de rolar para o lado ----------
+  const [larguraUtil, setLarguraUtil] = useState(0);
+  useLayoutEffect(() => {
+    const el = rolagem.current;
+    if (!el) return undefined;
+    const medir = () => setLarguraUtil(el.clientWidth);
+    medir();
+    window.addEventListener('resize', medir);
+    const observador = typeof ResizeObserver === 'function' ? new ResizeObserver(medir) : null;
+    observador?.observe(el);
+    return () => {
+      window.removeEventListener('resize', medir);
+      observador?.disconnect();
+    };
+  }, []);
+  const compactas = useMemo(() => colunasCompactas(colunas, detail.baseDate, { largo }), [colunas, detail.baseDate, largo]);
+  const larguraMinima = larguraMinimaDaGrade(compactas, { largo });
+  const escala = escalaDaGrade(larguraMinima, larguraUtil);
+
+  // ---------- cascata das linhas: so ao abrir e ao mudar filtro/busca (nunca por edicao) ----------
+  const [cascata, setCascata] = useState<'off' | 'reinicio' | 'on'>(() => (reduzir ? 'off' : 'on'));
+  useEffect(() => {
+    if (cascata === 'reinicio') {
+      // Classe fora, reflow, classe de volta: so assim a animacao CSS recomeca.
+      void rolagem.current?.querySelector('tbody')?.offsetWidth;
+      setCascata('on');
+      return undefined;
+    }
+    if (cascata === 'on') {
+      const t = window.setTimeout(() => setCascata('off'), DURACAO_CASCATA_MS);
+      return () => window.clearTimeout(t);
+    }
+    return undefined;
+  }, [cascata]);
+  const termo = useDeferredValue(busca);
+  const primeiroRender = useRef(true);
+  useEffect(() => {
+    if (primeiroRender.current) {
+      primeiroRender.current = false;
+      return;
+    }
+    if (!reduzir) setCascata('reinicio');
+  }, [filtro, termo, reduzir]);
+
+  // ---------- pilula "Todas as N colunas na tela" ----------
+  const [pilula, setPilula] = useState(false);
+  useEffect(() => {
+    if (reduzir) return undefined;
+    let fim: number | undefined;
+    const inicio = window.setTimeout(() => {
+      setPilula(true);
+      fim = window.setTimeout(() => setPilula(false), DURACAO_PILULA_MS);
+    }, ATRASO_PILULA_MS);
+    return () => {
+      window.clearTimeout(inicio);
+      if (fim !== undefined) window.clearTimeout(fim);
+    };
+  }, [reduzir]);
+
+  // ---------- teclado: Esc fecha (salvo balao/campo tratando o proprio Esc); Tab fica dentro do overlay ----------
+  const aoTeclar = (e: KeyboardEvent<HTMLDivElement>) => {
+    const el = raiz.current;
+    if (!el) return;
+    if (e.key === 'Escape') {
+      // Os editaveis ja tratam o proprio Esc (preventDefault); com balao/menu aberto o 1o Esc fecha so ele.
+      if (e.defaultPrevented || el.querySelector('[aria-expanded="true"]')) return;
+      e.preventDefault();
+      fechar();
+      return;
+    }
+    if (e.key !== 'Tab') return;
+    const lista = Array.from(el.querySelectorAll<HTMLElement>(FOCAVEIS));
+    const primeiro = lista[0];
+    const ultimo = lista[lista.length - 1];
+    if (!primeiro || !ultimo) return;
+    if (!e.shiftKey && document.activeElement === ultimo) {
+      e.preventDefault();
+      primeiro.focus();
+    } else if (e.shiftKey && document.activeElement === primeiro) {
+      e.preventDefault();
+      ultimo.focus();
+    }
+  };
+
+  return (
+    <div
+      ref={raiz}
+      className={`fctc fctc--${estado}`}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Forecast em tela cheia"
+      tabIndex={-1}
+      onKeyDown={aoTeclar}
+    >
+      <div className="fctc__topo">
+        <div className="fctc__titulo">
+          <strong>Forecast</strong>
+          <span>Quinzena {detail.label}</span>
+        </div>
+        <div className="fc-filtros fc-filtros--chips" role="group" aria-label="Filtros">
+          {FILTROS.map((f) => (
+            <button key={f.id} type="button" className="fc-filtro" aria-pressed={filtro === f.id} onClick={() => onFiltro(f.id)}>
+              {f.rotulo(detail.baseDate)} <span className="fc-filtro__conta">{contagem[f.id]}</span>
+            </button>
+          ))}
+        </div>
+        <div className="fc-busca">
+          <label className="sr-only" htmlFor={idBusca}>
+            Buscar produto, código ou fonte
+          </label>
+          <Icon name="search" size={16} />
+          <input
+            id={idBusca}
+            className="input"
+            type="search"
+            placeholder="Produto, código ou fonte"
+            value={busca}
+            onChange={(e) => onBusca(e.target.value)}
+          />
+        </div>
+        {mostraEscala(escala) && (
+          <span className="fctc__escala" title="A tela é menor que a grade: ela reduz em vez de rolar para o lado">
+            {textoDaEscala(escala)}
+          </span>
+        )}
+        <span className="fc-legenda__total">
+          {total} de {totalGeral} produtos
+        </span>
+        <button ref={botaoSair} type="button" className="fctc__sair" aria-label="Sair da tela cheia" aria-keyshortcuts="Escape" onClick={fechar}>
+          <Icon name="sair-tela-cheia" size={16} />
+          Sair da tela cheia <kbd aria-hidden="true">Esc</kbd>
+        </button>
+      </div>
+      <div className="fctc__corpo">
+        {erro && (
+          <p className="fcad-aviso fcae-retorno fcae-retorno--erro" role="alert">
+            {erro}
+          </p>
+        )}
+        <ForecastGrid
+          densidade="compacta"
+          rotuloRegiao="Grade do Forecast em tela cheia"
+          colunas={compactas}
+          linhas={linhas}
+          divergencias={divergencias}
+          buscaDoItem={buscaDoItem}
+          legenda={legenda}
+          mensagemVazia={mensagemVazia}
+          statusPorLinha={statusPorLinha}
+          escala={escala}
+          larguraTabela={escala < 1 ? larguraMinima : null}
+          larguraItem={larguraItemCompacta(largo)}
+          refRolagem={rolagem}
+          animarLinhas={cascata === 'on'}
+        />
+      </div>
+      <div className="fctc__rodape">
+        {STATUS_ORDEM.map((s) => (
+          <span key={s}>
+            <i className={`fc-legenda__marca fc-status--${s}`} aria-hidden="true" />
+            {STATUS_ROTULO[s]}
+          </span>
+        ))}
+        {podeEditar && (
+          <span className="fctc__nota">
+            Editáveis: <b>ANÁLISE FORECAST</b> e <b>OBS.</b> · as demais colunas seguem só leitura
+          </span>
+        )}
+      </div>
+      {pilula && (
+        <div className="fctc-pilula" aria-hidden="true">
+          <Icon name="table" size={16} />
+          <span>{`Todas as ${colunas.length + 2} colunas na tela, sem rolar para o lado`}</span>
+        </div>
+      )}
+    </div>
+  );
+}
