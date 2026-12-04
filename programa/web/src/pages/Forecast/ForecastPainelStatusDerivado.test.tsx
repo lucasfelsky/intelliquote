@@ -299,4 +299,16 @@ describe('Painel - status da compra derivado da cotacao vinculada', () => {
     await waitFor(async () => expect(classesDeStatus(await celulaItem('PRODUTO A'))).toEqual(['fc-status--cotando']));
     expect((await celulaItem('PRODUTO A')).textContent).toContain('Cotando');
   });
+
+  it('(h) PO direta sem cotacao: classe "fc-status--po", rotulo "PO enviada" e conta em "Em andamento"', async () => {
+    respostaDecisoes = () => ({
+      data: { decisoes: [decisao({ status: 'po', statusDerivado: 'po', cotacao: null, finalKg: 1600 })] },
+    });
+    renderPage();
+    await waitFor(async () => expect(classesDeStatus(await celulaItem('PRODUTO A'))).toEqual(['fc-status--po']));
+    const td = await celulaItem('PRODUTO A');
+    expect(td.textContent).toContain('PO enviada');
+    expect(td.textContent).not.toContain('Cotação não enviada');
+    expect(chipAndamento().conta).toBe('1');
+  });
 });
