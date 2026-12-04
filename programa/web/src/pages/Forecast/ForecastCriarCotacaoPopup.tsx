@@ -13,6 +13,7 @@ import {
   getForecastCandidatos,
   getForecastRascunho,
   postForecastCotacoes,
+  prazoDaCotacaoParaIso,
   putForecastRascunho,
   type ForecastCandidato,
   type ForecastCotacoesCriadas,
@@ -25,6 +26,7 @@ import {
   type ForecastDecisao,
 } from '@/services/forecastDecisoes';
 import { ForecastCodigoCotacaoCampo } from './ForecastCodigoCotacaoCampo';
+import { ForecastDadosDaCotacao } from './ForecastDadosDaCotacao';
 import { useDecisoesDaQuinzena } from './ForecastDecisaoCompra';
 import { useVinculosDeCotacao } from './ForecastGerarCotacao';
 import {
@@ -239,6 +241,9 @@ function CorpoDoPopup({
   const [erroGerar, setErroGerar] = useState('');
   // Codigo da cotacao digitado por fonte (chave = `chaveDaFonte`). So vale para fonte que continua no lote; nao vai ao rascunho.
   const [codigos, setCodigos] = useState<ReadonlyMap<string, string>>(() => new Map());
+  // Porto de destino e prazo (opcionais) valem para todas as cotacoes do lote. Como o codigo, nao vao ao rascunho.
+  const [porto, setPorto] = useState('');
+  const [prazo, setPrazo] = useState('');
 
   const itensRef = useRef(itens);
   itensRef.current = itens;
@@ -530,11 +535,14 @@ function CorpoDoPopup({
         const requestCode = (codigos.get(g.chave) ?? '').trim();
         return requestCode === '' ? [] : [{ fonte: g.fonte, requestCode }];
       });
+      const portoLimpo = porto.trim();
       const corpo = {
         itens: analise.map((a) =>
           paraItemDoLote(a.item, a.qtd.kg as number, mapaDecisoes.get(a.item.productId), leuDecisoes),
         ),
         ...(codigosCotacao.length > 0 ? { codigosCotacao } : {}),
+        ...(portoLimpo ? { destinationPort: portoLimpo } : {}),
+        ...(prazo ? { deadlineAt: prazoDaCotacaoParaIso(prazo) as string } : {}),
       };
       const criadas = await postForecastCotacoes(snapshotId, corpo);
       // Sem a leitura do rascunho (ou em conflito) o que esta salvo e de quem nao foi visto aqui: nao apaga.
@@ -594,6 +602,8 @@ function CorpoDoPopup({
           </span>
         </div>
       )}
+
+      <ForecastDadosDaCotacao porto={porto} prazo={prazo} desabilitado={gerando} onPorto={setPorto} onPrazo={setPrazo} />
 
       <section aria-label="Itens das cotações" className="fcl-secao">
         <div className="fcl-secao__cab">
