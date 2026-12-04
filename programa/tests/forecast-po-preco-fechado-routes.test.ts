@@ -18,7 +18,7 @@ vi.mock('../src/lib/prisma', () => {
 });
 
 vi.mock('../src/services/ForecastPoDiretaService', () => ({
-  ForecastPoDiretaService: { enviar: vi.fn(), destinatarios: vi.fn(), cotadosElegiveis: vi.fn() },
+  ForecastPoDiretaService: { enviar: vi.fn(), destinatarios: vi.fn(), cotadosElegiveis: vi.fn(), poConjuntaDaProposta: vi.fn() },
 }));
 
 import { app } from '../src/app';
@@ -34,6 +34,7 @@ const prismaMock = prisma as unknown as {
 const enviar = ForecastPoDiretaService.enviar as unknown as Mock;
 const destinatarios = ForecastPoDiretaService.destinatarios as unknown as Mock;
 const cotadosElegiveis = ForecastPoDiretaService.cotadosElegiveis as unknown as Mock;
+const poConjuntaDaProposta = ForecastPoDiretaService.poConjuntaDaProposta as unknown as Mock;
 
 type Role = 'admin' | 'comprador' | 'gestor' | 'viewer' | 'comercial';
 
@@ -494,5 +495,58 @@ describe('POST /forecast/snapshots/:id/po-preco-fechado - varios PDFs', () => {
       .send(corpo({ extraAttachments: [extra(2)], anexosExtras: [extra(3)] }));
     expect(res.status).toBe(400);
     expect(enviar).not.toHaveBeenCalled();
+  });
+});
+
+describe('GET /forecast/po-preco-fechado/proposta/:quoteResponseId (PO conjunta pela Comparacao)', () => {
+  const URL_PROPOSTA = '/api/v1/forecast/po-preco-fechado/proposta/500';
+  const dados = {
+    disponivel: true,
+    motivo: null,
+    snapshotId: 7,
+    quinzena: '12-1',
+    fornecedor: 'FORNECEDOR SINTETICO',
+    cotados: [{ productId: 43, productName: 'PRODUTO COTADO', quoteResponseId: 500 }],
+    outraQuinzena: [],
+    fixos: [
+      { productId: 42, nome: 'PRODUTO FIXO', elegivel: true, motivo: null, referenciaKg: 20000, origem: 'sugerida', preco: 2.5, moeda: 'USD', incoterm: 'FOB', validoAte: '2099-12-31' },
+    ],
+  };
+
+  beforeEach(() => {
+    poConjuntaDaProposta.mockResolvedValue(dados);
+  });
+
+  it('sem login -> 401 sem consultar', async () => {
+    expect((await request(app).get(URL_PROPOSTA)).status).toBe(401);
+    expect(poConjuntaDaProposta).not.toHaveBeenCalled();
+  });
+
+  it.each(['gestor', 'viewer', 'comercial'] as Role[])('%s -> 403 (a lista expoe preco do cadastro)', async (role) => {
+    const cookies = await loginAs(role);
+    expect((await request(app).get(URL_PROPOSTA).set('Cookie', cookies)).status).toBe(403);
+    expect(poConjuntaDaProposta).not.toHaveBeenCalled();
+  });
+
+  it.each(['admin', 'comprador'] as Role[])('%s le a PO conjunta da proposta: 200 com o shape do contrato', async (role) => {
+    const cookies = await loginAs(role);
+    const res = await request(app).get(URL_PROPOSTA).set('Cookie', cookies);
+    expect(res.status).toBe(200);
+    expect(res.body.data).toEqual(dados);
+    expect(poConjuntaDaProposta).toHaveBeenCalledWith(500);
+  });
+
+  it.each(['abc', '0', '-3', '1.5', '99999999999'])('id %j -> 400 sem consultar', async (id) => {
+    const cookies = await loginAs('comprador');
+    expect((await request(app).get(`/api/v1/forecast/po-preco-fechado/proposta/${id}`).set('Cookie', cookies)).status).toBe(400);
+    expect(poConjuntaDaProposta).not.toHaveBeenCalled();
+  });
+
+  it('proposta inexistente ou excluida (404 do servico) vira 404', async () => {
+    poConjuntaDaProposta.mockRejectedValue(new HttpError(404, 'Proposta não encontrada.'));
+    const cookies = await loginAs('comprador');
+    const res = await request(app).get(URL_PROPOSTA).set('Cookie', cookies);
+    expect(res.status).toBe(404);
+    expect(res.body.message).toBe('Proposta não encontrada.');
   });
 });

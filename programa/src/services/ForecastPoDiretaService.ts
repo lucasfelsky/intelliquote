@@ -99,6 +99,67 @@ export interface EnvioPoDireta {
 const naoFazParte = () => new HttpError(400, 'O produto não faz parte desta quinzena.');
 const ASSUNTO_NOMES_MAX = 150;
 
+/** Item da PO conjunta lido pela proposta: o produto de preco fechado do fornecedor, com o motivo quando nao pode ir. */
+export interface FixoDaProposta {
+  productId: number;
+  nome: string;
+  elegivel: boolean;
+  motivo: string | null;
+  /** Quantidade de referencia (kg): a da analise do Forecast quando > 0, senao a sugerida. So para pre-preencher o campo. */
+  referenciaKg: number;
+  origem: 'analise' | 'sugerida';
+  /** Preco do CADASTRO (so conferencia; o envio le o cadastro de novo). */
+  preco: number | null;
+  moeda: string | null;
+  incoterm: string | null;
+  validoAte: string | null;
+}
+
+export interface PoConjuntaDaProposta {
+  disponivel: boolean;
+  motivo: string | null;
+  snapshotId: number | null;
+  quinzena: string | null;
+  fornecedor: string;
+  cotados: Array<{ productId: number; productName: string; quoteResponseId: number }>;
+  outraQuinzena: Array<{ productId: number; nome: string; snapshotId: number }>;
+  fixos: FixoDaProposta[];
+}
+
+interface ProdutoDeFixo {
+  isActive: boolean;
+  fixedPriceFlag: boolean;
+  fixedPrice: unknown;
+  fixedPriceCurrency: string | null;
+  fixedPriceIncoterm: string | null;
+  fixedPriceValidUntil: Date | null;
+  source: { supplierId: number | null } | null;
+}
+
+// Por que o produto NAO pode receber PO de preco fechado agora (nulo = pode): ativo, com a flag de preco fechado do CADASTRO atual,
+// preco COMPLETO (valor, moeda, incoterm e validade) dentro da validade (o dia da validade ainda vale) e fonte ligada a fornecedor.
+// Mesmas mensagens do envio (`elegibilidade`) e da consulta da proposta (`poConjuntaDaProposta`).
+function motivoDoFixo(product: ProdutoDeFixo, hoje: string): string | null {
+  if (!product.isActive) return 'O produto está inativo no cadastro do Forecast.';
+  if (!product.fixedPriceFlag) return 'O item não é de preço fechado. Use “Cotar” para pedir cotação.';
+  const validoAte = product.fixedPriceValidUntil === null ? null : dbDateToKey(product.fixedPriceValidUntil);
+  const estado = estadoDoPrecoFechado(
+    {
+      valorPorKg: product.fixedPrice === null ? null : Number(product.fixedPrice),
+      moeda: product.fixedPriceCurrency,
+      incoterm: product.fixedPriceIncoterm,
+      validoAte,
+    },
+    hoje,
+  );
+  const motivo = motivoDoPrecoBloqueado(estado, validoAte);
+  if (motivo) return motivo;
+  if ((product.source?.supplierId ?? null) === null) {
+    return 'A fonte deste item não está ligada a um fornecedor do IntelliQuote. Ligue em Fontes do Forecast.';
+  }
+  return null;
+}
+
 // Envio da PO direta (itens de PRECO FECHADO, sem cotacao) pelo Relatorio de compras do Forecast. Um envio = um e-mail e um PDF para
 // os itens escolhidos, todos do MESMO fornecedor; cada item vira uma PO (`ForecastPurchaseOrder`) e soma na Qtd. final do proprio item.
 // A ordem importa: valida tudo ANTES de reservar; reserva as POs ('enviando') ANTES do e-mail; so a PO 'enviada' soma na Qtd. final.
@@ -144,24 +205,8 @@ export class ForecastPoDiretaService {
     const products = productIds.map((id) => {
       const product = porId.get(id);
       if (!product) throw naoFazParte();
-      if (!product.isActive) throw recusa(product.name, 'O produto está inativo no cadastro do Forecast.');
-      if (!product.fixedPriceFlag) throw recusa(product.name, 'O item não é de preço fechado. Use “Cotar” para pedir cotação.');
-      // So se envia PO com o preco COMPLETO (valor, moeda, incoterm e validade) e dentro da validade (dia da validade ainda vale).
-      const validoAte = product.fixedPriceValidUntil === null ? null : dbDateToKey(product.fixedPriceValidUntil);
-      const estado = estadoDoPrecoFechado(
-        {
-          valorPorKg: product.fixedPrice === null ? null : Number(product.fixedPrice),
-          moeda: product.fixedPriceCurrency,
-          incoterm: product.fixedPriceIncoterm,
-          validoAte,
-        },
-        hoje,
-      );
-      const motivo = motivoDoPrecoBloqueado(estado, validoAte);
+      const motivo = motivoDoFixo(product, hoje);
       if (motivo) throw recusa(product.name, motivo);
-      if ((product.source?.supplierId ?? null) === null) {
-        throw recusa(product.name, 'A fonte deste item não está ligada a um fornecedor do IntelliQuote. Ligue em Fontes do Forecast.');
-      }
       return product;
     });
 
@@ -426,6 +471,159 @@ export class ForecastPoDiretaService {
     const { supplier } = await ForecastPoDiretaService.elegibilidade(snapshotId, productIds);
     const cotados = await ForecastPoDiretaService.avaliarCotados(snapshotId, supplier.id, productIds);
     return { fornecedor: supplier.name, cotados };
+  }
+
+  // Caminho INVERSO da PO conjunta: parte da proposta VENCEDORA aberta na Comparacao e oferece os itens de preco fechado do mesmo
+  // fornecedor, da mesma quinzena da cotacao e ainda sem PO. So leitura: o envio sai pelo `enviar` (que revalida tudo sob lock) e
+  // nenhuma quantidade ou preco vem de parametro. Quinzena = a da cotacao (itens ligados ao Forecast e cobertos pela vencedora);
+  // com mais de uma, a mais recente (baseDate, half, id). `disponivel: false` = so o motivo; o envio segue pela Comparacao normal.
+  static async poConjuntaDaProposta(quoteResponseId: number): Promise<PoConjuntaDaProposta> {
+    const proposta = await prisma.quoteResponse.findFirst({
+      where: { id: quoteResponseId, deletedAt: null, supplier: { deletedAt: null }, quoteRequest: { deletedAt: null } },
+      select: {
+        id: true,
+        quoteRequestId: true,
+        supplierId: true,
+        isWinner: true,
+        supplier: { select: { name: true } },
+        quoteRequest: { select: { id: true, purchaseOrderSentAt: true } },
+        items: { where: { deletedAt: null }, select: { quoteRequestItemId: true, quantity: true, isUnavailable: true } },
+      },
+    });
+    if (!proposta) throw new HttpError(404, 'Proposta não encontrada.');
+    const indisponivel = (motivo: string | null, quinzena: { id: number; label: string } | null = null): PoConjuntaDaProposta => ({
+      disponivel: false,
+      motivo,
+      snapshotId: quinzena?.id ?? null,
+      quinzena: quinzena?.label ?? null,
+      fornecedor: proposta.supplier.name,
+      cotados: [],
+      outraQuinzena: [],
+      fixos: [],
+    });
+
+    const viaParceiro = await prisma.creditSupportRequest.findMany({
+      where: { quoteRequestId: proposta.quoteRequestId, isWinner: true },
+      select: { quoteRequestId: true },
+    });
+    if (viaParceiro.length > 0) return indisponivel('A cotação foi decidida via parceiro (Credit Support). Envie a PO pela Comparação.');
+    if (!proposta.isWinner) return indisponivel('Esta proposta não é a vencedora da cotação.');
+
+    const cobertos = new Set(proposta.items.filter((i) => !i.isUnavailable && i.quantity > 0).map((i) => i.quoteRequestItemId));
+    const ligados = await prisma.quoteRequestItem.findMany({
+      where: { quoteRequestId: proposta.quoteRequestId, deletedAt: null, forecastSnapshotId: { not: null }, forecastProductId: { not: null } },
+      select: { id: true, forecastSnapshotId: true, forecastProductId: true },
+    });
+    const idsDeQuinzenas = [...new Set(ligados.filter((i) => cobertos.has(i.id)).map((i) => i.forecastSnapshotId as number))];
+    // Cotacao fora do Forecast: sem motivo (o modal nao mostra nada, o envio segue pela Comparacao normal).
+    if (idsDeQuinzenas.length === 0) return indisponivel(null);
+
+    const quinzenas = await prisma.forecastSnapshot.findMany({
+      where: { id: { in: idsDeQuinzenas }, deletedAt: null },
+      select: { id: true, label: true, baseDate: true, half: true },
+    });
+    const quinzena = [...quinzenas].sort(
+      (a, b) => b.baseDate.getTime() - a.baseDate.getTime() || b.half - a.half || b.id - a.id,
+    )[0];
+    if (!quinzena) return indisponivel(null);
+    if (proposta.quoteRequest.purchaseOrderSentAt !== null) return indisponivel(MENSAGEM_PO_JA_ENVIADA, quinzena);
+
+    // Mesma avaliacao do envio (sem itens de preco fechado a excluir): o grupo D11 da cotacao precisa estar inteiro elegivel.
+    const avaliados = await ForecastPoDiretaService.avaliarCotados(quinzena.id, proposta.supplierId, []);
+    const daCotacao = avaliados.filter((a) => a.quoteRequestId === proposta.quoteRequestId);
+    const elegiveis = daCotacao.filter((a) => a.elegivel && a.quoteResponseId === proposta.id);
+    if (elegiveis.length === 0) {
+      const recusado = daCotacao.find((a) => !a.elegivel && a.motivo);
+      return indisponivel(
+        recusado ? `${recusado.productName}: ${recusado.motivo}` : 'Nenhum item desta cotação pode entrar na PO conjunta.',
+        quinzena,
+      );
+    }
+    const cotados = elegiveis.map((a) => ({ productId: a.productId, productName: a.productName, quoteResponseId: proposta.id }));
+    const outraQuinzena = new Map<string, { productId: number; nome: string; snapshotId: number }>();
+    for (const a of elegiveis) {
+      for (const t of a.tambemCobre) {
+        if (!t.mesmaQuinzena) outraQuinzena.set(`${t.snapshotId}:${t.productId}`, { productId: t.productId, nome: t.nome, snapshotId: t.snapshotId });
+      }
+    }
+
+    const fixos = await ForecastPoDiretaService.fixosDoMesmoFornecedor(
+      quinzena.id,
+      proposta.supplierId,
+      new Set(ligados.filter((i) => i.forecastSnapshotId === quinzena.id).map((i) => i.forecastProductId as number)),
+    );
+    return {
+      disponivel: true,
+      motivo: null,
+      snapshotId: quinzena.id,
+      quinzena: quinzena.label,
+      fornecedor: proposta.supplier.name,
+      cotados,
+      outraQuinzena: [...outraQuinzena.values()].sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR')),
+      fixos,
+    };
+  }
+
+  // Produtos de preco fechado do fornecedor que estao na quinzena (e nao sao itens da cotacao), cada um com a elegibilidade e a
+  // quantidade de referencia. Mesmas regras do envio: motivoDoFixo, lista de compra da quinzena e PO ativa/decisao 'po'.
+  private static async fixosDoMesmoFornecedor(snapshotId: number, supplierId: number, dosCotados: ReadonlySet<number>): Promise<FixoDaProposta[]> {
+    const snapshot = await prisma.forecastSnapshot.findFirst({ where: { id: snapshotId, deletedAt: null }, select: { id: true, products: true } });
+    if (!snapshot) return [];
+    const candidatos = [
+      ...new Set(
+        (snapshot.products as unknown as FrozenProduct[]).map((p) => p.productId).filter((id): id is number => typeof id === 'number' && !dosCotados.has(id)),
+      ),
+    ];
+    if (candidatos.length === 0) return [];
+    const linhas = (
+      await prisma.forecastProduct.findMany({
+        where: { id: { in: candidatos }, fixedPriceFlag: true, source: { supplierId } },
+        select: {
+          id: true,
+          name: true,
+          isActive: true,
+          fixedPriceFlag: true,
+          fixedPrice: true,
+          fixedPriceCurrency: true,
+          fixedPriceIncoterm: true,
+          fixedPriceValidUntil: true,
+          source: { select: { supplierId: true } },
+        },
+      })
+    ).filter((p) => p.fixedPriceFlag && p.source?.supplierId === supplierId);
+    if (linhas.length === 0) return [];
+
+    const ids = linhas.map((p) => p.id);
+    const [relatorio, comPo, decisoes] = await Promise.all([
+      ForecastSnapshotService.getRelatorioCompras(snapshotId),
+      ForecastPoDiretaService.produtosComPoAtiva(snapshotId, ids),
+      prisma.forecastPurchaseDecision.findMany({ where: { snapshotId, productId: { in: ids } }, select: { productId: true, quantityKg: true } }),
+    ]);
+    const analises = new Map(decisoes.map((d) => [d.productId, Number(d.quantityKg)] as const));
+    const hoje = todayKeyInSaoPaulo(new Date());
+
+    return linhas
+      .map((p): FixoDaProposta => {
+        const item = itemDaListaDeCompra(relatorio, p.id);
+        let motivo = motivoDoFixo(p, hoje);
+        if (!motivo && !item) motivo = 'O item não está na lista de compra desta quinzena.';
+        // Status 'po' congelado da planilha importada: ja ha PO fora do sistema.
+        if (!motivo && (comPo.has(p.id) || item?.status === 'po')) motivo = MENSAGEM_PO_JA_ENVIADA;
+        const analise = analises.get(p.id) ?? 0;
+        return {
+          productId: p.id,
+          nome: p.name,
+          elegivel: motivo === null,
+          motivo,
+          referenciaKg: analise > 0 ? analise : (item?.quantidadeFinal ?? 0),
+          origem: analise > 0 ? 'analise' : 'sugerida',
+          preco: p.fixedPrice === null ? null : Number(p.fixedPrice),
+          moeda: p.fixedPriceCurrency,
+          incoterm: p.fixedPriceIncoterm,
+          validoAte: p.fixedPriceValidUntil === null ? null : dbDateToKey(p.fixedPriceValidUntil),
+        };
+      })
+      .sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
   }
 
   private static recusaPoJaEnviada(nome: string, varios: boolean): HttpError {

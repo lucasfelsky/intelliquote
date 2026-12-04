@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ComparisonResult } from '@/services/quoteResponses';
@@ -18,6 +18,20 @@ vi.mock('@/services/forwarders', async (importOriginal) => ({
   listForwarders: vi.fn(),
 }));
 
+// PO conjunta pelo caminho inverso: a consulta nasce sem bloco (null) e cada describe novo escolhe a resposta.
+vi.mock('@/services/forecastPoDireta', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/forecastPoDireta')>()),
+  getForecastPoConjuntaDaProposta: vi.fn().mockResolvedValue(null),
+  postForecastPoPrecoFechado: vi.fn(),
+}));
+
+import { ApiError } from '@/api/client';
+import {
+  getForecastPoConjuntaDaProposta,
+  postForecastPoPrecoFechado,
+  type ForecastPoConjuntaDaProposta,
+  type ForecastPoDiretaEnviada,
+} from '@/services/forecastPoDireta';
 import { sendPurchaseOrder } from '@/services/dispatch';
 import { sendPurchaseOrderToPartner } from '@/services/dispatch';
 import { getPartnerPurchaseOrderRecipients, getPurchaseOrderRecipients } from '@/services/dispatch';
@@ -649,5 +663,311 @@ describe('PurchaseOrderModal - varios PDFs no envio', () => {
     expect(id).toBe(9);
     expect(payload.fileName).toBe('po.pdf');
     expect(payload.extraAttachments?.map((e) => e.fileName)).toEqual(['anexo-2.pdf', 'anexo-3.pdf']);
+  });
+});
+
+// PO conjunta pelo caminho inverso: itens de preco fechado do mesmo fornecedor no modal da vencedora (so dados sinteticos).
+describe('PurchaseOrderModal - itens de preco fechado do mesmo fornecedor (PO conjunta)', () => {
+  const fixo = (over: Partial<ForecastPoConjuntaDaProposta['fixos'][number]> = {}): ForecastPoConjuntaDaProposta['fixos'][number] => ({
+    productId: 1,
+    nome: 'PRODUTO FIXO',
+    elegivel: true,
+    motivo: null,
+    referenciaKg: 20000,
+    origem: 'sugerida',
+    preco: 2.5,
+    moeda: 'USD',
+    incoterm: 'FOB',
+    validoAte: '2099-12-31',
+    ...over,
+  });
+  const dados = (over: Partial<ForecastPoConjuntaDaProposta> = {}): ForecastPoConjuntaDaProposta => ({
+    disponivel: true,
+    motivo: null,
+    snapshotId: 7,
+    quinzena: '12-1',
+    fornecedor: 'ACME Ltda',
+    cotados: [
+      { productId: 2, productName: 'PRODUTO COTADO', quoteResponseId: 42 },
+      { productId: 3, productName: 'OUTRO PRODUTO COTADO', quoteResponseId: 42 },
+    ],
+    outraQuinzena: [],
+    fixos: [fixo(), fixo({ productId: 5, nome: 'FIXO VENCIDO', elegivel: false, motivo: 'O preço fechado venceu em 01/01/2000. Atualize o preço antes de enviar a PO.' })],
+    ...over,
+  });
+  const enviada = (over: Partial<ForecastPoDiretaEnviada> = {}): ForecastPoDiretaEnviada => ({
+    purchaseOrderId: 900,
+    purchaseOrderIds: [900],
+    itens: [{ productId: 1, purchaseOrderId: 900, qtdFinalKg: 20000, statusDaDecisao: 'po' }],
+    cotados: [
+      { productId: 2, quoteRequestId: 50, requestCode: 'COT-TESTE-50', registro: 'ok' },
+      { productId: 3, quoteRequestId: 50, requestCode: 'COT-TESTE-50', registro: 'ok' },
+    ],
+    jaEnviada: false,
+    registro: 'ok',
+    qtdFinalKg: 20000,
+    statusDaDecisao: 'po',
+    fornecedor: 'ACME Ltda',
+    para: 'john@acme.com',
+    copia: [],
+    ...over,
+  });
+
+  function renderConjunta(props: { target?: ComparisonResult; nonWinner?: boolean } = {}) {
+    const onSent = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const invalidar = vi.spyOn(qc, 'invalidateQueries');
+    const view = render(
+      <QueryClientProvider client={qc}>
+        <PurchaseOrderModal target={props.target ?? target} requestCode="RFQ-001" productName="Produto X" onClose={vi.fn()} onSent={onSent} nonWinner={props.nonWinner} />
+      </QueryClientProvider>,
+    );
+    const dialog = view.container.querySelector('dialog') as HTMLDialogElement;
+    return { ...view, dialog, scope: within(dialog), onSent, invalidar };
+  }
+  const marcar = (scope: Scope, nome: string) => fireEvent.click(scope.getByLabelText(`Incluir ${nome} na PO`));
+  const enviar = (scope: Scope) => fireEvent.click(scope.getByRole('button', { name: 'Enviar Ordem de Compra' }));
+
+  beforeEach(() => {
+    controls.confirm.mockReset();
+    mockDefaultRecipients();
+    vi.mocked(listForwarders).mockReset().mockResolvedValue([globalCargo]);
+    vi.mocked(sendPurchaseOrder).mockReset().mockResolvedValue({ status: 'sent', to: 'x@acme.com', cc: [] });
+    vi.mocked(sendPurchaseOrderToPartner).mockReset();
+    vi.mocked(getForecastPoConjuntaDaProposta).mockReset().mockResolvedValue(dados());
+    vi.mocked(postForecastPoPrecoFechado).mockReset().mockResolvedValue(enviada());
+  });
+  afterAll(() => {
+    vi.mocked(getForecastPoConjuntaDaProposta).mockReset().mockResolvedValue(null);
+  });
+
+  it('vencedora direta: consulta a proposta e mostra o bloco entre os destinatarios e o assunto, com a nota da proposta inteira', async () => {
+    const { scope, dialog } = renderConjunta();
+    const bloco = await scope.findByTestId('po-fixos');
+    expect(getForecastPoConjuntaDaProposta).toHaveBeenCalledWith(42);
+    expect(bloco.textContent).toContain('Incluir itens de preço fechado do mesmo fornecedor');
+    expect(scope.getByTestId('po-fixos-nota').textContent).toContain('Os itens desta cotação ligados à quinzena 12-1 vão juntos (a PO é da proposta inteira)');
+    expect(scope.getByTestId('po-fixos-nota').textContent).toContain('PRODUTO COTADO, OUTRO PRODUTO COTADO');
+    // posicao: depois dos destinatarios e antes do Assunto
+    const ordem = Array.from(dialog.querySelectorAll('[data-testid="po-recipients"], [data-testid="po-fixos"], #poSubject'));
+    expect(ordem.map((n) => n.getAttribute('data-testid') ?? n.id)).toEqual(['po-recipients', 'po-fixos', 'poSubject']);
+    // o preco do cadastro aparece so para conferencia
+    expect(bloco.textContent).toContain('US$');
+    expect(Array.from(dialog.querySelectorAll('[style]'))).toEqual([]);
+  });
+
+  it('nao consulta nem mostra o bloco com proposta nao vencedora nem via parceiro', async () => {
+    const nao = renderConjunta({ nonWinner: true });
+    await waitFor(() => expect(listForwarders).toHaveBeenCalled());
+    expect(nao.scope.queryByTestId('po-fixos')).toBeNull();
+    nao.unmount();
+    const parceiro = renderConjunta({ target: { ...target, creditSupportRequestId: 9, creditPartner: { id: 3, name: 'Banco Alfa' } } as unknown as ComparisonResult });
+    await waitFor(() => expect(listForwarders).toHaveBeenCalledTimes(2));
+    expect(parceiro.scope.queryByTestId('po-fixos')).toBeNull();
+    expect(getForecastPoConjuntaDaProposta).not.toHaveBeenCalled();
+  });
+
+  it('consulta com 404 (backend antigo) ou sem formato esperado: sem bloco e o envio comum segue funcionando', async () => {
+    vi.mocked(getForecastPoConjuntaDaProposta).mockRejectedValue(new ApiError(404, { message: 'Rota não encontrada.' }));
+    const { scope, onSent } = renderConjunta();
+    await waitFor(() => expect(getForecastPoConjuntaDaProposta).toHaveBeenCalled());
+    expect(scope.queryByTestId('po-fixos')).toBeNull();
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+    await attachPdf(scope);
+    enviar(scope);
+    await waitFor(() => expect(onSent).toHaveBeenCalledWith(target));
+    expect(sendPurchaseOrder).toHaveBeenCalledTimes(1);
+  });
+
+  it('disponivel false sem motivo: nada aparece; com motivo: so o motivo, sem caixas de selecao', async () => {
+    vi.mocked(getForecastPoConjuntaDaProposta).mockResolvedValue(dados({ disponivel: false, motivo: null, cotados: [], fixos: [] }));
+    const sem = renderConjunta();
+    await waitFor(() => expect(getForecastPoConjuntaDaProposta).toHaveBeenCalled());
+    await waitFor(() => expect(listForwarders).toHaveBeenCalled());
+    expect(sem.scope.queryByTestId('po-fixos')).toBeNull();
+    expect(sem.scope.queryByTestId('po-fixos-motivo')).toBeNull();
+    sem.unmount();
+
+    vi.mocked(getForecastPoConjuntaDaProposta).mockResolvedValue(dados({ disponivel: false, motivo: 'PO já enviada para esta cotação.', cotados: [], fixos: [] }));
+    const com = renderConjunta();
+    expect((await com.scope.findByTestId('po-fixos-motivo')).textContent).toBe('PO já enviada para esta cotação.');
+    expect(com.scope.queryByTestId('po-fixos')).toBeNull();
+    expect(com.scope.queryAllByRole('checkbox')).toHaveLength(0);
+  });
+
+  it('fixo nao elegivel fica desabilitado e mostra o motivo; o elegivel nasce com a quantidade de referencia e e editavel', async () => {
+    const { scope } = renderConjunta();
+    await scope.findByTestId('po-fixos');
+    const vencido = scope.getByLabelText('Incluir FIXO VENCIDO na PO') as HTMLInputElement;
+    expect(vencido.disabled).toBe(true);
+    expect(scope.getByText('O preço fechado venceu em 01/01/2000. Atualize o preço antes de enviar a PO.')).toBeTruthy();
+    expect(scope.queryByLabelText('Quantidade da PO de FIXO VENCIDO (kg)')).toBeNull();
+
+    const ok = scope.getByLabelText('Incluir PRODUTO FIXO na PO') as HTMLInputElement;
+    expect(ok.disabled).toBe(false);
+    expect(ok.checked).toBe(false);
+    const quantidade = scope.getByLabelText('Quantidade da PO de PRODUTO FIXO (kg)') as HTMLInputElement;
+    expect(quantidade.value).toBe('20000');
+    fireEvent.change(quantidade, { target: { value: '18500,5' } });
+    expect(quantidade.value).toBe('18500,5');
+  });
+
+  it('sem nada marcado o envio e o de hoje: rota da proposta, corpo sem itens/cotados/chaveEnvio, onSent(target) sem 2o argumento', async () => {
+    const { scope, onSent } = renderConjunta();
+    await scope.findByTestId('po-fixos');
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+    await attachPdf(scope);
+    enviar(scope);
+
+    await waitFor(() => expect(sendPurchaseOrder).toHaveBeenCalledTimes(1));
+    const [id, payload] = vi.mocked(sendPurchaseOrder).mock.calls[0]!;
+    expect(id).toBe(42);
+    for (const campo of ['itens', 'cotados', 'chaveEnvio', 'nonWinner']) expect(payload).not.toHaveProperty(campo);
+    expect(payload).toMatchObject({ subject: 'Purchase Order - Produto X', forwarderId: 1, fileName: 'po.pdf' });
+    expect(postForecastPoPrecoFechado).not.toHaveBeenCalled();
+    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+    expect(onSent.mock.calls[0]).toEqual([target]);
+  });
+
+  it('com fixo marcado o envio vai pela PO conjunta do Forecast: itens com a quantidade digitada, grupo inteiro em cotados, chaveEnvio e SEM preco', async () => {
+    const { scope, onSent, invalidar } = renderConjunta();
+    await scope.findByTestId('po-fixos');
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+    fireEvent.change(scope.getByLabelText('Quantidade da PO de PRODUTO FIXO (kg)'), { target: { value: '18500,5' } });
+    marcar(scope, 'PRODUTO FIXO');
+    await attachPdf(scope);
+    enviar(scope);
+
+    await waitFor(() => expect(postForecastPoPrecoFechado).toHaveBeenCalledTimes(1));
+    expect(sendPurchaseOrder).not.toHaveBeenCalled();
+    const [snapshotId, corpo] = vi.mocked(postForecastPoPrecoFechado).mock.calls[0]!;
+    expect(snapshotId).toBe(7);
+    expect(corpo.itens).toEqual([{ productId: 1, quantidadeKg: 18500.5 }]);
+    expect(corpo.cotados).toEqual([
+      { productId: 2, quoteResponseId: 42 },
+      { productId: 3, quoteResponseId: 42 },
+    ]);
+    expect(corpo.chaveEnvio).toMatch(/^[0-9a-f-]{8,}$/);
+    expect(corpo).toMatchObject({ subject: 'Purchase Order - Produto X', forwarderId: 1, fileName: 'po.pdf', fileType: 'application/pdf' });
+    // nenhum preco nem quantidade do cotado viaja
+    for (const c of corpo.cotados ?? []) expect(Object.keys(c).sort()).toEqual(['productId', 'quoteResponseId']);
+    expect(JSON.stringify(corpo)).not.toMatch(/unitPrice|preco|price/i);
+    expect(Object.keys(corpo.itens[0]!).sort()).toEqual(['productId', 'quantidadeKg']);
+
+    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+    expect(onSent).toHaveBeenCalledWith(target, { precoFechado: 1, registro: 'ok' });
+    const chaves = invalidar.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
+    expect(chaves).toEqual(
+      expect.arrayContaining([
+        JSON.stringify(['quote-requests']),
+        JSON.stringify(['quote-request', 50]),
+        JSON.stringify(['forecast', 'decisoes']),
+        JSON.stringify(['forecast', 'po-cotados']),
+        JSON.stringify(['forecast', 'po-proposta', 42]),
+      ]),
+    );
+  });
+
+  it('registro pendente do envio conjunto chega a Comparacao', async () => {
+    vi.mocked(postForecastPoPrecoFechado).mockResolvedValue(enviada({ registro: 'pendente' }));
+    const { scope, onSent } = renderConjunta();
+    await scope.findByTestId('po-fixos');
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+    marcar(scope, 'PRODUTO FIXO');
+    await attachPdf(scope);
+    enviar(scope);
+    await waitFor(() => expect(onSent).toHaveBeenCalledWith(target, { precoFechado: 1, registro: 'pendente' }));
+  });
+
+  it('409 mostra a mensagem do backend e a proxima tentativa usa chave NOVA; 500 mantem a chave', async () => {
+    vi.mocked(postForecastPoPrecoFechado)
+      .mockRejectedValueOnce(new ApiError(409, { message: 'PRODUTO FIXO: O item já tem uma PO enviada.' }))
+      .mockRejectedValueOnce(new ApiError(500, { message: 'Não foi possível confirmar o envio da PO.' }))
+      .mockResolvedValue(enviada());
+    const { scope, onSent } = renderConjunta();
+    await scope.findByTestId('po-fixos');
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+    marcar(scope, 'PRODUTO FIXO');
+    await attachPdf(scope);
+
+    enviar(scope);
+    expect((await scope.findByRole('alert')).textContent).toContain('PRODUTO FIXO: O item já tem uma PO enviada.');
+    expect(onSent).not.toHaveBeenCalled();
+
+    enviar(scope);
+    await waitFor(() => expect(postForecastPoPrecoFechado).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(scope.getByRole('alert').textContent).toContain('Não foi possível confirmar o envio da PO.'));
+
+    enviar(scope);
+    await waitFor(() => expect(postForecastPoPrecoFechado).toHaveBeenCalledTimes(3));
+    const [c1, c2, c3] = vi.mocked(postForecastPoPrecoFechado).mock.calls.map((c) => c[1].chaveEnvio);
+    expect(c2).not.toBe(c1); // depois do 409 a PO nao ficou valendo: chave nova
+    expect(c3).toBe(c2); // depois do 500 a PO pode ter saido: mesma chave
+    await waitFor(() => expect(onSent).toHaveBeenCalledTimes(1));
+  });
+
+  it('erro de rede (sem resposta do servidor) mantem a chave e mostra a mensagem de repeticao segura', async () => {
+    vi.mocked(postForecastPoPrecoFechado).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(enviada());
+    const { scope } = renderConjunta();
+    await scope.findByTestId('po-fixos');
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+    marcar(scope, 'PRODUTO FIXO');
+    await attachPdf(scope);
+    enviar(scope);
+    expect((await scope.findByRole('alert')).textContent).toContain('o servidor reconhece a repetição');
+    enviar(scope);
+    await waitFor(() => expect(postForecastPoPrecoFechado).toHaveBeenCalledTimes(2));
+    const [c1, c2] = vi.mocked(postForecastPoPrecoFechado).mock.calls.map((c) => c[1].chaveEnvio);
+    expect(c2).toBe(c1);
+  });
+
+  it('quantidade invalida de item marcado desabilita o envio e mostra o erro; desmarcar libera', async () => {
+    const { scope } = renderConjunta();
+    await scope.findByTestId('po-fixos');
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+    await attachPdf(scope);
+    const botao = scope.getByRole('button', { name: 'Enviar Ordem de Compra' }) as HTMLButtonElement;
+    marcar(scope, 'PRODUTO FIXO');
+    fireEvent.change(scope.getByLabelText('Quantidade da PO de PRODUTO FIXO (kg)'), { target: { value: '0' } });
+    expect(botao.disabled).toBe(true);
+    expect(scope.getByText('A quantidade deve ser maior que zero.')).toBeTruthy();
+    marcar(scope, 'PRODUTO FIXO');
+    expect(botao.disabled).toBe(false);
+  });
+
+  // O grupo da cotacao conta no limite de 50 da PO (fixos marcados + grupo). Grupo grande mantem o teste barato: cada clique
+  // renderiza o modal inteiro. A mesma conta (49 fixos + grupo de 2 => 48 cabem) e a do componente (`vagas`).
+  it('limite de 50 itens: grupo de 48 + fixos => so cabem 2 fixos; o 3o fica desabilitado com o aviso e desmarcar libera', async () => {
+    const grupo = Array.from({ length: 48 }, (_, i) => ({ productId: 200 + i, productName: `COTADO ${i + 1}`, quoteResponseId: 42 }));
+    const fixos = Array.from({ length: 3 }, (_, i) => fixo({ productId: 100 + i, nome: `FIXO ${i + 1}` }));
+    vi.mocked(getForecastPoConjuntaDaProposta).mockResolvedValue(dados({ cotados: grupo, fixos }));
+    const { scope } = renderConjunta();
+    await scope.findByTestId('po-fixos');
+    marcar(scope, 'FIXO 1');
+    marcar(scope, 'FIXO 2');
+    expect((scope.getByLabelText('Incluir FIXO 3 na PO') as HTMLInputElement).disabled).toBe(true);
+    expect(scope.getByText(/A PO aceita no máximo 50 itens \(esta cotação leva 48 itens juntos\)/)).toBeTruthy();
+    marcar(scope, 'FIXO 1');
+    expect((scope.getByLabelText('Incluir FIXO 3 na PO') as HTMLInputElement).disabled).toBe(false);
+  });
+
+  it('moeda ou incoterm do fixo diferente da proposta: so aviso (nao bloqueia)', async () => {
+    const alvo = { ...target, currency: 'EUR', offeredIncoterm: 'CIF' } as unknown as ComparisonResult;
+    const { scope } = renderConjunta({ target: alvo });
+    await scope.findByTestId('po-fixos');
+    expect(scope.queryByText(/Moedas diferentes/)).toBeNull();
+    marcar(scope, 'PRODUTO FIXO');
+    expect(scope.getByText('Moedas diferentes nesta PO (EUR e USD). O total estimado é mostrado por moeda.')).toBeTruthy();
+    expect(scope.getByText('Incoterms diferentes nesta PO (CIF e FOB). Confira no PDF antes de enviar.')).toBeTruthy();
+    await attachPdf(scope);
+    expect((scope.getByRole('button', { name: 'Enviar Ordem de Compra' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('itens da cotacao em outra quinzena: aviso de que ficam como "PO enviada"', async () => {
+    vi.mocked(getForecastPoConjuntaDaProposta).mockResolvedValue(dados({ outraQuinzena: [{ productId: 9, nome: 'PRODUTO DE OUTRA QUINZENA', snapshotId: 3 }] }));
+    const { scope } = renderConjunta();
+    const aviso = await scope.findByTestId('po-fixos-outra-quinzena');
+    expect(aviso.textContent).toContain('PRODUTO DE OUTRA QUINZENA');
+    expect(aviso.textContent).toContain('“PO enviada”');
   });
 });

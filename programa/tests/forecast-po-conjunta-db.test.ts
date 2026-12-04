@@ -32,7 +32,7 @@ const produtoCongelado = (linha: number, letra: string, id: number) => ({
   analiseForecast: null,
   obs: '',
   fonte: FONTE,
-  precoFechado: letra === 'S' ? '' : 'X',
+  precoFechado: ['S', 'B', 'C'].includes(letra) ? '' : 'X',
   embalagem: '',
   naoFraciona: '',
   qtdAmostra: '',
@@ -48,6 +48,10 @@ describe('Forecast - PO conjunta: preco fechado + item cotado (DB)', () => {
   let supplierId = 0;
   let quoteRequestId = 0;
   let quoteResponseId = 0;
+  // 2a quinzena (caminho inverso, a partir da Comparacao): cotacao com 2 itens (B e C) + fixo A do mesmo fornecedor
+  let snapshot2Id = 0;
+  let quote2RequestId = 0;
+  let quote2ResponseId = 0;
   const ids: Record<string, number> = {};
   let seq = 0;
   const chave = () => `${runId}-c${(seq += 1)}-abcdefgh`;
@@ -143,14 +147,86 @@ describe('Forecast - PO conjunta: preco fechado + item cotado (DB)', () => {
     await prisma.forecastPurchaseDecision.create({
       data: { snapshotId, productId: ids.S!, quantityKg: 5000, status: 'cotando', suggestedKg: 5000, demandKg: 5000, finalKg: 5000, finalAt: new Date(), finalQuoteRequestId: quoteRequestId },
     });
+
+    // Caminho inverso: outra quinzena, fixo A + cotacao de 2 itens (B e C) com a vencedora do MESMO fornecedor.
+    ids.A = await criar('A', true);
+    ids.B = await criar('B', false);
+    ids.C = await criar('C', false);
+    const letras2 = ['A', 'B', 'C'];
+    const base2 = '2037-06-01';
+    const rotulos2 = rotulosDaQuinzena(base2);
+    snapshot2Id = (
+      await prisma.forecastSnapshot.create({
+        data: {
+          label: '06-1',
+          baseDate: dateKeyToDbDate(base2),
+          half: 1,
+          origin: 'planilha',
+          months: { consumo: rotulos2.consumo, chegada: rotulos2.chegada, programacao: rotulos2.programacao },
+          products: letras2.map((l, i) => produtoCongelado(3 + i, l, ids[l]!)),
+          inputs: {
+            estoque: [],
+            vendasMes: letras2.map((l) => ({ codigo: codigo(l), qtd: 400 })),
+            vendasAtual: letras2.map((l) => ({ codigo: codigo(l), qtd: 200 })),
+            vendasAnual: letras2.map((l) => ({ codigo: codigo(l), qtd: 4800 })),
+            programacoes: [],
+            chegadas: [],
+            leadtime: [{ fonte: FONTE, total: 30 }],
+            margem: [],
+            clientesAtivos: [],
+          },
+          files: [],
+          createdById: adminId,
+        },
+      })
+    ).id;
+    const quote2 = await prisma.quoteRequest.create({
+      data: {
+        requestCode: `${U}-QR2`,
+        productName: nome('B'),
+        quantity: 3000,
+        items: {
+          create: [
+            { productName: nome('B'), quantity: 3000, unit: 'KG', forecastSnapshotId: snapshot2Id, forecastProductId: ids.B },
+            { productName: nome('C'), quantity: 2000, unit: 'KG', forecastSnapshotId: snapshot2Id, forecastProductId: ids.C },
+          ],
+        },
+      },
+      include: { items: { orderBy: { id: 'asc' } } },
+    });
+    quote2RequestId = quote2.id;
+    quote2ResponseId = (
+      await prisma.quoteResponse.create({
+        data: {
+          quoteRequestId: quote2RequestId,
+          supplierId,
+          offeredPrice: 1.7,
+          offeredIncoterm: 'FOB',
+          paymentTermsDays: 30,
+          isWinner: true,
+          items: {
+            create: [
+              { quoteRequestItemId: quote2.items[0]!.id, unitPrice: 1.7, quantity: 3000, totalPrice: 5100 },
+              { quoteRequestItemId: quote2.items[1]!.id, unitPrice: 1.7, quantity: 2000, totalPrice: 3400 },
+            ],
+          },
+        },
+      })
+    ).id;
+    for (const [letra, kg] of [['B', 3000], ['C', 2000]] as const) {
+      await prisma.forecastPurchaseDecision.create({
+        data: { snapshotId: snapshot2Id, productId: ids[letra]!, quantityKg: kg, status: 'cotando', suggestedKg: kg, demandKg: kg, finalKg: kg, finalAt: new Date(), finalQuoteRequestId: quote2RequestId },
+      });
+    }
   });
 
   afterAll(async () => {
     if (process.env.RUN_DB_TESTS !== 'true') return;
-    const poIds = (await prisma.forecastPurchaseOrder.findMany({ where: { snapshotId }, select: { id: true } })).map((p) => p.id);
+    const snapshotsDoTeste = { in: [snapshotId, snapshot2Id] };
+    const poIds = (await prisma.forecastPurchaseOrder.findMany({ where: { snapshotId: snapshotsDoTeste }, select: { id: true } })).map((p) => p.id);
     await prisma.mailLog.deleteMany({ where: { relatedEntityType: 'forecast_purchase_order', relatedEntityId: { in: poIds.map(String) } } });
-    await prisma.forecastPurchaseOrder.deleteMany({ where: { snapshotId } });
-    await prisma.forecastPurchaseDecision.deleteMany({ where: { snapshotId } });
+    await prisma.forecastPurchaseOrder.deleteMany({ where: { snapshotId: snapshotsDoTeste } });
+    await prisma.forecastPurchaseDecision.deleteMany({ where: { snapshotId: snapshotsDoTeste } });
     await prisma.quoteRequest.deleteMany({ where: { requestCode: { contains: U } } });
     await prisma.forecastSnapshot.deleteMany({ where: { createdById: adminId } });
     await prisma.forecastProduct.deleteMany({ where: { name: { contains: U } } });
@@ -225,5 +301,64 @@ describe('Forecast - PO conjunta: preco fechado + item cotado (DB)', () => {
       .send({ ...base, chaveEnvio: chave(), itens: [{ productId: ids.W, quantidadeKg: 1000 }], cotados: [{ productId: ids.S, quoteResponseId }] });
     expect(res.status).toBe(409);
     expect(await prisma.forecastPurchaseOrder.count({ where: { snapshotId, productId: ids.W } })).toBe(0);
+  });
+
+  // Caminho inverso (Comparacao): a proposta vencedora abre a PO e oferece o fixo do mesmo fornecedor; o envio e o MESMO POST.
+  const urlProposta = () => `/api/v1/forecast/po-preco-fechado/proposta/${quote2ResponseId}`;
+  const urlEnvio2 = () => `/api/v1/forecast/snapshots/${snapshot2Id}/po-preco-fechado`;
+  const decisao2 = (productId: number) => prisma.forecastPurchaseDecision.findUnique({ where: { snapshotId_productId: { snapshotId: snapshot2Id, productId } } });
+
+  testDbSkip('proposta vencedora com 2 itens: a consulta devolve o grupo inteiro em cotados e o fixo elegivel do mesmo fornecedor', async () => {
+    const res = await request(app).get(urlProposta()).set('Cookie', cookies);
+    expect(res.status, JSON.stringify(res.body)).toBe(200);
+    expect(res.body.data).toMatchObject({ disponivel: true, motivo: null, snapshotId: snapshot2Id, quinzena: '06-1', outraQuinzena: [] });
+    expect(res.body.data.cotados).toEqual([
+      { productId: ids.B, productName: nome('B'), quoteResponseId: quote2ResponseId },
+      { productId: ids.C, productName: nome('C'), quoteResponseId: quote2ResponseId },
+    ]);
+    expect(res.body.data.fixos).toEqual([expect.objectContaining({ productId: ids.A, elegivel: true, motivo: null, preco: 1.8425, moeda: 'USD', incoterm: 'CFR' })]);
+  });
+
+  testDbSkip('PO conjunta com so 1 dos 2 itens da cotacao: 409 com o nome do outro e nada reservado', async () => {
+    const res = await request(app)
+      .post(urlEnvio2())
+      .set('Cookie', cookies)
+      .send({ ...base, chaveEnvio: chave(), itens: [{ productId: ids.A, quantidadeKg: 1000 }], cotados: [{ productId: ids.B, quoteResponseId: quote2ResponseId }] });
+    expect(res.status, JSON.stringify(res.body)).toBe(409);
+    expect(res.body.message).toContain(nome('C'));
+    expect(await prisma.forecastPurchaseOrder.count({ where: { snapshotId: snapshot2Id } })).toBe(0);
+    expect((await prisma.quoteRequest.findUniqueOrThrow({ where: { id: quote2RequestId } })).purchaseOrderSentAt).toBeNull();
+  });
+
+  testDbSkip('PO conjunta com o grupo inteiro: 201, cotacao em PO enviada, cotados em "po" sem somar Qtd. final e fixo somado', async () => {
+    const res = await request(app)
+      .post(urlEnvio2())
+      .set('Cookie', cookies)
+      .send({
+        ...base,
+        chaveEnvio: chave(),
+        itens: [{ productId: ids.A, quantidadeKg: 20000 }],
+        cotados: [
+          { productId: ids.B, quoteResponseId: quote2ResponseId },
+          { productId: ids.C, quoteResponseId: quote2ResponseId },
+        ],
+      });
+    expect(res.status, JSON.stringify(res.body)).toBe(201);
+    expect(res.body.data.registro).toBe('ok');
+    expect((await prisma.quoteRequest.findUniqueOrThrow({ where: { id: quote2RequestId } })).purchaseOrderSentAt).not.toBeNull();
+    for (const [letra, kg] of [['B', 3000], ['C', 2000]] as const) {
+      const d = await decisao2(ids[letra]!);
+      expect(d!.status).toBe('po');
+      expect(Number(d!.finalKg)).toBe(kg);
+      expect(await prisma.forecastPurchaseOrder.count({ where: { snapshotId: snapshot2Id, productId: ids[letra]! } })).toBe(0);
+    }
+    const po = await prisma.forecastPurchaseOrder.findMany({ where: { snapshotId: snapshot2Id, productId: ids.A } });
+    expect(po).toHaveLength(1);
+    expect(po[0]!.status).toBe('enviada');
+    expect(Number((await decisao2(ids.A!))!.finalKg)).toBe(20000);
+
+    // depois do envio a consulta da proposta so mostra o motivo
+    const depois = await request(app).get(urlProposta()).set('Cookie', cookies);
+    expect(depois.body.data).toMatchObject({ disponivel: false, motivo: MENSAGEM_PO_JA_ENVIADA, cotados: [], fixos: [] });
   });
 });
