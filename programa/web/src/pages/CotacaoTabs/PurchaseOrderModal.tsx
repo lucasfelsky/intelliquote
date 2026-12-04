@@ -1,9 +1,23 @@
 import { useEffect, useRef, useState } from 'react';
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   messageOf,
   type ComparisonResult,
 } from '@/services/quoteResponses';
+import {
+  forecastPoDiretaErrorMessage,
+  forecastPoDiretaKeys,
+  getForecastPoConjuntaDaProposta,
+  novaChaveDeEnvio,
+  PO_ITENS_MAX,
+  postForecastPoPrecoFechado,
+  precisaDeChaveNova,
+  type ForecastPoCotado,
+  type ForecastPoDiretaEnviada,
+} from '@/services/forecastPoDireta';
+import { lerQuantidadePo } from '@/pages/Forecast/ForecastPoDiretaModal';
+import { avisosDeDivergencia } from '@/pages/Forecast/ForecastPoDiretaCotados';
+import PurchaseOrderPrecoFechado, { quantidadeInicialDoFixo } from './PurchaseOrderPrecoFechado';
 import {
   getPartnerPurchaseOrderRecipients,
   getPurchaseOrderRecipients,
@@ -28,14 +42,25 @@ function formatRecipient(contact: { name: string; email: string }): string {
 export type PurchaseOrderTarget = Pick<
   ComparisonResult,
   'quoteResponseId' | 'supplierId' | 'supplier' | 'creditSupportRequestId' | 'creditPartner' | 'partnerContact'
->;
+> &
+  // Moeda e incoterm da proposta: so para o aviso de divergencia com os itens de preco fechado (opcionais).
+  Partial<Pick<ComparisonResult, 'currency' | 'offeredIncoterm'>>;
+
+/** Resultado do envio conjunto (itens de preco fechado junto com a proposta): a Comparacao so usa para o texto do aviso. */
+export interface PoConjuntaEnviada {
+  /** Quantos itens de preco fechado foram na PO. */
+  precoFechado: number;
+  /** `pendente` = o e-mail saiu, mas o registro de algum item no Forecast ficou pendente. */
+  registro: 'ok' | 'pendente';
+}
 
 interface PurchaseOrderModalProps {
   target: PurchaseOrderTarget;
   requestCode: string;
   productName: string | null;
   onClose: () => void;
-  onSent: (target: PurchaseOrderTarget) => void;
+  // 2o argumento so no envio conjunto; o envio comum chama `onSent(target)` como sempre.
+  onSent: (target: PurchaseOrderTarget, conjunta?: PoConjuntaEnviada) => void;
   // PO a uma proposta que nao e a vencedora (o usuario ja confirmou no ComparacaoTab).
   nonWinner?: boolean;
 }
@@ -63,11 +88,55 @@ export function PurchaseOrderModal({
   const viaPartner = (target.creditSupportRequestId ?? 0) > 0;
   const supplierName = target.supplier?.name ?? `Fornecedor #${target.supplierId}`;
 
+  const qc = useQueryClient();
   const forwardersQuery = useQuery({
     queryKey: ['forwarders', { active: true }],
     queryFn: () => listForwarders({ active: true }),
   });
   const forwarders = forwardersQuery.data ?? [];
+
+  // PO conjunta pelo caminho inverso: so na vencedora direta. A consulta so esconde o bloco quando falha (404 de backend antigo,
+  // rede): o envio comum nunca depende dela. Sempre fresca.
+  const quoteResponseId = target.quoteResponseId ?? 0;
+  const conjuntaQuery = useQuery({
+    queryKey: forecastPoDiretaKeys.daProposta(quoteResponseId),
+    queryFn: () => getForecastPoConjuntaDaProposta(quoteResponseId),
+    enabled: !viaPartner && !nonWinner && quoteResponseId > 0,
+    retry: false,
+    refetchOnWindowFocus: false,
+    staleTime: 0,
+    gcTime: 0,
+  });
+  const conjunta = conjuntaQuery.data?.disponivel ? conjuntaQuery.data : null;
+  const [fixosMarcados, setFixosMarcados] = useState<ReadonlySet<number>>(() => new Set());
+  const [fixosQuantidades, setFixosQuantidades] = useState<Record<number, string>>({});
+  // So vale o marcado que ainda e elegivel na lista atual (o servidor revalida tudo no envio).
+  const fixosDoEnvio = (conjunta?.fixos ?? []).filter((f) => f.elegivel && fixosMarcados.has(f.productId));
+  const quantidadesDosFixos: Record<number, string> = Object.fromEntries(
+    (conjunta?.fixos ?? []).map((f) => [f.productId, fixosQuantidades[f.productId] ?? quantidadeInicialDoFixo(f.referenciaKg)]),
+  );
+  const leituras = fixosDoEnvio.map((f) => ({ fixo: f, lida: lerQuantidadePo(quantidadesDosFixos[f.productId] ?? '') }));
+  const quantidadesValidas = leituras.every((l) => l.lida.ok);
+  // O grupo da cotacao tambem conta no limite de itens da PO.
+  const vagas = Math.max(0, PO_ITENS_MAX - (conjunta?.cotados.length ?? 0) - fixosDoEnvio.length);
+  const avisosDosFixos =
+    fixosDoEnvio.length > 0
+      ? avisosDeDivergencia(
+          fixosDoEnvio.map((f) => ({ moeda: f.moeda, incoterm: f.incoterm })),
+          // A proposta (moeda/incoterm dela) entra na comparacao no lugar do "cotado" do modal do Forecast.
+          [{ moeda: target.currency ?? null, incoterm: target.offeredIncoterm ?? null } as unknown as ForecastPoCotado],
+        )
+      : [];
+  // Uma chave por TENTATIVA do envio conjunto: repetir a mesma (rede caiu, duplo clique) nunca envia duas vezes.
+  const chaveRef = useRef(novaChaveDeEnvio());
+  function alternarFixo(productId: number) {
+    setFixosMarcados((atual) => {
+      const novo = new Set(atual);
+      if (novo.has(productId)) novo.delete(productId);
+      else novo.add(productId);
+      return novo;
+    });
+  }
 
   // Lista informativa de quem recebe a PO (Para/Cc); o backend resolve os mesmos destinatarios
   // sozinho no envio, entao um erro aqui NAO bloqueia o botao.
@@ -130,8 +199,10 @@ export function PurchaseOrderModal({
   const forwarderInfoLength = poForwarderInfo.trim().length;
   const forwarderInfoTooLong = forwarderInfoLength > MAX_FORWARDER_INFO_LENGTH;
 
+  // `viaConjunta` = ha item de preco fechado marcado: o envio sai pela PO conjunta do Forecast (o backend revalida tudo).
+  // Sem nada marcado o envio e o de sempre (rota da proposta, corpo identico).
   const poSendMutation = useMutation({
-    mutationFn: () => {
+    mutationFn: async (viaConjunta: boolean): Promise<ForecastPoDiretaEnviada | null> => {
       const payload = {
         subject: poSubject,
         message: poMessage,
@@ -139,15 +210,51 @@ export function PurchaseOrderModal({
         ...(forwarderId !== null ? { forwarderId } : {}),
         ...corpoDosAnexosDaPo(anexos),
       };
+      if (viaConjunta) {
+        if (!conjunta || conjunta.snapshotId === null) throw new Error('Consulta da PO conjunta indisponível.');
+        if (!quantidadesValidas) throw new Error('Corrija as quantidades.');
+        // Quantidade e preco dos itens da COTACAO nunca viajam (so produto + proposta); o preco dos fixos sai do cadastro no backend.
+        return postForecastPoPrecoFechado(conjunta.snapshotId, {
+          itens: leituras.map(({ fixo, lida }) => ({ productId: fixo.productId, quantidadeKg: lida.ok ? lida.valor : 0 })),
+          cotados: conjunta.cotados.map((c) => ({ productId: c.productId, quoteResponseId: c.quoteResponseId })),
+          chaveEnvio: chaveRef.current,
+          ...payload,
+        });
+      }
       // PR4b: vencedora via parceiro -> a PO vai ao parceiro (rota do encaminhamento).
       if (viaPartner && target.creditSupportRequestId) {
-        return sendPurchaseOrderToPartner(target.creditSupportRequestId, payload);
+        await sendPurchaseOrderToPartner(target.creditSupportRequestId, payload);
+        return null;
       }
       if (!target.quoteResponseId) throw new Error('Proposta sem ID.');
-      return sendPurchaseOrder(target.quoteResponseId, nonWinner ? { ...payload, nonWinner: true } : payload);
+      await sendPurchaseOrder(target.quoteResponseId, nonWinner ? { ...payload, nonWinner: true } : payload);
+      return null;
     },
-    onSuccess: () => onSent(target),
-    onError: (err) => setPoModalError(messageOf(err)),
+    onSuccess: (resultado) => {
+      if (!resultado) {
+        onSent(target);
+        return;
+      }
+      // A cotacao passou a "PO enviada" e os itens do Forecast mudaram de status: as telas dependentes recarregam.
+      void qc.invalidateQueries({ queryKey: ['quote-requests'] });
+      for (const id of new Set((resultado.cotados ?? []).map((c) => c.quoteRequestId))) {
+        void qc.invalidateQueries({ queryKey: ['quote-request', id] });
+      }
+      void qc.invalidateQueries({ queryKey: ['forecast', 'decisoes'] });
+      void qc.invalidateQueries({ queryKey: forecastPoDiretaKeys.cotadosTodos });
+      void qc.invalidateQueries({ queryKey: forecastPoDiretaKeys.daProposta(quoteResponseId) });
+      onSent(target, { precoFechado: resultado.itens.length, registro: resultado.registro });
+    },
+    onError: (err, viaConjunta) => {
+      if (!viaConjunta) {
+        setPoModalError(messageOf(err));
+        return;
+      }
+      // Servidor respondeu e a PO nao ficou valendo (400/409/502): a proxima tentativa e outro envio (chave nova). Rede ou 500: a PO
+      // pode ter saido, entao a chave fica para o servidor reconhecer a repeticao.
+      if (precisaDeChaveNova(err)) chaveRef.current = novaChaveDeEnvio();
+      setPoModalError(forecastPoDiretaErrorMessage(err));
+    },
   });
 
   // Queda ERRADA (fora do campo de anexo) nao pode abrir o PDF no navegador e tirar a pessoa do formulario: so o recipiente.
@@ -215,6 +322,19 @@ export function PurchaseOrderModal({
             </div>
           )}
         </div>
+
+        {conjuntaQuery.data && (
+          <PurchaseOrderPrecoFechado
+            dados={conjuntaQuery.data}
+            marcados={fixosMarcados}
+            quantidades={quantidadesDosFixos}
+            onAlternar={alternarFixo}
+            onQuantidade={(productId, texto) => setFixosQuantidades((q) => ({ ...q, [productId]: texto }))}
+            desabilitado={poSendMutation.isPending}
+            vagas={vagas}
+            avisos={avisosDosFixos}
+          />
+        )}
 
         <div className="cmp-campo">
           <label className="field-label" htmlFor="poSubject">
@@ -329,9 +449,10 @@ export function PurchaseOrderModal({
             !poSubject.trim() ||
             anexos.length === 0 ||
             !poForwarderInfo.trim() ||
-            forwarderInfoTooLong
+            forwarderInfoTooLong ||
+            !quantidadesValidas
           }
-          onClick={() => poSendMutation.mutate()}
+          onClick={() => poSendMutation.mutate(fixosDoEnvio.length > 0)}
         >
           <Icon name="file-text" size={16} strokeWidth={1.9} />
           {poSendMutation.isPending ? 'Enviando…' : 'Enviar Ordem de Compra'}

@@ -44,6 +44,14 @@ vi.mock('@/services/forwarders', async (importOriginal) => ({
   listForwarders: vi.fn().mockResolvedValue([]),
 }));
 
+// PO conjunta pelo caminho inverso: sem bloco por padrao (null); o caso do aviso escolhe a resposta.
+vi.mock('@/services/forecastPoDireta', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/services/forecastPoDireta')>()),
+  getForecastPoConjuntaDaProposta: vi.fn().mockResolvedValue(null),
+  postForecastPoPrecoFechado: vi.fn(),
+}));
+
+import { getForecastPoConjuntaDaProposta, postForecastPoPrecoFechado } from '@/services/forecastPoDireta';
 import {
   approveAward,
   listComparisons,
@@ -1673,6 +1681,7 @@ describe('ComparacaoTab - Ordem de Compra para proposta nao vencedora', () => {
       comparisonId: 1,
     });
     vi.mocked(sendPurchaseOrder).mockReset().mockResolvedValue({ status: 'sent', to: 'x@beta.com', cc: [] });
+    vi.mocked(getForecastPoConjuntaDaProposta).mockReset().mockResolvedValue(null);
   });
 
   async function sendFromOpenModal(container: HTMLElement) {
@@ -1742,6 +1751,53 @@ describe('ComparacaoTab - Ordem de Compra para proposta nao vencedora', () => {
     await waitFor(() => expect(sendPurchaseOrder).toHaveBeenCalledTimes(1));
     expect(vi.mocked(sendPurchaseOrder).mock.calls[0]![1].nonWinner).toBeUndefined();
     expect(controls.confirm).not.toHaveBeenCalled();
+  });
+
+  // PO conjunta (itens de preco fechado do mesmo fornecedor): o aviso diz quantos foram e, se pendente, manda conferir o Forecast.
+  describe.each([
+    ['ok', 'Ordem de Compra enviada ao fornecedor com 1 item de preço fechado.'],
+    ['pendente', 'Ordem de Compra enviada ao fornecedor com 1 item de preço fechado. O e-mail saiu, mas o registro de algum item no Forecast ficou pendente: confira o Relatório de compras.'],
+  ] as const)('PO conjunta com registro %s', (registro, texto) => {
+    it('aviso da Comparacao e modal de avaliacao como na PO comum', async () => {
+      vi.mocked(getForecastPoConjuntaDaProposta).mockResolvedValue({
+        disponivel: true,
+        motivo: null,
+        snapshotId: 7,
+        quinzena: '12-1',
+        fornecedor: 'ACME Ltda',
+        cotados: [{ productId: 2, productName: 'PRODUTO COTADO', quoteResponseId: 42 }],
+        outraQuinzena: [],
+        fixos: [
+          { productId: 1, nome: 'PRODUTO FIXO', elegivel: true, motivo: null, referenciaKg: 20000, origem: 'sugerida', preco: 2.5, moeda: 'USD', incoterm: 'FOB', validoAte: '2099-12-31' },
+        ],
+      });
+      vi.mocked(postForecastPoPrecoFechado).mockReset().mockResolvedValue({
+        purchaseOrderId: 900,
+        purchaseOrderIds: [900],
+        itens: [{ productId: 1, purchaseOrderId: 900, qtdFinalKg: 20000, statusDaDecisao: 'po' }],
+        cotados: [{ productId: 2, quoteRequestId: 99, requestCode: 'COT-TESTE-99', registro: 'ok' }],
+        jaEnviada: false,
+        registro,
+        qtdFinalKg: 20000,
+        statusDaDecisao: 'po',
+        fornecedor: 'ACME Ltda',
+        para: 'john@acme.com',
+        copia: [],
+      });
+      const { container, findByText } = renderOpenTab();
+      const winnerRow = (await findByText('ACME Ltda')).closest('.cmp-row') as HTMLElement;
+      fireEvent.click(within(winnerRow).getByRole('button', { name: 'Enviar Ordem de Compra' }));
+      await waitFor(() => expect(container.querySelectorAll('dialog').length).toBe(3));
+      const poScope = within(container.querySelectorAll('dialog')[1] as HTMLDialogElement);
+      fireEvent.click(await poScope.findByLabelText('Incluir PRODUTO FIXO na PO'));
+      await sendFromOpenModal(container);
+
+      await waitFor(() => expect(postForecastPoPrecoFechado).toHaveBeenCalledTimes(1));
+      expect(sendPurchaseOrder).not.toHaveBeenCalled();
+      expect(await findByText(texto)).toBeTruthy();
+      // o fluxo da vencedora segue: o modal de avaliacao abre como na PO comum
+      await waitFor(() => expect((container.querySelectorAll('dialog')[1] as HTMLDialogElement).open).toBe(true));
+    });
   });
 
   it('"Fora do ranking": proposta direta tem o botao discreto; via parceiro nao', async () => {

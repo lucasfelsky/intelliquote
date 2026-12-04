@@ -285,6 +285,14 @@ router.get(
   ForecastController.getPoPrecoFechadoCotadosElegiveis,
 );
 
+// PO conjunta pelo caminho inverso (a partir da proposta vencedora da Comparacao): so leitura, admin/comprador. O envio usa o POST abaixo.
+router.get(
+  '/forecast/po-preco-fechado/proposta/:quoteResponseId',
+  requireAuth,
+  allowRoles(['admin', 'comprador']),
+  ForecastController.getPoConjuntaDaProposta,
+);
+
 // PO direta de item de preco fechado (sem cotacao): admin/comprador. Corpo com o PDF em base64 (parser proprio no app.ts).
 router.post(
   '/forecast/snapshots/:id/po-preco-fechado',

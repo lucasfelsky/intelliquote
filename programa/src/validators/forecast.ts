@@ -1155,6 +1155,11 @@ export const forecastPoCotadosElegiveisQuerySchema = z.object({
     .pipe(z.array(idDaQuery('Produto inválido.')).min(1, 'Produto inválido.').max(FORECAST_PO_ITENS_MAX, 'Produto inválido.')),
 });
 
+// Consulta da PO conjunta pela Comparacao: a proposta (QuoteResponse) vencedora aberta no modal da PO.
+export const forecastPoPropostaParamsSchema = z.object({
+  quoteResponseId: idDaQuery('Proposta inválida.'),
+});
+
 // Preco fechado do produto (PUT): valor por kg (ate 4 casas) + moeda + incoterm + validade, tudo obrigatorio; ou `limpar: true`
 // (sozinho) para remover o preco. Chave desconhecida = 400. So admin e comprador (rota).
 export const forecastPrecoFechadoPutSchema = z

@@ -32,6 +32,7 @@ import {
   forecastPoCotadosElegiveisQuerySchema,
   forecastPoCotadosQuerySchema,
   forecastPoPrecoFechadoSchema,
+  forecastPoPropostaParamsSchema,
   forecastPrecoFechadoPutSchema,
   forecastRascunhoCotacaoPutSchema,
   forecastVinculoCotacaoParamsSchema,
@@ -545,6 +546,18 @@ export class ForecastController {
       }
       const { productIds } = forecastPoCotadosElegiveisQuerySchema.parse({ productIds: req.query.productIds });
       const data = await ForecastPoDiretaService.cotadosElegiveis(id, [...new Set(productIds)]);
+      return res.status(200).json({ data });
+    } catch (error) {
+      return sendError(res, error);
+    }
+  }
+
+  // PO conjunta pelo caminho inverso: a partir da proposta vencedora da Comparacao, os itens de preco fechado do mesmo fornecedor
+  // que podem ir junto (e o grupo cotado que viaja no envio). So leitura; admin/comprador (rota).
+  static async getPoConjuntaDaProposta(req: Request, res: Response): Promise<Response> {
+    try {
+      const { quoteResponseId } = forecastPoPropostaParamsSchema.parse({ quoteResponseId: req.params.quoteResponseId });
+      const data = await ForecastPoDiretaService.poConjuntaDaProposta(quoteResponseId);
       return res.status(200).json({ data });
     } catch (error) {
       return sendError(res, error);

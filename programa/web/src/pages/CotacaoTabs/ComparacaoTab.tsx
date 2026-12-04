@@ -27,7 +27,7 @@ import { Modal } from '@/components/Modal';
 import { Icon } from '@/components/icons';
 import { InfoPopover } from '@/components/InfoPopover';
 import { SupplierNotes } from '@/components/SupplierNotes';
-import { PurchaseOrderModal, type PurchaseOrderTarget } from './PurchaseOrderModal';
+import { PurchaseOrderModal, type PoConjuntaEnviada, type PurchaseOrderTarget } from './PurchaseOrderModal';
 import { ComparacaoPorItem } from './ComparacaoPorItem';
 import type { ItemDaCotacao } from './comparacaoPorItemHelpers';
 
@@ -438,7 +438,7 @@ export function ComparacaoTab({
     openPoModal(r, true);
   }
 
-  function handlePoSent(target: PurchaseOrderTarget) {
+  function handlePoSent(target: PurchaseOrderTarget, conjunta?: PoConjuntaEnviada) {
     if (poNonWinner) {
       // Sem modal de avaliacao/conclusao: a cotacao segue com a vencedora atual.
       setFeedback({ kind: 'ok', text: 'Ordem de Compra enviada ao fornecedor (proposta não vencedora).' });
@@ -449,9 +449,15 @@ export function ComparacaoTab({
     const toPartner = isViaPartner(target);
     setFeedback({
       kind: 'ok',
-      text: toPartner
-        ? 'Ordem de Compra enviada ao parceiro de crédito.'
-        : 'Ordem de Compra enviada ao fornecedor.',
+      text: conjunta
+        ? `Ordem de Compra enviada ao fornecedor com ${conjunta.precoFechado} ${conjunta.precoFechado === 1 ? 'item' : 'itens'} de preço fechado.${
+            conjunta.registro === 'pendente'
+              ? ' O e-mail saiu, mas o registro de algum item no Forecast ficou pendente: confira o Relatório de compras.'
+              : ''
+          }`
+        : toPartner
+          ? 'Ordem de Compra enviada ao parceiro de crédito.'
+          : 'Ordem de Compra enviada ao fornecedor.',
     });
     // O painel Credit Support mostra "PO enviada" (derivado do MailLog).
     if (toPartner) void qc.invalidateQueries({ queryKey: creditSupportQueryKey(quoteRequestId) });

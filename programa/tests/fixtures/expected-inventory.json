@@ -331,6 +331,7 @@
     "GET /forecast/commercial-demands",
     "GET /forecast/equivalence-groups",
     "GET /forecast/lead-time-events",
+    "GET /forecast/po-preco-fechado/proposta/:quoteResponseId",
     "GET /forecast/products",
     "GET /forecast/products/:id/embalagens",
     "GET /forecast/products/:id/ultimo-preco",

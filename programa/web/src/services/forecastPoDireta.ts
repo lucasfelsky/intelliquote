@@ -13,6 +13,8 @@ export const forecastPoDiretaKeys = {
     ['forecast', 'po-cotados', snapshotId, [...productIds].sort((a, b) => a - b).join(',')] as const,
   /** Prefixo de todas as consultas de cotados (para invalidar depois de um envio). */
   cotadosTodos: ['forecast', 'po-cotados'] as const,
+  /** PO conjunta pelo caminho inverso: o que mais pode ir junto na PO da proposta vencedora da Comparacao. */
+  daProposta: (quoteResponseId: number) => ['forecast', 'po-proposta', quoteResponseId] as const,
 };
 
 /** Maximo de itens num envio (espelha FORECAST_PO_ITENS_MAX do backend). */
@@ -80,6 +82,56 @@ export async function getForecastPoCotadosElegiveis(snapshotId: number, productI
   );
   // Resposta sem `cotados` (backend antigo ou GET generico) vale lista vazia: o bloco simplesmente nao aparece.
   return { fornecedor: r?.data?.fornecedor ?? '', cotados: Array.isArray(r?.data?.cotados) ? r.data.cotados : [] };
+}
+
+/** Item de preco fechado oferecido na PO da proposta (preco do CADASTRO so para conferencia: nunca viaja no envio). */
+export interface ForecastPoFixoDaProposta {
+  productId: number;
+  nome: string;
+  elegivel: boolean;
+  /** Por que nao pode entrar (nulo quando elegivel). */
+  motivo: string | null;
+  /** Quantidade que pre-preenche o campo (kg): analise do Forecast quando existe, senao a sugerida. */
+  referenciaKg: number;
+  origem: 'analise' | 'sugerida';
+  preco: number | null;
+  moeda: string | null;
+  incoterm: string | null;
+  validoAte: string | null;
+}
+
+/** Resposta de `GET /v1/forecast/po-preco-fechado/proposta/:quoteResponseId` (PO conjunta aberta pela Comparacao). */
+export interface ForecastPoConjuntaDaProposta {
+  /** `false` = o modal nao mostra o bloco (so o `motivo`, quando ha). */
+  disponivel: boolean;
+  motivo: string | null;
+  snapshotId: number | null;
+  /** Rotulo da quinzena (ex.: 12-1). */
+  quinzena: string | null;
+  fornecedor: string;
+  /** Grupo da cotacao que viaja junto no envio (so `productId` e `quoteResponseId`). */
+  cotados: Array<{ productId: number; productName: string; quoteResponseId: number }>;
+  /** Itens da cotacao em OUTRA quinzena: ficam como "PO enviada" junto (so aviso). */
+  outraQuinzena: Array<{ productId: number; nome: string; snapshotId: number }>;
+  fixos: ForecastPoFixoDaProposta[];
+}
+
+/** Erro (404 de backend antigo, rede) = o chamador esconde o bloco e o envio segue pela Comparacao normal. */
+export async function getForecastPoConjuntaDaProposta(quoteResponseId: number): Promise<ForecastPoConjuntaDaProposta | null> {
+  const r = await api.get<{ data?: Partial<ForecastPoConjuntaDaProposta> }>(`/v1/forecast/po-preco-fechado/proposta/${quoteResponseId}`);
+  const d = r?.data;
+  // Resposta sem o formato esperado (GET generico/backend antigo) = sem bloco.
+  if (!d || typeof d.disponivel !== 'boolean') return null;
+  return {
+    disponivel: d.disponivel,
+    motivo: d.motivo ?? null,
+    snapshotId: d.snapshotId ?? null,
+    quinzena: d.quinzena ?? null,
+    fornecedor: d.fornecedor ?? '',
+    cotados: Array.isArray(d.cotados) ? d.cotados : [],
+    outraQuinzena: Array.isArray(d.outraQuinzena) ? d.outraQuinzena : [],
+    fixos: Array.isArray(d.fixos) ? d.fixos : [],
+  };
 }
 
 /**
