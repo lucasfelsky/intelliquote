@@ -144,14 +144,18 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
   }, [buscaCompacta, buscaAberta]);
 
   // Voltar da pagina do item (aba Painel, Alt+seta esquerda, historico): o foco retorna ao link do item de origem; se o filtro o escondeu, a regiao da grade.
+  // Quem rola e foca o link e a propria grade (`focarLinha`): com a janela virtual a linha do item nem existe no DOM no 1o render. Aqui sobra o fallback.
   const secao = useRef<HTMLElement>(null);
+  // `origemInicial` e consumida uma vez: a grade da pagina remonta ao abrir/fechar a tela cheia e releria a origem (roubaria o foco do botao).
+  const [origemInicial, setOrigemInicial] = useState(() => origemDoItem.current);
   useEffect(() => {
     const origem = origemDoItem.current;
     origemDoItem.current = null;
+    setOrigemInicial(null);
     if (!origem || origem.quinzena !== detail.id || !secao.current) return;
-    const links = Array.from(secao.current.querySelectorAll<HTMLAnchorElement>('a.fc-item'));
-    const alvo = links.find((a) => a.pathname === `/forecast/item/${origem.linha}`) ?? secao.current.querySelector<HTMLElement>('.fc-scroll');
-    alvo?.focus();
+    if (visiveis.some((l) => l.linha === origem.linha)) return;
+    secao.current.querySelector<HTMLElement>('.fc-scroll')?.focus();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [origemDoItem, detail.id]);
 
   const atualizarUrl = useCallback(
@@ -432,6 +436,11 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
             legenda={`Forecast da quinzena ${detail.label}: ${visiveis.length} de ${detail.linhas.length} produtos`}
             mensagemVazia={mensagemVazia}
             statusPorLinha={statusPorLinha}
+            focarLinha={
+              origemInicial && origemInicial.quinzena === detail.id && visiveis.some((l) => l.linha === origemInicial.linha)
+                ? origemInicial.linha
+                : null
+            }
           />
         )}
       </section>

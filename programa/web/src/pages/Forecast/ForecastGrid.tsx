@@ -1,4 +1,4 @@
-import { memo, useMemo, type CSSProperties, type Ref } from 'react';
+import { memo, useCallback, useMemo, useRef, type CSSProperties, type MutableRefObject, type ReactNode, type Ref } from 'react';
 import { Link } from 'react-router-dom';
 import type { ForecastDivergencia, ForecastLinha, ForecastStatus } from '@/services/forecast';
 import type { StatusDoPainel } from './forecastTrackingRegras';
@@ -6,6 +6,7 @@ import { descreverDivergencia, GRUPOS, motivoSemSugestao, seloPendenteTexto, STA
 import { Icon } from '@/components/icons';
 import { semVendaHa6Meses } from './forecastSemVenda';
 import { LARGURA_N_COMPACTA, larguraItemCompacta, LINHAS_ANIMADAS } from './forecastTelaCheia';
+import { ESTILO_SCROLL_JANELADO, useJanelaDeLinhas } from './useJanelaDeLinhas';
 
 /** `normal` = a grade da pagina; `compacta` = a da tela cheia (fonte menor, colunas estreitas, sem a fonte no subtitulo do item). */
 export type DensidadeDaGrade = 'normal' | 'compacta';
@@ -27,7 +28,7 @@ interface RowProps {
   statusClasse: ForecastStatus;
   statusRotulo: string;
   densidade: DensidadeDaGrade;
-  /** Posicao da linha na lista (so a grade compacta usa: atraso da cascata de entrada). */
+  /** Indice ABSOLUTO da linha na lista (a cascata de entrada da grade compacta e o `aria-rowindex` dependem dele, nao da posicao na janela). */
   ordem: number;
 }
 
@@ -43,6 +44,8 @@ const Row = memo(function Row({ linha, colunas, inicios, divergencias, buscaDoIt
     <tr
       className={animada ? 'fc-row fctc-linha' : 'fc-row'}
       style={animada ? ({ '--k': Math.min(ordem, 22) } as CSSProperties) : undefined}
+      aria-rowindex={ordem + 3}
+      data-linha={linha.linha}
     >
       <td className="fc-cell fc-fixa fc-fixa--n">{compacta ? <span className="fctc-cel">{linha.n ?? ''}</span> : (linha.n ?? '')}</td>
       <td className={`fc-cell fc-fixa fc-fixa--item fc-status--${statusClasse}`}>
@@ -131,6 +134,8 @@ interface Props {
   refRolagem?: Ref<HTMLDivElement>;
   /** Compacta: liga a cascata de entrada das linhas (`fctc-anim` no tbody). */
   animarLinhas?: boolean;
+  /** Retorno da pagina do item (so ao montar): `linha.linha` que recebe rolagem e foco. Nulo/ausente = nenhuma. */
+  focarLinha?: number | null;
 }
 
 export default function ForecastGrid({
@@ -148,8 +153,21 @@ export default function ForecastGrid({
   larguraItem = larguraItemCompacta(false),
   refRolagem,
   animarLinhas = false,
+  focarLinha = null,
 }: Props) {
   const compacta = densidade === 'compacta';
+  // Janela virtual: so as linhas perto da area visivel existem no DOM (as demais viram `<tr>` espacadoras). Sem medida, tudo montado.
+  const rolagem = useRef<HTMLDivElement>(null);
+  const aoMontarRolagem = useCallback(
+    (el: HTMLDivElement | null) => {
+      (rolagem as MutableRefObject<HTMLDivElement | null>).current = el;
+      if (typeof refRolagem === 'function') refRolagem(el);
+      else if (refRolagem) (refRolagem as MutableRefObject<HTMLDivElement | null>).current = el;
+    },
+    [refRolagem],
+  );
+  const chaves = useMemo(() => linhas.map((l) => l.linha), [linhas]);
+  const janela = useJanelaDeLinhas({ refRolagem: rolagem, total: linhas.length, densidade, escala, chaves, focarLinha });
   // Colunas vizinhas do mesmo grupo viram uma faixa so no cabecalho.
   const faixas = useMemo(() => {
     const lista: Array<{ grupo: GrupoId; span: number }> = [];
@@ -163,7 +181,11 @@ export default function ForecastGrid({
   const inicios = useMemo(() => colunas.map((c, i) => i > 0 && colunas[i - 1]?.grupo !== c.grupo), [colunas]);
 
   const tabela = (
-    <table className="fc-grid" style={compacta ? { width: escala < 1 && larguraTabela ? larguraTabela : '100%' } : undefined}>
+    <table
+      className="fc-grid"
+      style={compacta ? { width: escala < 1 && larguraTabela ? larguraTabela : '100%' } : undefined}
+      aria-rowcount={linhas.length + 2}
+    >
       <caption className="sr-only">{legenda}</caption>
       <colgroup>
         {compacta ? <col style={{ width: LARGURA_N_COMPACTA }} /> : <col style={{ width: 44 }} />}
@@ -174,7 +196,7 @@ export default function ForecastGrid({
         ))}
       </colgroup>
       <thead>
-        <tr className="fc-faixas">
+        <tr className="fc-faixas" aria-rowindex={1}>
           <th className="fc-fixa fc-fixa--n" scope="col" rowSpan={2}>
             Nº
           </th>
@@ -193,7 +215,7 @@ export default function ForecastGrid({
             </th>
           ))}
         </tr>
-        <tr className="fc-rotulos">
+        <tr className="fc-rotulos" aria-rowindex={2}>
           {colunas.map((c, i) => (
             <th
               key={c.id}
@@ -231,22 +253,36 @@ export default function ForecastGrid({
             </td>
           </tr>
         ) : (
-          linhas.map((linha, ordem) => {
-            const status = statusPorLinha?.get(linha.linha);
-            return (
-              <Row
-                key={linha.linha}
-                linha={linha}
-                colunas={colunas}
-                inicios={inicios}
-                divergencias={divergencias}
-                buscaDoItem={buscaDoItem}
-                statusClasse={status?.classe ?? linha.status}
-                statusRotulo={status?.rotulo ?? STATUS_ROTULO[linha.status]}
-                densidade={densidade}
-                ordem={ordem}
-              />
-            );
+          janela.trechos.flatMap((trecho, t): ReactNode[] => {
+            if (trecho.tipo === 'espaco') {
+              // Espacadora: leva a altura das linhas puladas (px CSS, dentro do zoom); a 2a, quando houver, so acerta a paridade da zebra.
+              return Array.from({ length: trecho.qtd }, (_, q) => (
+                <tr key={`espaco-${t}-${q}`} aria-hidden="true" className="fc-espaco">
+                  <td colSpan={colunas.length + 2} style={{ height: q === 0 ? trecho.linhas * janela.passoCss : 0, padding: 0, border: 0 }} />
+                </tr>
+              ));
+            }
+            const montadas: ReactNode[] = [];
+            for (let ordem = trecho.de; ordem < trecho.ate; ordem += 1) {
+              const linha = linhas[ordem];
+              if (!linha) continue;
+              const status = statusPorLinha?.get(linha.linha);
+              montadas.push(
+                <Row
+                  key={linha.linha}
+                  linha={linha}
+                  colunas={colunas}
+                  inicios={inicios}
+                  divergencias={divergencias}
+                  buscaDoItem={buscaDoItem}
+                  statusClasse={status?.classe ?? linha.status}
+                  statusRotulo={status?.rotulo ?? STATUS_ROTULO[linha.status]}
+                  densidade={densidade}
+                  ordem={ordem}
+                />,
+              );
+            }
+            return montadas;
           })
         )}
       </tbody>
@@ -254,7 +290,14 @@ export default function ForecastGrid({
   );
 
   return (
-    <div ref={refRolagem} className="fc-scroll" tabIndex={0} role="region" aria-label={rotuloRegiao}>
+    <div
+      ref={aoMontarRolagem}
+      className="fc-scroll"
+      tabIndex={0}
+      role="region"
+      aria-label={rotuloRegiao}
+      style={janela.janelada ? ESTILO_SCROLL_JANELADO : undefined}
+    >
       {compacta ? (
         <div className="fctc-zoom" style={{ zoom: String(escala) }}>
           {tabela}
