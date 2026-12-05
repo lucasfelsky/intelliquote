@@ -7,6 +7,7 @@ function forwarder(overrides: Partial<Forwarder> = {}): Forwarder {
     companyName: 'Global Cargo',
     address: null,
     website: null,
+    internalReference: null,
     notes: null,
     isActive: true,
     isDefault: false,
@@ -56,5 +57,13 @@ describe('formatForwarderInfo', () => {
     );
     expect(text).not.toContain('secreta');
     expect(text).not.toContain('global.example.com');
+  });
+
+  it('internalReference nao aparece no texto (vai no e-mail da PO)', () => {
+    const text = formatForwarderInfo(
+      forwarder({ address: 'Rua A', internalReference: 'REF-INTERNA-SENTINELA' }),
+    );
+    expect(text).not.toContain('REF-INTERNA-SENTINELA');
+    expect(text).toBe('Global Cargo\nRua A');
   });
 });

@@ -68,6 +68,7 @@ function forwarderRow(overrides: Record<string, unknown> = {}) {
     companyName: 'Global Cargo',
     address: 'Rua A, 10',
     website: null,
+    internalReference: null,
     notes: null,
     isActive: true,
     isDefault: false,
@@ -217,6 +218,7 @@ describe('/api/v1/forwarders', () => {
     ['companyName com 201 chars', { companyName: 'x'.repeat(201) }],
     ['address com 501 chars', { address: 'x'.repeat(501) }],
     ['notes com 2001 chars', { notes: 'x'.repeat(2001) }],
+    ['internalReference com 501 chars', { internalReference: 'x'.repeat(501) }],
     ['website javascript:', { website: 'javascript:alert(1)' }],
     ['website ftp:', { website: 'ftp://x' }],
     ['contacts vazio', { contacts: [] }],
@@ -283,6 +285,98 @@ describe('/api/v1/forwarders', () => {
       action: 'create',
       performedById: 7,
     });
+  });
+
+  it('POST grava internalReference de 500 chars; vazio e ausente viram null', async () => {
+    const cookie = await loginAs('admin');
+
+    const cheio = await request(app)
+      .post('/api/v1/forwarders')
+      .set('Cookie', cookie)
+      .send({ ...validBody, internalReference: 'x'.repeat(500) });
+    expect(cheio.status).toBe(201);
+    expect(tx.forwarder.create.mock.calls[0][0].data.internalReference).toHaveLength(500);
+
+    const vazio = await request(app)
+      .post('/api/v1/forwarders')
+      .set('Cookie', cookie)
+      .send({ ...validBody, internalReference: '' });
+    expect(vazio.status).toBe(201);
+    expect(tx.forwarder.create.mock.calls[1][0].data.internalReference).toBeNull();
+
+    const ausente = await request(app)
+      .post('/api/v1/forwarders')
+      .set('Cookie', cookie)
+      .send(validBody);
+    expect(ausente.status).toBe(201);
+    expect(tx.forwarder.create.mock.calls[2][0].data.internalReference).toBeNull();
+  });
+
+  it('GET lista inclui internalReference no shape publico', async () => {
+    const cookie = await loginAs('viewer');
+    prismaMock.forwarder.findMany.mockResolvedValue([
+      forwarderRow({ internalReference: 'Aereo / carga perigosa / Santos' }),
+    ]);
+
+    const res = await request(app).get('/api/v1/forwarders').set('Cookie', cookie);
+
+    expect(res.status).toBe(200);
+    expect(res.body[0].internalReference).toBe('Aereo / carga perigosa / Santos');
+  });
+
+  it('PUT sem internalReference nao toca na coluna (front antigo nao apaga)', async () => {
+    const cookie = await loginAs('admin');
+    tx.forwarder.findFirst.mockResolvedValue(
+      forwarderRow({ internalReference: 'Maritimo / Itajai' }),
+    );
+
+    const res = await request(app)
+      .put('/api/v1/forwarders/5')
+      .set('Cookie', cookie)
+      .send({ notes: 'x' });
+
+    expect(res.status).toBe(200);
+    expect(tx.forwarder.update.mock.calls[0][0].data).not.toHaveProperty('internalReference');
+  });
+
+  it.each([
+    ['null', null],
+    ['string vazia', ''],
+  ])('PUT com internalReference %s grava null', async (_label, value) => {
+    const cookie = await loginAs('admin');
+    tx.forwarder.findFirst.mockResolvedValue(
+      forwarderRow({ internalReference: 'Maritimo / Itajai' }),
+    );
+
+    const res = await request(app)
+      .put('/api/v1/forwarders/5')
+      .set('Cookie', cookie)
+      .send({ internalReference: value });
+
+    expect(res.status).toBe(200);
+    expect(tx.forwarder.update.mock.calls[0][0].data.internalReference).toBeNull();
+  });
+
+  it('PUT com internalReference grava, responde e audita antes/depois', async () => {
+    const cookie = await loginAs('admin');
+    tx.forwarder.findFirst.mockResolvedValue(forwarderRow({ internalReference: null }));
+    tx.forwarder.update.mockResolvedValue(
+      forwarderRow({ internalReference: 'Aereo / carga perigosa / Santos' }),
+    );
+
+    const res = await request(app)
+      .put('/api/v1/forwarders/5')
+      .set('Cookie', cookie)
+      .send({ internalReference: 'Aereo / carga perigosa / Santos' });
+
+    expect(res.status).toBe(200);
+    expect(tx.forwarder.update.mock.calls[0][0].data.internalReference).toBe(
+      'Aereo / carga perigosa / Santos',
+    );
+    expect(res.body.internalReference).toBe('Aereo / carga perigosa / Santos');
+    const audit = tx.auditLog.create.mock.calls[0][0].data;
+    expect(audit.beforeData).toMatchObject({ internalReference: null });
+    expect(audit.afterData).toMatchObject({ internalReference: 'Aereo / carga perigosa / Santos' });
   });
 
   it('POST com nome duplicado retorna 409; lock ANTES do check de nome', async () => {

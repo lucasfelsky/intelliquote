@@ -12,6 +12,7 @@ export interface Forwarder {
   companyName: string;
   address: string | null;
   website: string | null;
+  internalReference: string | null;
   notes: string | null;
   isActive: boolean;
   isDefault: boolean;
@@ -32,6 +33,7 @@ export interface ForwarderInput {
   companyName: string;
   address?: string | null;
   website?: string | null;
+  internalReference?: string | null;
   notes?: string | null;
   isActive?: boolean;
   isDefault?: boolean;
@@ -58,7 +60,7 @@ export function deleteForwarder(id: number): Promise<{ id: number }> {
 
 // Texto que PREENCHE o campo "Contato do despachante" do envio da PO (continua editavel).
 // Uma linha por item: empresa, endereco e um contato por linha ("nome · e-mail · telefone",
-// omitindo partes vazias). `notes` (uso interno) e `website` ficam de fora.
+// omitindo partes vazias). `notes`, `internalReference` (uso interno) e `website` ficam de fora.
 export function formatForwarderInfo(forwarder: Forwarder): string {
   const lines: string[] = [forwarder.companyName.trim()];
   const address = forwarder.address?.trim();

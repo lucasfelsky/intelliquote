@@ -9,7 +9,7 @@ export default function Forwarders() {
           <RotuloUi primario icone="plus">
             Novo forwarder
           </RotuloUi>
-          : Empresa, Endereço, Website, Observações (uso interno, não vão no e-mail) e de 1 a 20 contatos.
+          : Empresa, Endereço, Website, Referência interna (aparece como coluna na lista, para saber qual agente usar em cada tipo de processo), Observações (ambas de uso interno, não vão no e-mail) e de 1 a 20 contatos.
         </li>
         <li>
           <RotuloUi>Definir como padrão</RotuloUi> deixa o forwarder pré-selecionado em toda nova PO. Só um forwarder ativo pode ser o padrão.
