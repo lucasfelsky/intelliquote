@@ -75,7 +75,7 @@ describe('shell F2: layout e medidas do mock', () => {
   });
 
   it('.app-shell__content: padding do mock e max-width mantido (F2-D4)', () => {
-    expect(decl('.app-shell__content').padding).toBe('28px clamp(16px, 3vw, 40px) 40px');
+    expect(decl('.app-shell__content').padding).toBe('4px clamp(16px, 3vw, 40px) 40px');
     expect(decl('.app-shell__content')['max-width']).toBe('1200px');
   });
 
@@ -110,12 +110,12 @@ describe('shell F2: layout e medidas do mock', () => {
     expect(name['font-family']).toBe('var(--rf-font-display)');
   });
 
-  it('.topbar: altura minima 76px; fundo transparente (F2-D3); sem linha divisoria embaixo', () => {
+  it('.topbar: altura minima 68px; fundo transparente (F2-D3); sem linha divisoria embaixo', () => {
     const topbar = decl('.topbar');
-    expect(topbar['min-height']).toBe('76px');
+    expect(topbar['min-height']).toBe('68px');
     expect(topbar.background).toBe('transparent');
     expect(topbar['border-bottom']).toBeUndefined();
-    expect(topbar.padding).toBe('14px clamp(16px, 3vw, 40px)');
+    expect(topbar.padding).toBe('10px clamp(16px, 3vw, 40px)');
   });
 
   it('.topbar__account e .topbar__user: altura 44', () => {
