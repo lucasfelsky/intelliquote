@@ -24,7 +24,12 @@ import {
   sendPurchaseOrder,
   sendPurchaseOrderToPartner,
 } from '@/services/dispatch';
-import { formatForwarderInfo, listForwarders } from '@/services/forwarders';
+import {
+  formatForwarderInfo,
+  forwarderOptionLabel,
+  forwarderOptionTitle,
+  listForwarders,
+} from '@/services/forwarders';
 import { Modal } from '@/components/Modal';
 import { Icon } from '@/components/icons';
 import { useConfirm } from '@/components/useConfirm';
@@ -363,8 +368,8 @@ export function PurchaseOrderModal({
           >
             <option value="">Digitar manualmente</option>
             {forwarders.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.isDefault ? `${item.companyName} (padrão)` : item.companyName}
+              <option key={item.id} value={item.id} title={forwarderOptionTitle(item)}>
+                {forwarderOptionLabel(item)}
               </option>
             ))}
           </select>

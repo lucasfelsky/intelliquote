@@ -73,3 +73,27 @@ export function formatForwarderInfo(forwarder: Forwarder): string {
   }
   return lines.join('\n');
 }
+
+// Rótulo do seletor "Forwarder" do envio da PO; uso interno, nunca vai para o texto do e-mail.
+export const FORWARDER_OPTION_REFERENCE_MAX = 60;
+
+function normalizedReference(forwarder: Forwarder): string {
+  return (forwarder.internalReference ?? '').replace(/\s+/g, ' ').trim();
+}
+
+export function forwarderOptionLabel(forwarder: Forwarder): string {
+  const base = forwarder.isDefault ? `${forwarder.companyName} (padrão)` : forwarder.companyName;
+  const reference = normalizedReference(forwarder);
+  if (!reference) return base;
+  const shown =
+    reference.length > FORWARDER_OPTION_REFERENCE_MAX
+      ? `${reference.slice(0, FORWARDER_OPTION_REFERENCE_MAX - 1).trimEnd()}…`
+      : reference;
+  return `${base} — ${shown}`;
+}
+
+// Referência completa só quando o rótulo truncou; senão undefined (evita tooltip redundante).
+export function forwarderOptionTitle(forwarder: Forwarder): string | undefined {
+  const reference = normalizedReference(forwarder);
+  return reference.length > FORWARDER_OPTION_REFERENCE_MAX ? reference : undefined;
+}
