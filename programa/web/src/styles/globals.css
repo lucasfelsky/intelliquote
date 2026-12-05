@@ -668,7 +668,7 @@ h3 {
 }
 
 .app-shell__content {
-  padding: 28px clamp(16px, 3vw, 40px) 40px;
+  padding: 4px clamp(16px, 3vw, 40px) 40px;
   max-width: 1200px;
   width: 100%;
   margin: 0 auto;
@@ -922,12 +922,12 @@ h3 {
 /* ---- topbar ---- */
 .topbar {
   box-sizing: border-box;
-  min-height: 76px;
+  min-height: 68px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 14px;
-  padding: 14px clamp(16px, 3vw, 40px);
+  padding: 10px clamp(16px, 3vw, 40px);
   /* fundo = fundo da pagina: herda o do .app-shell ate a fase da TROCA (F2-D3) */
   background: transparent;
   color: var(--rf-ink);
@@ -15977,22 +15977,59 @@ i.fc-status--preco { background: var(--info); }
   .fc-pagina .fc-cabecalho__acoes { margin-left: auto; justify-content: flex-end; }
   .fc-pagina .fc-cabecalho__quinzena { flex: 1 1 300px; }
 
-  /* abas: botoes com aria-pressed (a troca de visao e navegacao, nao painel de abas) desenhados como underline */
-  .fc-pagina .fc-visoes { gap: 24px; margin-top: -4px; border-bottom: 1px solid var(--border); }
+  /* abas: botoes com aria-pressed (a troca de visao e navegacao, nao painel de abas) desenhados como ETIQUETAS DE CADERNO.
+     A etiqueta ativa tem o fundo do cartao e se emenda nele (sem borda inferior); a inativa fica rebaixada (fundo da pagina com um veu escuro). */
+  .fc-pagina .fc-visoes { position: relative; z-index: 1; align-items: flex-end; gap: 0; }
   .fc-pagina .fc-visoes .fc-filtro {
-    min-height: 44px;
-    margin-bottom: -1px;
-    padding: 0 4px;
-    border: 0;
-    border-bottom: 3px solid transparent;
-    border-radius: 0;
-    background: transparent;
+    position: relative;
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    height: 38px;
+    min-height: 38px;
+    margin: 0 -1px 0 0;
+    padding: 0 26px;
+    border: 1px solid var(--border);
+    border-radius: 14px 14px 0 0;
+    background-color: var(--bg);
+    background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
     color: var(--ink-soft);
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 700;
   }
-  .fc-pagina .fc-visoes .fc-filtro:hover { background: transparent; color: var(--ink); }
-  .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"] { background: transparent; border-bottom-color: var(--primary); color: var(--ink); }
+  .fc-pagina .fc-visoes .fc-filtro::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
+  .fc-pagina .fc-visoes .fc-filtro:hover { background-image: linear-gradient(var(--count-tint), var(--count-tint)); color: var(--ink); }
+  .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"] {
+    z-index: 2;
+    height: 46px;
+    min-height: 46px;
+    background-color: var(--surface);
+    background-image: none;
+    color: var(--ink);
+  }
+  .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"]::before { background: var(--primary); }
+  /* foco por dentro da etiqueta: nunca cortado nem coberto pela vizinha */
+  .fc-pagina .fc-visoes .fc-filtro:focus-visible { z-index: 3; outline: 2px solid var(--primary-700); outline-offset: -5px; }
+  /* emenda: so quando o cartao vem logo abaixo (painel: cartao da grade; relatorio: cartao do resumo). Some o vao do .page (20 px) e a etiqueta
+     ativa cobre 1 px da borda do cartao; o canto superior esquerdo do cartao fica reto. Com outro bloco no meio (selo, pendentes, pagina do item) as etiquetas ficam fechadas. */
+  .fc-pagina .fc-visoes:has(+ :is(.fcr-resumo, section[aria-label="Produtos da quinzena"])) { margin-bottom: -21px; }
+  .fc-pagina .fc-visoes:has(+ :is(.fcr-resumo, section[aria-label="Produtos da quinzena"])) .fc-filtro[aria-pressed="true"] { border-bottom: 0; }
+  .fc-pagina .fc-visoes + :is(.fcr-resumo, section[aria-label="Produtos da quinzena"]) { border-top-left-radius: 0; }
+  @media (max-width: 640px) {
+    .fc-pagina .fc-visoes .fc-filtro { height: 34px; min-height: 34px; padding: 0 16px; gap: 8px; font-size: 13px; }
+    .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"] { height: 42px; min-height: 42px; }
+  }
+  /* toque (tablet/celular): o visual fica 38/46 (34/42 no celular), mas a area clicavel sobe a 44 px para CIMA com um ::after invisivel
+     (a base segue colada no cartao e o foco por dentro nao muda). A ativa de 46 ja basta; no celular a inativa ganha +10 e a ativa +2. */
+  @media (pointer: coarse) {
+    .fc-pagina .fc-visoes .fc-filtro::after { content: ""; position: absolute; left: 0; right: 0; top: -6px; bottom: 0; }
+    .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"]::after { top: 0; }
+  }
+  @media (pointer: coarse) and (max-width: 640px) {
+    .fc-pagina .fc-visoes .fc-filtro::after { top: -10px; }
+    .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"]::after { top: -2px; }
+  }
 }
 /* Forecast: resumo do relatorio de compras em indicadores, barra de urgencia e acoes compactas (refino visual, etapa 3). Tela; o papel volta ao texto. */
 .fcr-so-leitor { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
