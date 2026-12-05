@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { ForecastDecisao } from '@/services/forecastDecisoes';
 import Forecast from '../Forecast';
+import { LINHAS_INICIAIS, LINHAS_INICIAIS_PAGINA } from './forecastTelaCheia';
 
 let mockRole = 'comprador';
 vi.mock('@/auth/AuthProvider', () => ({
@@ -588,5 +589,98 @@ describe('Painel - Tela cheia: topo numa linha e previa da celula', () => {
       expect(leitor.closest('.fctc-cel')).toBeNull();
     }
     expect(regiao.querySelectorAll('td > .sr-only').length).toBeGreaterThan(0);
+  });
+});
+
+describe('Painel - Tela cheia: montagem das linhas em lotes (entrada, saida e impressao)', () => {
+  const TOTAL = 120;
+  const original = detalhe.linhas;
+  let circulos: Array<{ onfinish: (() => void) | null; cancel: () => void }> = [];
+
+  beforeEach(() => {
+    circulos = [];
+    prototipoElemento.animate = vi.fn(() => {
+      const c = { onfinish: null as (() => void) | null, cancel: vi.fn() };
+      circulos.push(c);
+      return c;
+    });
+    (detalhe as { linhas: unknown[] }).linhas = Array.from({ length: TOTAL }, (_, i) =>
+      linha({ linha: 100 + i, n: i + 1, item: `PRODUTO SINT ${i + 1}`, codigos: [`S${i}`], productId: 500 + i, analiseForecast: null }),
+    );
+  });
+  afterEach(() => {
+    (detalhe as { linhas: unknown[] }).linhas = original;
+  });
+
+  const linhasCheia = () => regiaoCheia().querySelectorAll('tbody tr.fc-row').length;
+  const linhasPagina = () => screen.getByRole('region', { name: 'Grade do Forecast' }).querySelectorAll('tbody tr.fc-row').length;
+  const terminar = (i: number) => act(() => circulos[i]?.onfinish?.());
+  const esperar = (ms: number) => act(() => new Promise<void>((r) => setTimeout(r, ms)));
+
+  it('entrada: so LINHAS_INICIAIS linhas enquanto o circulo anima; todas depois do onfinish; o "N de M" nao muda', async () => {
+    renderPage();
+    await abrirTelaCheia();
+    expect(linhasCheia()).toBe(LINHAS_INICIAIS);
+    expect(within(dialogo()).getByText(`${TOTAL} de ${TOTAL} produtos`)).toBeTruthy();
+    await esperar(150);
+    expect(linhasCheia()).toBe(LINHAS_INICIAIS);
+    terminar(0);
+    await waitFor(() => expect(linhasCheia()).toBe(TOTAL));
+    expect(within(dialogo()).getByText(`${TOTAL} de ${TOTAL} produtos`)).toBeTruthy();
+  });
+
+  it('saida: a grade da pagina volta com LINHAS_INICIAIS_PAGINA linhas, fica assim durante o circulo e completa depois dele', async () => {
+    renderPage();
+    await abrirTelaCheia();
+    terminar(0);
+    await waitFor(() => expect(linhasCheia()).toBe(TOTAL));
+    fireEvent.click(within(dialogo()).getByRole('button', { name: 'Sair da tela cheia' }));
+    expect(linhasPagina()).toBe(LINHAS_INICIAIS_PAGINA);
+    await esperar(150);
+    expect(linhasPagina()).toBe(LINHAS_INICIAIS_PAGINA);
+    terminar(1);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await waitFor(() => expect(linhasPagina()).toBe(TOTAL));
+  });
+
+  it('imprimir durante o circulo de saida: a grade da pagina entra no papel inteira', async () => {
+    renderPage();
+    await abrirTelaCheia();
+    terminar(0);
+    await waitFor(() => expect(linhasCheia()).toBe(TOTAL));
+    fireEvent.click(within(dialogo()).getByRole('button', { name: 'Sair da tela cheia' }));
+    expect(linhasPagina()).toBe(LINHAS_INICIAIS_PAGINA);
+    act(() => {
+      window.dispatchEvent(new Event('beforeprint'));
+    });
+    expect(linhasPagina()).toBe(TOTAL);
+    terminar(1);
+    await esperar(150);
+    expect(linhasPagina()).toBe(TOTAL);
+  });
+
+  it('imprimir logo depois do circulo de saida, antes dos lotes: a grade da pagina entra no papel inteira', async () => {
+    renderPage();
+    await abrirTelaCheia();
+    terminar(0);
+    await waitFor(() => expect(linhasCheia()).toBe(TOTAL));
+    fireEvent.click(within(dialogo()).getByRole('button', { name: 'Sair da tela cheia' }));
+    terminar(1);
+    expect(linhasPagina()).toBeLessThan(TOTAL);
+    act(() => {
+      window.dispatchEvent(new Event('beforeprint'));
+    });
+    expect(linhasPagina()).toBe(TOTAL);
+  });
+
+  it('imprimir durante a entrada (circulo ainda animando): a grade da tela cheia sai inteira e a da pagina tambem', async () => {
+    renderPage();
+    await abrirTelaCheia();
+    expect(linhasCheia()).toBe(LINHAS_INICIAIS);
+    act(() => {
+      window.dispatchEvent(new Event('beforeprint'));
+    });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(linhasPagina()).toBe(TOTAL);
   });
 });

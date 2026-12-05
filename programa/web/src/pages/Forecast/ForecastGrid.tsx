@@ -5,7 +5,7 @@ import type { StatusDoPainel } from './forecastTrackingRegras';
 import { descreverDivergencia, GRUPOS, motivoSemSugestao, seloPendenteTexto, STATUS_ROTULO, type ColunaPainel, type GrupoId } from './forecastPainel';
 import { Icon } from '@/components/icons';
 import { semVendaHa6Meses } from './forecastSemVenda';
-import { LARGURA_N_COMPACTA, larguraItemCompacta } from './forecastTelaCheia';
+import { LARGURA_N_COMPACTA, larguraItemCompacta, LINHAS_ANIMADAS } from './forecastTelaCheia';
 
 /** `normal` = a grade da pagina; `compacta` = a da tela cheia (fonte menor, colunas estreitas, sem a fonte no subtitulo do item). */
 export type DensidadeDaGrade = 'normal' | 'compacta';
@@ -37,8 +37,13 @@ const Row = memo(function Row({ linha, colunas, inicios, divergencias, buscaDoIt
   // Na grade compacta a fonte ja tem a sua coluna: o subtitulo traz so o status.
   const fonteEStatus = [compacta ? '' : linha.fonte, linha.pendenteCadastro ? '' : statusRotulo].filter(Boolean).join(' · ');
   const semVenda = semVendaHa6Meses(linha);
+  const animada = compacta && ordem < LINHAS_ANIMADAS;
   return (
-    <tr className="fc-row" style={compacta ? ({ '--k': Math.min(ordem, 22) } as CSSProperties) : undefined}>
+    // So as primeiras linhas (as que cabem na janela) entram em cascata; as demais nao animam (centenas de camadas animadas travavam a abertura).
+    <tr
+      className={animada ? 'fc-row fctc-linha' : 'fc-row'}
+      style={animada ? ({ '--k': Math.min(ordem, 22) } as CSSProperties) : undefined}
+    >
       <td className="fc-cell fc-fixa fc-fixa--n">{compacta ? <span className="fctc-cel">{linha.n ?? ''}</span> : (linha.n ?? '')}</td>
       <td className={`fc-cell fc-fixa fc-fixa--item fc-status--${statusClasse}`}>
         <Link

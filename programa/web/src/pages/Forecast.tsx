@@ -31,6 +31,8 @@ import ForecastNotasIcone, { ProvedorNotas } from './Forecast/ForecastNotas';
 import ForecastTelaCheia, { pedirFullscreen, type EstadoTelaCheia } from './Forecast/ForecastTelaCheiaOverlay';
 import { ForecastToast, useToastForecast } from './Forecast/ForecastToast';
 import { useMediaQuery } from './Forecast/useMediaQuery';
+import { LINHAS_INICIAIS_PAGINA } from './Forecast/forecastTelaCheia';
+import { useMontagemEmLotes } from './Forecast/useMontagemEmLotes';
 import { InfoPopover } from '@/components/InfoPopover';
 import ForecastFontesModal from './Forecast/ForecastFontesModal';
 import { useDialogoFontes } from './Forecast/useDialogoFontes';
@@ -286,6 +288,10 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
     botaoTelaCheia.current?.focus();
   }, []);
   const gradeNormalVisivel = !(telaCheia && estadoTelaCheia === 'aberta');
+  // Ao sair da tela cheia a grade da pagina volta com as primeiras linhas e completa em lotes depois do circulo (remontar as ~400 de uma vez travava a saida).
+  // `estadoTelaCheia` fica em 'saindo' depois que o overlay desmonta (o onEstado nao roda mais), entao `contido` segue true ate a proxima abertura:
+  // sem problema, porque o limite ja chegou a Infinity quando o hook completou a lista (ou no beforeprint); a proxima abertura poe 'entrando' (contido false).
+  const linhasDaGrade = useMontagemEmLotes(visiveis, estadoTelaCheia === 'saindo', telaCheia !== null, LINHAS_INICIAIS_PAGINA);
 
   const decisoesIndisponiveis = decisoes.isError && decisoesData === undefined;
   const decisoesNoIcone = useAviso(
@@ -377,11 +383,6 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
                 </li>
               ))}
             </ul>
-            <p>
-              “Cotação criada”: cotação aberta ainda não enviada aos fornecedores (mesma cor de “Cotação não enviada”). Com
-              cotação vinculada, o status segue a cotação, como no Relatório de compras. Sem cotação vinculada, uma PO direta
-              enviada pelo Relatório de compras aparece como “PO enviada”.
-            </p>
           </InfoPopover>
           <span className="fc-legenda__total">
             {visiveis.length} de {detail.linhas.length} produtos
@@ -426,7 +427,7 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
         {gradeNormalVisivel && (
           <ForecastGrid
             colunas={colunas}
-            linhas={visiveis}
+            linhas={linhasDaGrade}
             divergencias={divergencias}
             buscaDoItem={buscaDoItem}
             legenda={`Forecast da quinzena ${detail.label}: ${visiveis.length} de ${detail.linhas.length} produtos`}

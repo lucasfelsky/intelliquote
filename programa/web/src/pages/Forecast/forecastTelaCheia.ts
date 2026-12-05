@@ -17,6 +17,13 @@ export const ATRASO_PILULA_MS = 900;
 export const DURACAO_PILULA_MS = 3400;
 /** A classe de cascata das linhas sai depois de 2,2 s (mock: rodar()). */
 export const DURACAO_CASCATA_MS = 2200;
+/** Entrada animada: so as primeiras linhas montam com o circulo; o resto chega em lotes (por quadro) depois que o circulo termina. */
+export const LINHAS_INICIAIS = 40;
+/** Quantas linhas, do topo, entram em cascata (a cascata limita o atraso em 22 passos; as demais ficam fora da janela). */
+export const LINHAS_ANIMADAS = 30;
+/** Grade da pagina ao sair da tela cheia: so cabem ~12 linhas na area rolavel; o resto entra em lotes. */
+export const LINHAS_INICIAIS_PAGINA = 24;
+export const LINHAS_POR_LOTE = 40;
 
 /** Largura do ITENS na grade compacta: 156 px; 240 px em tela larga. */
 export function larguraItemCompacta(largo: boolean): number {
