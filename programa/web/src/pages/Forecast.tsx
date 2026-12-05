@@ -40,6 +40,7 @@ import { ProvedorGerarCotacao } from './Forecast/ForecastGerarCotacao';
 import ForecastGruposModal from './Forecast/ForecastGruposModal';
 import ForecastImportModal from './Forecast/ForecastImportModal';
 import ForecastItemPagina from './Forecast/ForecastItemPagina';
+import { CLASSE_ENTRADA, agendarFimDaEntrada } from './Forecast/forecastEntradaCascata';
 import { linhaDaRota } from './Forecast/forecastLinhaDaRota';
 import ForecastMenuMais from './Forecast/ForecastMenuMais';
 import ForecastPendentesCadastro from './Forecast/ForecastPendentesCadastro';
@@ -146,6 +147,8 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
   // Voltar da pagina do item (aba Painel, Alt+seta esquerda, historico): o foco retorna ao link do item de origem; se o filtro o escondeu, a regiao da grade.
   // Quem rola e foca o link e a propria grade (`focarLinha`): com a janela virtual a linha do item nem existe no DOM no 1o render. Aqui sobra o fallback.
   const secao = useRef<HTMLElement>(null);
+  // Entrada em cascata ao abrir o Painel: a classe vem no markup do cartao e sai depois da animacao (a grade remontada ao sair da tela cheia nao repete).
+  useEffect(() => agendarFimDaEntrada(secao.current), []);
   // `origemInicial` e consumida uma vez: a grade da pagina remonta ao abrir/fechar a tela cheia e releria a origem (roubaria o foco do botao).
   const [origemInicial, setOrigemInicial] = useState(() => origemDoItem.current);
   useEffect(() => {
@@ -312,7 +315,7 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
 
   return (
     <>
-      <section ref={secao} className="fc-card" aria-label="Produtos da quinzena">
+      <section ref={secao} className={`fc-card ${CLASSE_ENTRADA}`} aria-label="Produtos da quinzena">
         <div className="fc-barra fc-barra--linha">
           {buscaVisivel && (
             <div className={buscaCompacta ? 'fc-busca fc-busca--compacta' : 'fc-busca'}>

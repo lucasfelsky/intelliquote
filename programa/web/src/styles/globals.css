@@ -15979,7 +15979,7 @@ i.fc-status--preco { background: var(--info); }
 
   /* abas: botoes com aria-pressed (a troca de visao e navegacao, nao painel de abas) desenhados como ETIQUETAS DE CADERNO.
      A etiqueta ativa tem o fundo do cartao e se emenda nele (sem borda inferior); a inativa fica rebaixada (fundo da pagina com um veu escuro). */
-  .fc-pagina .fc-visoes { position: relative; z-index: 1; align-items: flex-end; gap: 0; }
+  .fc-pagina .fc-visoes { position: relative; z-index: 1; align-items: flex-end; gap: 0; min-height: 46px; }
   .fc-pagina .fc-visoes .fc-filtro {
     position: relative;
     box-sizing: border-box;
@@ -15997,18 +15997,24 @@ i.fc-status--preco { background: var(--info); }
     color: var(--ink-soft);
     font-size: 15px;
     font-weight: 700;
+    /* pulo de mola ao trocar de aba: altura (38 <-> 46), fundo e cor com ~380 ms. O min-height fica fixo em 38 (a ativa nao o muda: ele nao transiciona e
+       venceria o max-height). O max-height corta so o excesso da mola acima da altura da ativa (<= 1 px): sem ele a fileira cresceria e empurraria o cartao abaixo.
+       A borda inferior NAO transiciona: a ativa usa `border-bottom: 0` (cor = currentcolor, escura) e a transicao de cor mostraria um fio escuro sob a etiqueta que acabou de sair. */
+    max-height: 46px;
+    transition: height 380ms cubic-bezier(0.34, 1.56, 0.64, 1), background-color 380ms cubic-bezier(0.34, 1.56, 0.64, 1),
+      color 380ms cubic-bezier(0.34, 1.56, 0.64, 1);
   }
   .fc-pagina .fc-visoes .fc-filtro::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
   .fc-pagina .fc-visoes .fc-filtro:hover { background-image: linear-gradient(var(--count-tint), var(--count-tint)); color: var(--ink); }
   .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"] {
     z-index: 2;
     height: 46px;
-    min-height: 46px;
     background-color: var(--surface);
     background-image: none;
     color: var(--ink);
   }
-  .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"]::before { background: var(--primary); }
+  /* a bolinha estoura ao acender (so quando a etiqueta passa a aria-pressed="true") */
+  .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"]::before { background: var(--primary); animation: fcab-bolinha 420ms cubic-bezier(0.34, 1.56, 0.64, 1); }
   /* foco por dentro da etiqueta: nunca cortado nem coberto pela vizinha */
   .fc-pagina .fc-visoes .fc-filtro:focus-visible { z-index: 3; outline: 2px solid var(--primary-700); outline-offset: -5px; }
   /* emenda: so quando o cartao vem logo abaixo (painel: cartao da grade; relatorio: cartao do resumo). Some o vao do .page (20 px) e a etiqueta
@@ -16019,8 +16025,9 @@ i.fc-status--preco { background: var(--info); }
   /* pendentes de cadastro recolhidos no icone de avisos: a section.fcp fica so com o details hidden e nao pode ocupar um vao extra de 20 px acima das abas */
   .fc-pagina .fcp:not(:has(> :not([hidden]))) { display: none; }
   @media (max-width: 640px) {
-    .fc-pagina .fc-visoes .fc-filtro { height: 34px; min-height: 34px; padding: 0 16px; gap: 8px; font-size: 13px; }
-    .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"] { height: 42px; min-height: 42px; }
+    .fc-pagina .fc-visoes { min-height: 42px; }
+    .fc-pagina .fc-visoes .fc-filtro { height: 34px; min-height: 34px; max-height: 42px; padding: 0 16px; gap: 8px; font-size: 13px; }
+    .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"] { height: 42px; }
   }
   /* toque (tablet/celular): o visual fica 38/46 (34/42 no celular), mas a area clicavel sobe a 44 px para CIMA com um ::after invisivel
      (a base segue colada no cartao e o foco por dentro nao muda). A ativa de 46 ja basta; no celular a inativa ganha +10 e a ativa +2. */
@@ -16031,6 +16038,27 @@ i.fc-status--preco { background: var(--info); }
   @media (pointer: coarse) and (max-width: 640px) {
     .fc-pagina .fc-visoes .fc-filtro::after { top: -10px; }
     .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"]::after { top: -2px; }
+  }
+  /* entrada em cascata ao trocar de visao (Painel <-> Relatorio): so os blocos de topo do cartao NOVO, um depois do outro (70 ms entre eles, base de 80 ms).
+     So roda enquanto o cartao tem .fcab-entra (a classe vem no markup e sai ~1,2 s depois, forecastEntradaCascata.ts): filtrar, buscar, editar ou
+     remontar a grade ao sair da tela cheia nao repete. A tela cheia (.fctc) fica de fora. `backwards` nao deixa transform/opacity depois do fim. */
+  .fc-pagina .fcab-entra > :is(.fc-barra, .fcad-aviso, .fc-scroll, .fcr-resumo__titulo, .fcr-acoes, .fcr-resumo__quinzena, .fcr-ind-grade, .fcr-urg, .fcr-controles, .fcr-mostrando-linha, .fcr-fora__botao):not(.fctc) {
+    animation: fcab-opacidade 320ms ease backwards, fcab-sobe 420ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+    animation-delay: 80ms, 80ms;
+  }
+  .fc-pagina .fcab-entra > :is(.fcad-aviso, .fc-scroll, .fcr-resumo__quinzena):not(.fctc) { animation-delay: 150ms, 150ms; }
+  .fc-pagina .fcab-entra > :is(.fcr-ind-grade):not(.fctc) { animation-delay: 220ms, 220ms; }
+  .fc-pagina .fcab-entra > :is(.fcr-urg):not(.fctc) { animation-delay: 290ms, 290ms; }
+  .fc-pagina .fcab-entra > :is(.fcr-controles):not(.fctc) { animation-delay: 360ms, 360ms; }
+  .fc-pagina .fcab-entra > :is(.fcr-mostrando-linha, .fcr-fora__botao):not(.fctc) { animation-delay: 430ms, 430ms; }
+  @keyframes fcab-bolinha { 0% { transform: scale(0.4); } 60% { transform: scale(1.5); } 100% { transform: scale(1); } }
+  @keyframes fcab-opacidade { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes fcab-sobe { from { transform: translateY(14px); } to { transform: none; } }
+  /* movimento reduzido: etiquetas sem transicao, bolinha parada e blocos sem entrada */
+  @media (prefers-reduced-motion: reduce) {
+    .fc-pagina .fc-visoes .fc-filtro { transition: none; }
+    .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"]::before { animation: none; }
+    .fc-pagina .fcab-entra > :is(.fc-barra, .fcad-aviso, .fc-scroll, .fcr-resumo__titulo, .fcr-acoes, .fcr-resumo__quinzena, .fcr-ind-grade, .fcr-urg, .fcr-controles, .fcr-mostrando-linha, .fcr-fora__botao):not(.fctc) { animation: none; }
   }
 }
 /* Forecast: resumo do relatorio de compras em indicadores, barra de urgencia e acoes compactas (refino visual, etapa 3). Tela; o papel volta ao texto. */

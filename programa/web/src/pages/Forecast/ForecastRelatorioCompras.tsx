@@ -40,6 +40,7 @@ import { d1, dataBr, inteiroBr, kgBr, mesAbrevDoAnoMes, STATUS_ROTULO } from './
 import ForecastRelatorioAnaliseForaDaLista, { useAnaliseForaDaLista } from './ForecastRelatorioAnaliseForaDaListaSecao';
 import ForecastRelatorioCampoBusca from './ForecastRelatorioCampoBusca';
 import ForecastRelatorioFiltrosMenu from './ForecastRelatorioFiltrosMenu';
+import { CLASSE_ENTRADA, useRefDaEntradaEmCascata } from './forecastEntradaCascata';
 import { casaBuscaRelatorio, PARAM_ANALISE_COMPRAS, PARAM_BUSCA_COMPRAS, textoSemResultadoBusca } from './forecastRelatorioBusca';
 import { useBaixarPlanilhaMacro } from './useBaixarPlanilhaMacro';
 import {
@@ -973,6 +974,8 @@ function RelatorioComprasCorpo({
   const [lancando, setLancando] = useState(false);
   const [avisoDemanda, setAvisoDemanda] = useState('');
   const botaoLancar = useRef<HTMLButtonElement>(null);
+  // Entrada em cascata do cartao do resumo: a classe sai depois da animacao e o timer e cancelado no desmonte.
+  const refDoCartao = useRefDaEntradaEmCascata();
   // "Fora da lista de compra": as notas de apoio ficam recolhidas na tela e abertas no papel.
   const [foraAberto, setForaAberto] = useState(false);
   // Busca por nome do item ou codigo DBCorp. `termo` (adiado) alimenta o filtro; o texto digitado fica no campo.
@@ -1067,7 +1070,7 @@ function RelatorioComprasCorpo({
 
   return (
     <>
-      <section className="fc-card fcr-resumo" aria-label="Resumo do relatório de compras">
+      <section ref={refDoCartao} className={`fc-card fcr-resumo ${CLASSE_ENTRADA}`} aria-label="Resumo do relatório de compras">
         <p className="fcr-resumo__titulo">
           {totais.itens} {plural(totais.itens, 'item', 'itens')} em {totais.fontes}{' '}
           {plural(totais.fontes, 'fonte', 'fontes')}{' '}
