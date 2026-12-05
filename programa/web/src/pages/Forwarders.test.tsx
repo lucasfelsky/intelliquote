@@ -30,6 +30,7 @@ function forwarder(id: number, companyName: string, extra: Record<string, unknow
     companyName,
     address: `Rua ${companyName}, 1`,
     website: null,
+    internalReference: null,
     notes: null,
     isActive: true,
     isDefault: false,
@@ -120,11 +121,35 @@ describe('Forwarders (pagina)', () => {
       companyName: 'Nova Cargo',
       address: 'Rua Nova, 5',
       website: null,
+      internalReference: null,
       notes: null,
       isActive: true,
       isDefault: true,
       contacts: [{ name: 'Ana', email: 'ana@nova.com', phone: '+55 11 1' }],
     });
+  });
+
+  it('a celula de Contatos tem title igual ao resumo "Nome +N" e nao tem title quando "—"', async () => {
+    mockList([
+      forwarder(1, 'Global Cargo', {
+        contacts: [
+          { id: 10, name: 'Maria', email: null, phone: null },
+          { id: 11, name: 'Beto', email: null, phone: null },
+        ],
+      }),
+      forwarder(2, 'Sea Link', { contacts: [] }),
+    ]);
+    renderPage();
+
+    const globalRow = (await screen.findByText('Global Cargo')).closest('tr') as HTMLElement;
+    const comContatos = globalRow.querySelector('td.forwarders-contatos') as HTMLElement;
+    expect(comContatos.textContent).toBe('Maria +1');
+    expect(comContatos.getAttribute('title')).toBe('Maria +1');
+
+    const seaRow = screen.getByText('Sea Link').closest('tr') as HTMLElement;
+    const semContatos = seaRow.querySelector('td.forwarders-contatos') as HTMLElement;
+    expect(semContatos.textContent).toBe('—');
+    expect(semContatos.hasAttribute('title')).toBe(false);
   });
 
   it('contato sem e-mail e aceito (e-mail e opcional)', async () => {
@@ -193,6 +218,71 @@ describe('Forwarders (pagina)', () => {
     // O fieldset desabilitado cobre todos os campos (a propriedade .disabled do input nao reflete isso).
     expect(screen.getByLabelText('Empresa *').matches(':disabled')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Salvar forwarder' })).toBeNull();
+  });
+
+  it('lista a coluna Referência interna logo após Empresa, com title completo e "—" quando vazia', async () => {
+    const longa = 'Aéreo / carga perigosa / Santos — agente preferencial para produtos classe 3 e 8';
+    mockList([
+      forwarder(1, 'Global Cargo', { internalReference: longa }),
+      forwarder(2, 'Sea Link'),
+    ]);
+    renderPage();
+
+    const globalRow = (await screen.findByText('Global Cargo')).closest('tr') as HTMLElement;
+    const headers = Array.from(globalRow.closest('table')?.querySelectorAll('thead th') ?? []).map(
+      (th) => th.textContent,
+    );
+    expect(headers.slice(0, 5)).toEqual(['Empresa', 'Referência interna', 'Endereço', 'Contatos', 'Status']);
+
+    const cell = globalRow.querySelector('td.forwarders-referencia') as HTMLElement;
+    expect(cell.textContent).toBe(longa);
+    expect(cell.getAttribute('title')).toBe(longa);
+    expect(cell.className).toContain('cell-truncate');
+
+    const seaRow = screen.getByText('Sea Link').closest('tr') as HTMLElement;
+    const emptyCell = seaRow.querySelector('td.forwarders-referencia') as HTMLElement;
+    expect(emptyCell.textContent).toBe('—');
+    expect(emptyCell.hasAttribute('title')).toBe(false);
+  });
+
+  it('comprador edita a Referência interna; limpar o campo envia null', async () => {
+    mockList([forwarder(1, 'Global Cargo', { internalReference: 'Marítimo / Itajaí' })]);
+    vi.mocked(api.put).mockResolvedValue(forwarder(1, 'Global Cargo'));
+    renderPage();
+
+    const row = (await screen.findByText('Global Cargo')).closest('tr') as HTMLElement;
+    fireEvent.click(within(row).getByRole('button', { name: 'Editar' }));
+    const field = screen.getByLabelText('Referência interna') as HTMLTextAreaElement;
+    expect(field.value).toBe('Marítimo / Itajaí');
+    fireEvent.change(field, { target: { value: 'Aéreo / carga perigosa / Santos' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar forwarder' }));
+
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(api.put).mock.calls[0]?.[0]).toBe('/v1/forwarders/1');
+    expect(vi.mocked(api.put).mock.calls[0]?.[1]).toMatchObject({
+      internalReference: 'Aéreo / carga perigosa / Santos',
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Editar' }));
+    fireEvent.change(screen.getByLabelText('Referência interna'), { target: { value: '   ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Salvar forwarder' }));
+
+    await waitFor(() => expect(api.put).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.put).mock.calls[1]?.[1]).toMatchObject({ internalReference: null });
+  });
+
+  it('viewer vê a coluna e abre o modal com a Referência interna preenchida e desabilitada', async () => {
+    mockRole = 'viewer';
+    mockList([forwarder(1, 'Global Cargo', { internalReference: 'Marítimo / Itajaí' })]);
+    renderPage();
+
+    const row = (await screen.findByText('Global Cargo')).closest('tr') as HTMLElement;
+    expect(row.querySelector('td.forwarders-referencia')?.textContent).toBe('Marítimo / Itajaí');
+
+    fireEvent.click(within(row).getByRole('button', { name: 'Ver' }));
+    const field = screen.getByLabelText('Referência interna') as HTMLTextAreaElement;
+    expect(field.value).toBe('Marítimo / Itajaí');
+    expect(field.matches(':disabled')).toBe(true);
   });
 
   it('erro 409 do backend aparece na tela', async () => {

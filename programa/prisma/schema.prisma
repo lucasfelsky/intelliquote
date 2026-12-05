@@ -525,6 +525,7 @@ model Forwarder {
   companyName String
   address     String?
   website     String?
+  internalReference String?
   notes       String?
   isActive    Boolean            @default(true)
   isDefault   Boolean            @default(false)

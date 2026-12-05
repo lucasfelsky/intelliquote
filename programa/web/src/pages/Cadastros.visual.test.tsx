@@ -377,6 +377,7 @@ function forwarder(id: number, companyName: string, extra: Record<string, unknow
     companyName,
     address: `Rua ${companyName}, 1`,
     website: null,
+    internalReference: null,
     notes: null,
     isActive: true,
     isDefault: false,
@@ -472,9 +473,11 @@ describe('Forwarders (visual, F10)', () => {
       'Empresa *',
       'Endereço',
       'Website',
+      'Referência interna',
       'Observações',
     ]);
-    expect(form.querySelector('.forwarder-dica')?.textContent).toBe('Uso interno; não vai no e-mail.');
+    const dicas = Array.from(form.querySelectorAll('.forwarder-dica')).map((d) => d.textContent);
+    expect(dicas).toEqual(['Uso interno; não vai no e-mail.', 'Uso interno; não vai no e-mail.']);
     expect(Array.from(form.querySelectorAll('.forwarder-form__opcoes .checkbox-field')).map((l) => l.textContent)).toEqual(['Forwarder ativo', 'Padrão no envio da PO']);
     expect(form.querySelector('h3.forwarder-form__titulo')?.textContent).toBe('Contatos');
 

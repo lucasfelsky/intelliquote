@@ -160,10 +160,11 @@ describe('F10: regiao `tela F10`', () => {
     expect(usados.filter((t) => !t.startsWith('--rf-'))).toEqual([]);
   });
 
-  it('at-rules permitidas: 1399, 1080, 1023, 719, 640, 540, pointer: coarse e reduced-motion; sem @keyframes; sem aninhamento', () => {
+  it('at-rules permitidas: 1399, 1400 (min), 1080, 1023, 719, 640, 540, pointer: coarse e reduced-motion; sem @keyframes; sem aninhamento', () => {
     const atRules = topo.filter((r) => r.prelude.startsWith('@')).map((r) => r.prelude);
     const permitidas = [
       '@media screen and (max-width: 1399px)',
+      '@media screen and (min-width: 1400px)',
       '@media (max-width: 1080px)',
       '@media (max-width: 1023px)',
       '@media (max-width: 719px)',
@@ -635,13 +636,14 @@ describe('F10: receitas dos boards (valores exatos)', () => {
       'font-size': '11px',
     });
     expect(naRegiao('.forwarders-page .forwarders-tabela > tbody > tr > td.forwarders-endereco')).toEqual({ 'max-width': '240px' });
+    expect(naRegiao('.forwarders-page .forwarders-tabela > tbody > tr > td.forwarders-referencia')).toEqual({ 'max-width': '160px' });
     expect(naRegiao('.forwarders-page .forwarders-tabela > tbody > tr > td:last-child')).toEqual({ padding: '8px 20px 8px 12px', 'white-space': 'normal' });
-    expect(naRegiao('.forwarders-tabela .row-actions')).toEqual({ 'flex-wrap': 'wrap', 'justify-content': 'flex-end', gap: '4px' });
+    expect(naRegiao('.forwarders-tabela .row-actions')).toEqual({ 'flex-wrap': 'nowrap', 'justify-content': 'flex-end', gap: '4px' });
     expect(naRegiao('.forwarder-form__grade')).toEqual({
       display: 'grid',
       'grid-auto-flow': 'column',
       'grid-template-columns': '1fr 1fr',
-      'grid-template-rows': 'auto auto',
+      'grid-template-rows': 'auto auto auto',
       'align-items': 'start',
       gap: '14px 16px',
     });
@@ -662,13 +664,20 @@ describe('F10: receitas dos boards (valores exatos)', () => {
     const td = '.forwarders-page .forwarders-tabela > tbody > tr > td';
     expect(declaracoes(p, td)).toEqual({ 'white-space': 'normal' });
     expect(declaracoes(p, `${td}.forwarders-endereco`)).toEqual({ 'max-width': '160px', 'white-space': 'nowrap' });
+    expect(declaracoes(p, `${td}.forwarders-referencia`)).toEqual({ 'max-width': '160px', 'white-space': 'nowrap' });
     expect(declaracoes(p, `${td}.forwarders-contatos`)).toEqual({ 'overflow-wrap': 'break-word' });
     const fixa = { position: 'sticky', right: '0', 'z-index': '1', 'box-shadow': 'inset 1px 0 0 var(--rf-divider)' };
     expect(declaracoes(p, '.forwarders-page .forwarders-tabela > thead > tr > th:last-child')).toEqual({ ...fixa, 'padding-left': '8px' });
     expect(declaracoes(p, `${td}:last-child`)).toEqual({ ...fixa, 'padding-left': '8px', background: 'var(--rf-surface)' });
-    expect(declaracoes(p, `${td}:nth-child(n+2):nth-child(-n+4)`)).toEqual({ 'padding-right': '8px', 'padding-left': '8px' });
+    expect(declaracoes(p, `${td}:nth-child(n+2):nth-child(-n+5)`)).toEqual({ 'padding-right': '8px', 'padding-left': '8px' });
     expect(declaracoes(p, '.forwarders-page .forwarders-tabela > tbody > tr:hover > td:last-child')).toEqual({ background: 'var(--rf-surface-alt)' });
     expect(declaracoes(mediaDe('@media (max-width: 1023px)'), '.forwarders-tabela .row-actions')).toEqual({ 'flex-direction': 'column', 'align-items': 'stretch', gap: '4px' });
+    // A6b: a partir de 1400 a area util da lista para em ~1118; com a coluna Referencia interna a linha so cabe (acoes em 1 linha, sem rolagem) com Referencia, Endereco e Contatos truncados
+    const largo = mediaDe('@media screen and (min-width: 1400px)');
+    expect(declaracoes(largo, `${td}.forwarders-referencia`)).toEqual({ 'max-width': '140px' });
+    expect(declaracoes(largo, `${td}.forwarders-endereco`)).toEqual({ 'max-width': '170px' });
+    expect(declaracoes(largo, `${td}.forwarders-contatos`)).toEqual({ 'max-width': '150px', overflow: 'hidden', 'text-overflow': 'ellipsis' });
+    expect(declaracoes(largo, `${td}:nth-child(n+2):nth-child(-n+5)`)).toEqual({ 'padding-right': '8px', 'padding-left': '8px' });
   });
 
   it('pointer: coarse leva os alvos de 28 a 36 a 44 (expandir, acoes, chips, botoes de contato e de arquivo, cartoes e acoes do Itens)', () => {

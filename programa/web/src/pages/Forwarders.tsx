@@ -26,6 +26,7 @@ interface ForwarderDraft {
   companyName: string;
   address: string;
   website: string;
+  internalReference: string;
   notes: string;
   isActive: boolean;
   isDefault: boolean;
@@ -50,6 +51,7 @@ function emptyDraft(): ForwarderDraft {
     companyName: '',
     address: '',
     website: '',
+    internalReference: '',
     notes: '',
     isActive: true,
     isDefault: false,
@@ -70,6 +72,7 @@ function draftFromForwarder(forwarder: Forwarder): ForwarderDraft {
     companyName: forwarder.companyName,
     address: forwarder.address ?? '',
     website: forwarder.website ?? '',
+    internalReference: forwarder.internalReference ?? '',
     notes: forwarder.notes ?? '',
     isActive: forwarder.isActive,
     isDefault: forwarder.isDefault,
@@ -91,6 +94,7 @@ function buildPayload(draft: ForwarderDraft): ForwarderInput {
     companyName: draft.companyName.trim(),
     address: toNullable(draft.address),
     website: toNullable(draft.website),
+    internalReference: toNullable(draft.internalReference),
     notes: toNullable(draft.notes),
     isActive: draft.isActive,
     isDefault: draft.isActive && draft.isDefault,
@@ -337,6 +341,7 @@ export default function Forwarders() {
               <thead>
                 <tr>
                   <th>Empresa</th>
+                  <th>Referência interna</th>
                   <th>Endereço</th>
                   <th>Contatos</th>
                   <th className="col-status">Status</th>
@@ -359,10 +364,21 @@ export default function Forwarders() {
                       )}
                       </span>
                     </td>
+                    <td
+                      className="cell-truncate forwarders-referencia"
+                      title={forwarder.internalReference ?? undefined}
+                    >
+                      {forwarder.internalReference ?? '—'}
+                    </td>
                     <td className="cell-truncate forwarders-endereco" title={forwarder.address ?? undefined}>
                       {forwarder.address ?? '—'}
                     </td>
-                    <td className="forwarders-contatos">{contactsSummary(forwarder)}</td>
+                    <td
+                      className="forwarders-contatos"
+                      title={forwarder.contacts.length > 0 ? contactsSummary(forwarder) : undefined}
+                    >
+                      {contactsSummary(forwarder)}
+                    </td>
                     <td className="col-status">
                       <span className={`badge badge--dot ${forwarder.isActive ? '' : 'badge--muted'}`}>
                         {forwarder.isActive ? 'Ativo' : 'Inativo'}
@@ -453,6 +469,20 @@ export default function Forwarders() {
                   placeholder="https://"
                   onChange={(e) => updateField('website', e.target.value)}
                 />
+              </div>
+              <div className="forwarder-campo">
+                <label className="field-label" htmlFor="fw-internal-reference">Referência interna</label>
+                <textarea
+                  id="fw-internal-reference"
+                  className="textarea"
+                  rows={2}
+                  maxLength={500}
+                  value={draft.internalReference}
+                  onChange={(e) => updateField('internalReference', e.target.value)}
+                />
+                <p className="forwarder-dica">
+                  Uso interno; não vai no e-mail.
+                </p>
               </div>
               <div className="forwarder-campo">
                 <label className="field-label" htmlFor="fw-notes">Observações</label>

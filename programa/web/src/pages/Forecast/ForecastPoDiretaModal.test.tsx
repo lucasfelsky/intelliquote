@@ -53,6 +53,7 @@ const forwarder: Forwarder = {
   companyName: 'Atlas Sintetico',
   address: null,
   website: null,
+  internalReference: 'REF-INTERNA-SENTINELA',
   notes: null,
   isActive: true,
   isDefault: true,
@@ -217,6 +218,8 @@ describe('ForecastPoDiretaModal', () => {
       fileType: 'application/pdf',
       fileSize: 13,
     });
+    // internalReference do forwarder e uso interno: nada dele vai no corpo enviado.
+    expect(JSON.stringify(corpo)).not.toContain('REF-INTERNA-SENTINELA');
     expect(String(corpo.chaveEnvio)).toMatch(/^[A-Za-z0-9_-]{8,64}$/);
     expect(String(corpo.contentBase64)).toContain('base64,');
     expect(Object.keys(corpo).some((k) => /preco|price|valor/i.test(k))).toBe(false);
