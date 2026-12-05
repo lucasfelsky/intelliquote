@@ -17,7 +17,12 @@ import {
   precisaDeChaveNova,
   type ForecastPoDiretaEnviada,
 } from '@/services/forecastPoDireta';
-import { formatForwarderInfo, listForwarders } from '@/services/forwarders';
+import {
+  formatForwarderInfo,
+  forwarderOptionLabel,
+  forwarderOptionTitle,
+  listForwarders,
+} from '@/services/forwarders';
 import { moedaBr } from '@/services/forecastPrecoFechado';
 import { useCriarCotacao } from './ForecastCriarCotacao';
 import { useDecisoesDaQuinzena } from './ForecastDecisaoCompra';
@@ -459,8 +464,8 @@ export default function ForecastPoDiretaModal({ snapshotId, quinzena, itens, pos
           >
             <option value="">Digitar manualmente</option>
             {forwarders.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.isDefault ? `${f.companyName} (padrão)` : f.companyName}
+              <option key={f.id} value={f.id} title={forwarderOptionTitle(f)}>
+                {forwarderOptionLabel(f)}
               </option>
             ))}
           </select>

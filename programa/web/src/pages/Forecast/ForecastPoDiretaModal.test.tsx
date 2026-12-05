@@ -185,6 +185,14 @@ describe('ForecastPoDiretaModal', () => {
     expect(scope.queryByText(/US\$|R\$|€|\/kg/)).toBeNull();
   });
 
+  it('o seletor de forwarder mostra a referência interna no rótulo, mas ela não entra no contato do despachante', async () => {
+    const { scope } = renderModal();
+    expect(await scope.findByRole('option', { name: 'Atlas Sintetico (padrão) — REF-INTERNA-SENTINELA' })).toBeTruthy();
+    const contato = scope.getByLabelText('Contato do despachante (forwarder)') as HTMLTextAreaElement;
+    await waitFor(() => expect(contato.value).toContain('Atlas Sintetico'));
+    expect(contato.value).not.toContain('REF-INTERNA-SENTINELA');
+  });
+
   it('o botao so habilita com destinatarios, quantidade valida, PDF e contato do forwarder', async () => {
     const { scope } = renderModal();
     expect(botaoEnviar(scope).disabled).toBe(true);

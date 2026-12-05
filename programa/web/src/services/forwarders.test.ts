@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { formatForwarderInfo, type Forwarder } from './forwarders';
+import {
+  formatForwarderInfo,
+  forwarderOptionLabel,
+  forwarderOptionTitle,
+  type Forwarder,
+} from './forwarders';
 
 function forwarder(overrides: Partial<Forwarder> = {}): Forwarder {
   return {
@@ -65,5 +70,53 @@ describe('formatForwarderInfo', () => {
     );
     expect(text).not.toContain('REF-INTERNA-SENTINELA');
     expect(text).toBe('Global Cargo\nRua A');
+  });
+});
+
+describe('forwarderOptionLabel / forwarderOptionTitle', () => {
+  it('sem referência o rótulo fica como antes (nome; padrão com sufixo)', () => {
+    expect(forwarderOptionLabel(forwarder())).toBe('Global Cargo');
+    expect(forwarderOptionLabel(forwarder({ isDefault: true }))).toBe('Global Cargo (padrão)');
+    expect(forwarderOptionTitle(forwarder())).toBeUndefined();
+  });
+
+  it('referência só com espaços equivale a sem referência', () => {
+    expect(forwarderOptionLabel(forwarder({ internalReference: '  \n ' }))).toBe('Global Cargo');
+  });
+
+  it('referência curta vai ao final, depois de " — "', () => {
+    const ref = 'Marítimo LCL';
+    expect(forwarderOptionLabel(forwarder({ internalReference: ref }))).toBe('Global Cargo — Marítimo LCL');
+    expect(forwarderOptionLabel(forwarder({ internalReference: ref, isDefault: true }))).toBe(
+      'Global Cargo (padrão) — Marítimo LCL',
+    );
+    expect(forwarderOptionTitle(forwarder({ internalReference: ref }))).toBeUndefined();
+  });
+
+  it('quebra de linha na referência vira espaço', () => {
+    expect(forwarderOptionLabel(forwarder({ internalReference: 'Aéreo\nurgente' }))).toBe(
+      'Global Cargo — Aéreo urgente',
+    );
+  });
+
+  it('referência longa é truncada em 60 caracteres com reticências e o title traz a completa', () => {
+    const longa = 'x'.repeat(500);
+    const label = forwarderOptionLabel(forwarder({ internalReference: longa }));
+    const shown = label.slice('Global Cargo — '.length);
+    expect(shown).toHaveLength(60);
+    expect(shown.endsWith('…')).toBe(true);
+    expect(forwarderOptionTitle(forwarder({ internalReference: longa }))).toBe(longa);
+  });
+
+  it('referência de exatamente 60 caracteres não é truncada', () => {
+    const exata = 'y'.repeat(60);
+    expect(forwarderOptionLabel(forwarder({ internalReference: exata }))).toBe(`Global Cargo — ${exata}`);
+    expect(forwarderOptionTitle(forwarder({ internalReference: exata }))).toBeUndefined();
+  });
+
+  it('formatForwarderInfo dos mesmos objetos continua sem a referência', () => {
+    const f = forwarder({ internalReference: 'REF-INTERNA-SENTINELA', isDefault: true });
+    expect(forwarderOptionLabel(f)).toContain('REF-INTERNA-SENTINELA');
+    expect(formatForwarderInfo(f)).toBe('Global Cargo');
   });
 });

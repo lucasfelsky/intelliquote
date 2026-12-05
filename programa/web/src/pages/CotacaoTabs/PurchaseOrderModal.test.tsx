@@ -146,8 +146,8 @@ describe('PurchaseOrderModal - seletor de forwarder', () => {
 
     await waitFor(() => expect(select(scope).value).toBe('1'));
     expect(textarea(scope).value).toBe(GLOBAL_TEXT);
-    expect(scope.getByRole('option', { name: 'Global Cargo (padrão)' })).toBeTruthy();
-    expect(scope.getByRole('option', { name: 'Sea Link' })).toBeTruthy();
+    expect(scope.getByRole('option', { name: 'Global Cargo (padrão) — REF-INTERNA-SENTINELA' })).toBeTruthy();
+    expect(scope.getByRole('option', { name: 'Sea Link — REF-INTERNA-SENTINELA' })).toBeTruthy();
     expect(scope.getByRole('option', { name: 'Digitar manualmente' })).toBeTruthy();
     expect(listForwarders).toHaveBeenCalledWith({ active: true });
     // notes e uso interno: nao vai para o texto.
@@ -160,9 +160,28 @@ describe('PurchaseOrderModal - seletor de forwarder', () => {
     vi.mocked(listForwarders).mockResolvedValue([seaLink]);
     const { scope } = renderModal();
 
-    await scope.findByRole('option', { name: 'Sea Link' });
+    await scope.findByRole('option', { name: 'Sea Link — REF-INTERNA-SENTINELA' });
     expect(select(scope).value).toBe('');
     expect(textarea(scope).value).toBe('');
+  });
+
+  it('a referência interna aparece só no rótulo da opção: trocar de forwarder não a leva ao textarea', async () => {
+    const { scope } = renderModal();
+    await waitFor(() => expect(select(scope).value).toBe('1'));
+    const option = scope.getByRole('option', { name: 'Sea Link — REF-INTERNA-SENTINELA' });
+    expect(option.textContent).toContain('REF-INTERNA-SENTINELA');
+
+    fireEvent.change(select(scope), { target: { value: '2' } });
+
+    await waitFor(() => expect(textarea(scope).value).toBe(SEALINK_TEXT));
+    expect(textarea(scope).value).not.toContain('REF-INTERNA-SENTINELA');
+  });
+
+  it('forwarder sem referência interna: a opção fica só com o nome', async () => {
+    vi.mocked(listForwarders).mockResolvedValue([{ ...seaLink, internalReference: null }]);
+    const { scope } = renderModal();
+
+    expect(await scope.findByRole('option', { name: 'Sea Link' })).toBeTruthy();
   });
 
   it('trocar de forwarder com o texto nao editado substitui sem confirmar', async () => {
@@ -259,7 +278,7 @@ describe('PurchaseOrderModal - seletor de forwarder', () => {
 
     resolveList([globalCargo, seaLink]);
 
-    await scope.findByRole('option', { name: 'Sea Link' });
+    await scope.findByRole('option', { name: 'Sea Link — REF-INTERNA-SENTINELA' });
     expect(textarea(scope).value).toBe('Despachante digitado na mao');
     expect(select(scope).value).toBe('');
   });
