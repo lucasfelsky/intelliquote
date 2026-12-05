@@ -23,6 +23,10 @@ const ATIVA = `${ABA}[aria-pressed="true"]`;
 const CARTOES = ':is(.fcr-resumo, section[aria-label="Produtos da quinzena"])';
 
 describe('Forecast: abas como etiquetas de caderno coladas no cartao', () => {
+  it('pendentes recolhidos (section.fcp so com filhos hidden) nao ocupam vao acima das abas', () => {
+    expect(decl('.fc-pagina .fcp:not(:has(> :not([hidden])))').display).toBe('none');
+  });
+
   it('o bloco existe e o visual antigo (sublinhado, margem negativa de cima, linha da fileira) saiu', () => {
     expect(inicio).toBeGreaterThan(0);
     expect(fim).toBeGreaterThan(inicio);

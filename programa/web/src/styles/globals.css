@@ -16016,6 +16016,8 @@ i.fc-status--preco { background: var(--info); }
   .fc-pagina .fc-visoes:has(+ :is(.fcr-resumo, section[aria-label="Produtos da quinzena"])) { margin-bottom: -21px; }
   .fc-pagina .fc-visoes:has(+ :is(.fcr-resumo, section[aria-label="Produtos da quinzena"])) .fc-filtro[aria-pressed="true"] { border-bottom: 0; }
   .fc-pagina .fc-visoes + :is(.fcr-resumo, section[aria-label="Produtos da quinzena"]) { border-top-left-radius: 0; }
+  /* pendentes de cadastro recolhidos no icone de avisos: a section.fcp fica so com o details hidden e nao pode ocupar um vao extra de 20 px acima das abas */
+  .fc-pagina .fcp:not(:has(> :not([hidden]))) { display: none; }
   @media (max-width: 640px) {
     .fc-pagina .fc-visoes .fc-filtro { height: 34px; min-height: 34px; padding: 0 16px; gap: 8px; font-size: 13px; }
     .fc-pagina .fc-visoes .fc-filtro[aria-pressed="true"] { height: 42px; min-height: 42px; }
