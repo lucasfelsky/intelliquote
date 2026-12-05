@@ -45,6 +45,7 @@ const forwarder: Forwarder = {
   companyName: '[Forwarder Demo A]',
   address: '[Endereço Demo]',
   website: null,
+  internalReference: null,
   notes: null,
   isActive: true,
   isDefault: true,

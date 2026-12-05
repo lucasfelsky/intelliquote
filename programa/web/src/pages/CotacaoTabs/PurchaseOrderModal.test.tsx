@@ -35,6 +35,7 @@ function makeForwarder(overrides: Partial<Forwarder> & { id: number; companyName
   return {
     address: null,
     website: null,
+    internalReference: 'REF-INTERNA-SENTINELA',
     notes: 'nota interna',
     isActive: true,
     isDefault: false,
@@ -137,6 +138,8 @@ describe('PurchaseOrderModal - seletor de forwarder', () => {
     expect(listForwarders).toHaveBeenCalledWith({ active: true });
     // notes e uso interno: nao vai para o texto.
     expect(textarea(scope).value).not.toContain('nota interna');
+    // internalReference tambem e uso interno: nunca entra no texto do e-mail.
+    expect(textarea(scope).value).not.toContain('REF-INTERNA-SENTINELA');
   });
 
   it('sem padrao: "Digitar manualmente" e textarea vazio', async () => {
@@ -225,6 +228,8 @@ describe('PurchaseOrderModal - seletor de forwarder', () => {
     const [, payload] = vi.mocked(sendPurchaseOrder).mock.calls[0] ?? [];
     expect(payload?.forwarderId).toBe(1);
     expect(payload?.forwarderInfo).toBe(edited);
+    expect(payload?.forwarderInfo).not.toContain('REF-INTERNA-SENTINELA');
+    expect(JSON.stringify(payload)).not.toContain('REF-INTERNA-SENTINELA');
     expect(payload?.subject).toBe('Purchase Order - Produto X');
   });
 

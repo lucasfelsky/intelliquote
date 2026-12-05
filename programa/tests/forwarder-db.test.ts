@@ -213,6 +213,36 @@ describe('ForwarderController (DB)', () => {
     }
   });
 
+  testDbSkip('referencia interna: grava, preserva em PUT sem o campo e limpa com null/vazio', async () => {
+    const created = await createForwarder(`${runId}-ref`, {
+      internalReference: 'Aereo / carga perigosa / Santos',
+    });
+    expect(created.status).toBe(201);
+    const id = created.body.id;
+    const stored = async () =>
+      (await prisma.forwarder.findUnique({ where: { id } }))?.internalReference;
+    const put = (body: Record<string, unknown>) =>
+      request(app).put(`/api/v1/forwarders/${id}`).set('Cookie', adminCookies).send(body);
+
+    expect(await stored()).toBe('Aereo / carga perigosa / Santos');
+
+    // PUT sem o campo (front antigo) preserva a referencia.
+    expect((await put({ notes: 'x' })).status).toBe(200);
+    expect(await stored()).toBe('Aereo / carga perigosa / Santos');
+
+    // Vazio limpa.
+    const cleared = await put({ internalReference: '' });
+    expect(cleared.status).toBe(200);
+    expect(cleared.body.internalReference).toBeNull();
+    expect(await stored()).toBeNull();
+
+    // Grava de novo e limpa com null.
+    expect((await put({ internalReference: 'Maritimo / Itajai' })).status).toBe(200);
+    expect(await stored()).toBe('Maritimo / Itajai');
+    expect((await put({ internalReference: null })).status).toBe(200);
+    expect(await stored()).toBeNull();
+  });
+
   testDbSkip('concorrencia de nome: 2 POST com o mesmo nome (caixa diferente) -> 201 e 409', async () => {
     const results = await Promise.all([
       createForwarder(`Dup ${runId}`),

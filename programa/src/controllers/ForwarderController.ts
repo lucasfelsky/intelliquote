@@ -35,6 +35,7 @@ function serializeForwarder(forwarder: ForwarderWithContacts) {
     companyName: forwarder.companyName,
     address: forwarder.address,
     website: forwarder.website,
+    internalReference: forwarder.internalReference,
     notes: forwarder.notes,
     isActive: forwarder.isActive,
     isDefault: forwarder.isDefault,
@@ -167,6 +168,7 @@ export class ForwarderController {
             companyName: payload.companyName,
             address: payload.address ?? null,
             website: payload.website ?? null,
+            internalReference: payload.internalReference ?? null,
             notes: payload.notes ?? null,
             isActive: payload.isActive ?? true,
             isDefault: payload.isDefault === true,
@@ -297,6 +299,9 @@ export class ForwarderController {
             ...(payload.companyName !== undefined ? { companyName: payload.companyName } : {}),
             ...(payload.address !== undefined ? { address: payload.address } : {}),
             ...(payload.website !== undefined ? { website: payload.website } : {}),
+            ...(payload.internalReference !== undefined
+              ? { internalReference: payload.internalReference }
+              : {}),
             ...(payload.notes !== undefined ? { notes: payload.notes } : {}),
             ...(payload.isActive !== undefined ? { isActive: payload.isActive } : {}),
             isDefault: finalIsDefault,

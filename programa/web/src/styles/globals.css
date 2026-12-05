@@ -9140,6 +9140,7 @@ dialog.modal-dialog[open] {
 }
 .forwarders-page .forwarders-tabela .col-status { text-align: left; }
 .forwarders-page .forwarders-tabela > tbody > tr > td.forwarders-endereco { max-width: 240px; }
+.forwarders-page .forwarders-tabela > tbody > tr > td.forwarders-referencia { max-width: 160px; }
 .forwarders-page .forwarders-tabela > tbody > tr > td.forwarders-contatos { color: var(--rf-ink); }
 .forwarders-empresa {
   display: inline-flex;
@@ -9157,7 +9158,7 @@ dialog.modal-dialog[open] {
 }
 .forwarders-padrao > svg { flex: none; }
 .forwarders-tabela .row-actions {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-end;
   gap: 4px;
 }
@@ -9176,12 +9177,12 @@ dialog.modal-dialog[open] {
   padding: 0;
   border: 0;
 }
-/* Empresa | Website / Endereco | Observacoes: 2 colunas preenchidas por coluna, sem reordenar o DOM */
+/* Empresa / Endereco / Website | Referencia interna / Observacoes: 3 linhas preenchidas por coluna, sem reordenar o DOM */
 .forwarder-form__grade {
   display: grid;
   grid-auto-flow: column;
   grid-template-columns: 1fr 1fr;
-  grid-template-rows: auto auto;
+  grid-template-rows: auto auto auto;
   align-items: start;
   gap: 14px 16px;
 }
@@ -9309,18 +9310,34 @@ dialog.modal-dialog[open] {
   .documentos-tabela .documentos-situacao { white-space: normal; }
   /* A6: Forwarders (Endereco 160, Contatos quebram, celulas do meio com padding 8) */
   .forwarders-page .forwarders-tabela > tbody > tr > td { white-space: normal; }
-  .forwarders-page .forwarders-tabela > tbody > tr > td.forwarders-endereco {
+  .forwarders-page .forwarders-tabela > tbody > tr > td.forwarders-endereco,
+  .forwarders-page .forwarders-tabela > tbody > tr > td.forwarders-referencia {
     max-width: 160px;
     white-space: nowrap;
   }
-  .forwarders-page .forwarders-tabela > thead > tr > th:nth-child(n+2):nth-child(-n+4),
-  .forwarders-page .forwarders-tabela > tbody > tr > td:nth-child(n+2):nth-child(-n+4) {
+  .forwarders-page .forwarders-tabela > thead > tr > th:nth-child(n+2):nth-child(-n+5),
+  .forwarders-page .forwarders-tabela > tbody > tr > td:nth-child(n+2):nth-child(-n+5) {
     padding-right: 8px;
     padding-left: 8px;
   }
   .forwarders-page .forwarders-tabela > thead > tr > th:last-child,
   .forwarders-page .forwarders-tabela > tbody > tr > td:last-child { padding-left: 8px; }
   .forwarders-page .forwarders-tabela > tbody > tr > td.forwarders-contatos { overflow-wrap: break-word; }
+}
+/* A6b: Forwarders a partir de 1400 (a area util da lista para em ~1118): com a coluna Referencia interna, a linha so cabe com Referencia, Endereco e Contatos truncados e as acoes em 1 linha */
+@media screen and (min-width: 1400px) {
+  .forwarders-page .forwarders-tabela > tbody > tr > td.forwarders-referencia { max-width: 140px; }
+  .forwarders-page .forwarders-tabela > tbody > tr > td.forwarders-endereco { max-width: 170px; }
+  .forwarders-page .forwarders-tabela > tbody > tr > td.forwarders-contatos {
+    max-width: 150px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .forwarders-page .forwarders-tabela > thead > tr > th:nth-child(n+2):nth-child(-n+5),
+  .forwarders-page .forwarders-tabela > tbody > tr > td:nth-child(n+2):nth-child(-n+5) {
+    padding-right: 8px;
+    padding-left: 8px;
+  }
 }
 @media (max-width: 1080px) {
   .itens-page__split { grid-template-columns: 1fr; }
