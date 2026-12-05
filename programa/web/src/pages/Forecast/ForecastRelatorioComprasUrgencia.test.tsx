@@ -150,6 +150,12 @@ function relatorio(over: Record<string, unknown> = {}) {
   };
 }
 
+// A faixa de urgencia e um radio no balao do botao Filtros: abre o balao se estiver fechado.
+function faixa(nome: string | RegExp): HTMLInputElement {
+  if (!screen.queryByRole('radio', { name: nome })) fireEvent.click(screen.getByTestId('fcr-filtros-botao'));
+  return screen.getByRole<HTMLInputElement>('radio', { name: nome });
+}
+
 function renderRelatorio() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -249,10 +255,12 @@ describe('ForecastRelatorioCompras - urgencia (PR 2D)', () => {
     renderRelatorio();
     await screen.findByText('4 itens em 2 fontes');
     expect(screen.getByText('Mostrando 4 de 4 itens · todas as faixas · por urgência')).toBeTruthy();
-    const filtros = within(screen.getByRole('group', { name: 'Filtrar por urgência' }));
-    expect(filtros.getByRole('button', { name: 'Todas 4' }).getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(filtros.getByRole('button', { name: 'Atrasado 1' }));
-    expect(filtros.getByRole('button', { name: 'Atrasado 1' }).getAttribute('aria-pressed')).toBe('true');
+    // as faixas moram no grupo "Faixa de urgência" do balao Filtros (radios)
+    expect(faixa('Todas 4').checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'Filtros do relatório' })).toBeTruthy();
+    fireEvent.click(faixa('Atrasado 1'));
+    expect(faixa('Atrasado 1').checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'Filtros do relatório: 1 ligado' })).toBeTruthy();
     expect(screen.getByText('Mostrando 1 de 4 itens · Atrasado · por urgência')).toBeTruthy();
     const tabelas = screen.getAllByRole('table');
     expect(tabelas).toHaveLength(2);
@@ -271,7 +279,7 @@ describe('ForecastRelatorioCompras - urgencia (PR 2D)', () => {
     get.mockResolvedValue({ data: r });
     renderRelatorio();
     await screen.findByText('3 itens em 2 fontes');
-    fireEvent.click(screen.getByRole('button', { name: 'No prazo 0' }));
+    fireEvent.click(faixa('No prazo 0'));
     expect(screen.getByText('Nenhum item nesta faixa.')).toBeTruthy();
     expect(screen.getByText('Mostrando 0 de 3 itens · No prazo · por urgência')).toBeTruthy();
   });
@@ -297,7 +305,7 @@ describe('ForecastRelatorioCompras - urgencia (PR 2D)', () => {
     expect(screen.getByText('Mostrando 4 de 4 itens · todas as faixas · por fonte')).toBeTruthy();
 
     // filtro na visao por fonte: o grupo que fica vazio some e as contagens do grupo acompanham
-    fireEvent.click(screen.getByRole('button', { name: 'Atrasado 1' }));
+    fireEvent.click(faixa('Atrasado 1'));
     const filtradas = screen.getAllByRole('table');
     expect(filtradas).toHaveLength(2);
     expect(nomesNaTabela(filtradas[0] as HTMLElement)).toEqual(['PRODUTO 003']);
@@ -313,7 +321,9 @@ describe('ForecastRelatorioCompras - urgencia (PR 2D)', () => {
     });
     renderRelatorio();
     await screen.findByText('4 itens em 2 fontes');
-    expect(screen.queryByRole('button', { name: /Ruptura em até 0 dias/ })).toBeNull();
+    faixa('Todas 4');
+    expect(screen.queryByRole('radio', { name: /Ruptura em até 0 dias/ })).toBeNull();
+    expect(screen.getAllByRole('radio')).toHaveLength(4);
     expect(screen.getByText('Urgência: 1 sem estoque agora · 1 atrasado · 1 no prazo')).toBeTruthy();
   });
 
@@ -380,7 +390,7 @@ describe('ForecastRelatorioCompras - urgencia (PR 2D)', () => {
     renderRelatorio();
     await screen.findByText('1 item em 1 fonte');
     expect(screen.queryByRole('group', { name: 'Organizar relatório' })).toBeNull();
-    expect(screen.queryByRole('group', { name: 'Filtrar por urgência' })).toBeNull();
+    expect(screen.queryByTestId('fcr-filtros-botao')).toBeNull();
     expect(screen.queryByText(/^Mostrando/)).toBeNull();
     expect(screen.queryByText(/^Urgência:/)).toBeNull();
     expect(screen.queryByText(/^Sem consumo:/)).toBeNull();

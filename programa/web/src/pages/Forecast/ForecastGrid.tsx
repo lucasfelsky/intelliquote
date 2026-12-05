@@ -39,7 +39,7 @@ const Row = memo(function Row({ linha, colunas, inicios, divergencias, buscaDoIt
   const semVenda = semVendaHa6Meses(linha);
   return (
     <tr className="fc-row" style={compacta ? ({ '--k': Math.min(ordem, 22) } as CSSProperties) : undefined}>
-      <td className="fc-cell fc-fixa fc-fixa--n">{linha.n ?? ''}</td>
+      <td className="fc-cell fc-fixa fc-fixa--n">{compacta ? <span className="fctc-cel">{linha.n ?? ''}</span> : (linha.n ?? '')}</td>
       <td className={`fc-cell fc-fixa fc-fixa--item fc-status--${statusClasse}`}>
         <Link
           className="fc-item"
@@ -90,9 +90,11 @@ const Row = memo(function Row({ linha, colunas, inicios, divergencias, buscaDoIt
             : c.titulo?.(linha);
         const acessivel = c.textoAcessivel?.(linha);
         const proprio = c.celula?.(linha, { texto, destaque });
+        const conteudo = proprio ?? (destaque ? <span className={destaque}>{texto}</span> : texto);
         return (
           <td key={c.id} className={classes} title={title}>
-            {proprio ?? (destaque ? <span className={destaque}>{texto}</span> : texto)}
+            {/* Compacta: o conteudo vai num span que, ao passar o mouse, vira a previa da celula (CSS; o texto do `acessivel` fica de fora). */}
+            {compacta ? <span className="fctc-cel">{conteudo}</span> : conteudo}
             {acessivel && <span className="sr-only">{acessivel}</span>}
           </td>
         );

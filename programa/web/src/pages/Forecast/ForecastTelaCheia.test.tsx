@@ -538,3 +538,55 @@ describe('Painel - Tela cheia', () => {
     }
   });
 });
+
+describe('Painel - Tela cheia: topo numa linha e previa da celula', () => {
+  it('o Sair vem logo depois da busca, o foco inicial fica nele e o "N de M produtos" fecha o topo', async () => {
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    const sair = within(dlg).getByRole('button', { name: 'Sair da tela cheia' });
+    expect(sair.previousElementSibling?.classList.contains('fc-busca')).toBe(true);
+    expect(document.activeElement).toBe(sair);
+    const topo = dlg.querySelector('.fctc__topo') as HTMLElement;
+    expect(topo.lastElementChild?.classList.contains('fc-legenda__total')).toBe(true);
+    expect(topo.lastElementChild?.textContent).toBe('5 de 5 produtos');
+    // ordem: titulo, chips, chave, busca, Sair, (escala), N de M
+    const filhos = Array.from(topo.children).map((c) => c.className.split(' ')[0]);
+    expect(filhos.slice(0, 5)).toEqual(['fctc__titulo', 'fc-filtros', 'fc-chave', 'fc-busca', 'fctc__sair']);
+  });
+
+  it('o texto do Sair mora num span proprio (some por CSS ate 1440 px) e o nome acessivel e o icone + Esc seguem', async () => {
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    const sair = within(dlg).getByRole('button', { name: 'Sair da tela cheia' });
+    expect(sair.querySelector('.fctc__sair-txt')?.textContent).toBe('Sair da tela cheia');
+    expect(sair.getAttribute('aria-keyshortcuts')).toBe('Escape');
+    expect(sair.querySelector('kbd')?.textContent).toBe('Esc');
+    expect(sair.querySelector('svg')).not.toBeNull();
+  });
+
+  it('a grade compacta poe o conteudo de cada celula (e do N) num span.fctc-cel, com o texto do leitor de tela fora dele; a normal nao', async () => {
+    renderPage();
+    await botaoTelaCheia();
+    await screen.findByRole('link', { name: /PRODUTO A/ });
+    expect(document.querySelectorAll('.fctc-cel')).toHaveLength(0);
+    await abrirTelaCheia();
+    const regiao = regiaoCheia();
+    const linhas = Array.from(regiao.querySelectorAll('tbody tr.fc-row'));
+    expect(linhas).toHaveLength(5);
+    for (const tr of linhas) {
+      for (const td of Array.from(tr.querySelectorAll('td'))) {
+        if (td.classList.contains('fc-fixa--item')) {
+          // ITENS usa o proprio link como previa: sem span extra
+          expect(td.querySelector(':scope > a.fc-item')).not.toBeNull();
+          expect(td.querySelector('.fctc-cel')).toBeNull();
+        } else {
+          expect(td.querySelector(':scope > .fctc-cel')).not.toBeNull();
+        }
+      }
+    }
+    for (const leitor of Array.from(regiao.querySelectorAll('td .sr-only'))) {
+      expect(leitor.closest('.fctc-cel')).toBeNull();
+    }
+    expect(regiao.querySelectorAll('td > .sr-only').length).toBeGreaterThan(0);
+  });
+});

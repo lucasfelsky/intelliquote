@@ -129,6 +129,12 @@ function renderPainel(url: string) {
 
 const query = () => new URLSearchParams((screen.getByTestId('local').textContent ?? '').split('?')[1] ?? '');
 const chaveAnalise = () => chaveDoFiltro(/^Só com análise forecast/);
+
+// O status ("Mostrar itens") e um radio no balao do botao "Filtros": abre o balao se estiver fechado.
+function statusDoFiltro(nome: string | RegExp): HTMLInputElement {
+  if (!screen.queryByRole('radio', { name: nome })) fireEvent.click(screen.getByTestId('fc-filtros-botao'));
+  return screen.getByRole<HTMLInputElement>('radio', { name: nome });
+}
 const TITULO_INDISPONIVEL = 'Quantidades decididas indisponíveis: o filtro volta quando elas carregarem';
 // Abre o balão "Filtros" (se fechado) e espera o interruptor com a contagem esperada.
 async function chaveAnaliseCom(nome: string) {
@@ -183,14 +189,14 @@ describe('Painel - filtro "Só com análise forecast"', () => {
     expect(itensDaGrade()).toEqual(['PRODUTO A', 'PRODUTO B', 'PRODUTO C']);
   });
 
-  it('c) combina por AND com o chip de status e com a busca; a contagem dos chips não considera o novo filtro', async () => {
+  it('c) combina por AND com o status e com a busca; a contagem dos status não considera o novo filtro', async () => {
     renderPainel('/forecast?quinzena=7&analise=1');
     await screen.findByText('2 de 3 produtos');
-    // chip "Demanda ≤ 0" casa B e C; só B tem análise
-    fireEvent.click(screen.getByRole('button', { name: 'Demanda ≤ 0 2' }));
+    // status "Demanda ≤ 0" casa B e C; só B tem análise
+    fireEvent.click(statusDoFiltro('Demanda ≤ 0 2'));
     await waitFor(() => expect(itensDaGrade()).toEqual(['PRODUTO B']));
     expect(screen.getByText('1 de 3 produtos')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Todos 3' }));
+    fireEvent.click(statusDoFiltro('Todos 3'));
     // busca "FONTE 1" casa A e C; só A tem análise
     fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: 'FONTE 1' } });
     await waitFor(() => expect(itensDaGrade()).toEqual(['PRODUTO A']));

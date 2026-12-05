@@ -153,6 +153,16 @@ function renderComRouter(entrada: string) {
   );
 }
 
+// A faixa de urgencia e um radio e a chave de analise um switch, ambos no balao do botao Filtros: abre o balao se estiver fechado.
+function faixa(nome: string | RegExp): HTMLElement {
+  if (!screen.queryByRole('radio', { name: nome })) fireEvent.click(screen.getByTestId('fcr-filtros-botao'));
+  return screen.getByRole('radio', { name: nome });
+}
+function chaveAnalise(): HTMLElement {
+  if (!screen.queryByRole('switch', { name: /^Só com análise forecast/ })) fireEvent.click(screen.getByTestId('fcr-filtros-botao'));
+  return screen.getByRole('switch', { name: /^Só com análise forecast/ });
+}
+
 const nomesVisiveis = () => Array.from(document.querySelectorAll('.fcr-item__nome')).map((n) => n.textContent);
 const campo = () => screen.getByRole('searchbox', { name: NOME_CAMPO }) as HTMLInputElement;
 const digitar = (texto: string) => fireEvent.change(campo(), { target: { value: texto } });
@@ -198,8 +208,7 @@ describe('ForecastRelatorioCompras - busca de item', () => {
     await aguardarTela();
     digitar('produto');
     expect(nomesVisiveis().sort()).toEqual(['PRODUTO 002', 'PRODUTO 003']);
-    const faixas = within(screen.getByRole('group', { name: 'Filtrar por urgência' }));
-    fireEvent.click(faixas.getByRole('button', { name: /Atrasado/ }));
+    fireEvent.click(faixa(/Atrasado/));
     expect(nomesVisiveis()).toEqual(['PRODUTO 003']);
   });
 
@@ -207,9 +216,13 @@ describe('ForecastRelatorioCompras - busca de item', () => {
     mockApi([decisao(42)]);
     renderRelatorio();
     await aguardarTela();
+    // o padrao liga a analise quando as decisoes carregam
+    await screen.findByRole('button', { name: 'Filtros do relatório: 1 ligado' });
     digitar('produto');
-    fireEvent.click(await screen.findByRole('button', { name: /Só com análise forecast/ }));
     expect(nomesVisiveis()).toEqual(['PRODUTO 002']);
+    // sem o filtro de analise a mesma busca acha 2 itens: ele soma ao termo (AND)
+    fireEvent.click(chaveAnalise());
+    expect(nomesVisiveis().sort()).toEqual(['PRODUTO 002', 'PRODUTO 003']);
   });
 
   it('em AND com a visão: grupo e faixa sem item some', async () => {
@@ -255,7 +268,8 @@ describe('ForecastRelatorioCompras - busca de item', () => {
     mockApi([]);
     renderRelatorio();
     await aguardarTela();
-    fireEvent.click(await screen.findByRole('button', { name: /Só com análise forecast/ }));
+    fireEvent.click(await screen.findByTestId('fcr-filtros-botao'));
+    fireEvent.click(await screen.findByRole('switch', { name: 'Só com análise forecast 0' }));
     expect(screen.getByText('Nenhum item com análise forecast preenchida nesta faixa.')).toBeTruthy();
 
     digitar('produto');
@@ -267,8 +281,7 @@ describe('ForecastRelatorioCompras - busca de item', () => {
     mockApi();
     renderRelatorio();
     await aguardarTela();
-    const faixas = within(screen.getByRole('group', { name: 'Filtrar por urgência' }));
-    fireEvent.click(faixas.getByRole('button', { name: /Atrasado/ }));
+    fireEvent.click(faixa(/Atrasado/));
     digitar('acido');
     const vazio = document.querySelector('.fcr-busca__vazio') as HTMLElement;
     expect(vazio.textContent).toContain('Nenhum item casa com a busca “acido” com os filtros atuais.');

@@ -16117,15 +16117,38 @@ i.fc-status--preco { background: var(--info); }
 .fc-pagina .fc-filtro__conta.fc-filtros-menu__conta { padding: 1px 7px; border: 1px solid var(--primary-700); background: var(--primary-50); color: var(--primary-700); }
 .fc-filtros-menu__painel {
   position: absolute; z-index: 60; top: calc(100% + 8px); right: 0; box-sizing: border-box; display: flex; flex-direction: column; gap: 2px;
-  width: 360px; max-width: calc(100vw - 32px); padding: 6px; border: 1px solid var(--border); border-radius: 14px;
+  width: 400px; max-width: calc(100vw - 32px); padding: 8px; border: 1px solid var(--border); border-radius: 14px;
   background: var(--surface); box-shadow: var(--shadow-popout); color: var(--ink); text-align: left;
 }
-.fc-filtros-menu__painel .fc-chave { width: 100%; justify-content: flex-start; height: auto; }
+.fc-filtros-menu__painel:focus { outline: none; }
+.fc-filtros-menu__painel .fc-chave { width: 100%; justify-content: flex-start; height: auto; padding: 0 10px; }
 .fc-filtros-menu__painel .fc-chave:hover { background: var(--hover-tint); }
 .fc-filtros-menu__painel .fc-chave[aria-disabled="true"] { opacity: .55; cursor: not-allowed; background: transparent; }
 .fc-filtros-menu__rotulo { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; text-align: left; }
 .fc-filtros-menu__rotulo svg { flex: none; color: var(--ink-soft); }
 .fc-filtros-menu__painel .fc-filtro__conta { margin-left: auto; }
+/* grupos do balao (Painel: "Mostrar itens" e "Opcoes da grade"; Relatorio: "Analise forecast" e "Faixa de urgencia"): titulo em caixa alta, separador entre grupos */
+.fc-filtros-menu__grupo { display: flex; flex-direction: column; gap: 2px; }
+.fc-filtros-menu__grupo + .fc-filtros-menu__grupo { position: relative; margin-top: 6px; padding-top: 6px; }
+.fc-filtros-menu__grupo + .fc-filtros-menu__grupo::before { content: ""; position: absolute; top: 0; right: 4px; left: 4px; height: 1px; background: var(--border); }
+@media (pointer: fine) {
+  .fc-filtros-menu__painel .fc-chave { min-height: 38px; }
+}
+.fc-filtros-menu__titulo {
+  margin: 0; padding: 6px 10px 2px; color: var(--ink-soft); font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; font-weight: 600;
+  letter-spacing: 0.08em; text-transform: uppercase;
+}
+.fc-filtros-menu__opcao { cursor: pointer; }
+.fc-filtros-menu__opcao input { flex: none; width: 16px; height: 16px; margin: 0; accent-color: var(--primary-700); cursor: pointer; }
+.fc-filtros-menu__opcao:has(input:focus-visible) { outline: 2px solid var(--primary-700); outline-offset: 2px; box-shadow: 0 0 0 4px var(--focus-ring-strong); }
+.fc-filtros-menu__opcao .fcr-ponto { margin-right: 2px; }
+/* o balao do relatorio abre alinhado a esquerda do botao (o do Painel, a direita) */
+.fc-filtros-menu--relatorio .fc-filtros-menu__painel { right: auto; left: 0; width: 380px; }
+.fc-pagina .fcr-controles .fc-filtros-menu__botao { min-height: 44px; }
+.fc-pagina .fcr-mostrando-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+.fcr-mostrando__todos { padding: 0; border: 0; background: none; color: var(--primary-700); font: inherit; font-size: 12px; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.fcr-mostrando__todos:hover { color: var(--ink); }
+.fcr-mostrando__todos:focus-visible { outline: 2px solid var(--primary-700); outline-offset: 2px; border-radius: 4px; }
 .fc-legenda__icone { flex: none; }
 .fgc-motivo-chip { align-self: flex-start; }
 .fc-legenda__lista { display: flex; flex-direction: column; gap: 6px; margin: 6px 0 0; padding: 0; list-style: none; }
@@ -16134,8 +16157,11 @@ i.fc-status--preco { background: var(--info); }
   .fc-pagina .fc-barra { position: relative; }
   .fc-filtros-menu { position: static; }
   .fc-filtros-menu__painel { left: 16px; right: 16px; width: auto; max-width: none; }
+  .fc-pagina .fcr-controles { position: relative; }
+  .fc-filtros-menu--relatorio .fc-filtros-menu__painel { left: 0; right: 0; width: auto; }
 }
 @media print {
+  .fcr-mostrando__todos { display: none; }
   .fc-filtros-menu, .fc-legenda__icone { display: none !important; }
   .fcsv-selo { display: inline-block; }
   .fcsv-selo svg { display: none; }
@@ -16317,15 +16343,13 @@ i.fc-status--preco { background: var(--info); }
    aviso flutuante (toast) de gravacao e animacoes sutis. So tokens legados fora das regioes de tema; movimento so com opacity/transform/sombra;
    nada de animacao no papel e tudo desligado sob prefers-reduced-motion. */
 @media screen {
-  /* barra: chips, busca, Filtros, notas, legenda e contador na mesma linha; os chips rolam por dentro (sem barra de rolagem visivel) */
+  /* barra: busca, Filtros, notas, legenda, contador e Tela cheia na mesma linha (os status viraram o grupo "Mostrar itens" do balao Filtros); a busca fica a esquerda e o resto a direita. Os chips que a tela cheia ainda usa rolam por dentro (sem barra de rolagem visivel) */
   .fc-pagina .fc-barra--linha { flex-wrap: nowrap; justify-content: flex-start; gap: 10px; }
   .fc-pagina .fc-barra--linha > * { flex: none; }
-  .fc-pagina .fc-barra--linha > .fc-filtros--chips {
-    flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; margin: -6px; padding: 6px; overflow-x: auto; scrollbar-width: none;
-  }
   .fc-filtros--chips::-webkit-scrollbar { display: none; }
   .fc-pagina .fc-filtros--chips .fc-filtro { flex: none; white-space: nowrap; }
-  .fc-pagina .fc-barra--linha > .fc-busca { margin-left: auto; flex: 1 1 260px; width: auto; min-width: 200px; max-width: 320px; }
+  .fc-pagina .fc-barra--linha > .fc-busca { margin-left: 0; flex: 1 1 260px; width: auto; min-width: 200px; max-width: 320px; }
+  .fc-pagina .fc-barra--linha > .fc-filtros-menu { margin-left: auto; }
   .fc-pagina .fc-barra--linha .fc-busca .input { min-height: 44px; }
   .fc-pagina .fc-barra--linha .fc-filtros-menu__botao { min-height: 44px; }
   .fc-pagina .fc-barra--linha .fc-legenda__total { margin-left: 4px; font-size: 12.5px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -16339,8 +16363,8 @@ i.fc-status--preco { background: var(--info); }
   .fc-busca__lupa[aria-expanded="true"] { border-color: var(--primary-700); background: var(--primary-50); color: var(--primary-700); }
   .fc-busca__lupa:focus-visible { outline: 2px solid transparent; box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--primary-700); }
   .fc-busca__lupa--ativa::after { content: ""; position: absolute; top: 6px; right: 6px; width: 8px; height: 8px; border-radius: 50%; background: var(--primary-700); }
-  .fc-pagina .fc-barra--linha > .fc-busca__lupa { margin-left: auto; }
-  .fc-pagina .fc-barra--linha > .fc-busca--compacta { margin-left: auto; flex: 1 1 200px; animation: fcb-busca-entra 0.18s ease-out; }
+  .fc-pagina .fc-barra--linha > .fc-busca__lupa { margin-left: 0; }
+  .fc-pagina .fc-barra--linha > .fc-busca--compacta { margin-left: 0; flex: 1 1 200px; animation: fcb-busca-entra 0.18s ease-out; }
   .fc-pagina .fc-barra--linha > .fc-busca--compacta + .fc-busca__lupa { margin-left: 0; }
 
   /* icone de notas (prancheta com selo) e icone da legenda: 44 px de alvo de toque */
@@ -16427,8 +16451,9 @@ i.fc-status--preco { background: var(--info); }
 }
 @media screen and (max-width: 640px) {
   .fc-pagina .fc-barra--linha { flex-wrap: wrap; }
-  .fc-pagina .fc-barra--linha > .fc-filtros--chips { flex: 1 1 100%; }
-  .fc-pagina .fc-barra--linha .fc-legenda__total { margin-left: auto; }
+  .fc-pagina .fc-barra--linha > .fc-filtros-menu { margin-left: 0; }
+  .fc-pagina .fc-barra--linha .fc-legenda__total { margin-left: 4px; }
+  .fc-pagina .fc-barra--linha .fctc-abrir { margin-left: auto; }
   .fct { right: 16px; bottom: 16px; }
 }
 
@@ -16517,7 +16542,8 @@ i.fc-status--preco { background: var(--info); }
 }
 .fcr-busca__limpar:hover { background: var(--surface-alt); color: var(--ink); }
 .fcr-busca__limpar:focus-visible { outline: 2px solid transparent; box-shadow: 0 0 0 3px var(--surface), 0 0 0 5px var(--primary-700); }
-.fcr-busca__vazio { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.fcr-busca__vazio,
+.fcr-analise__vazio { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
 @media (pointer: coarse) {
   .fcr-busca__limpar { width: 44px; height: 44px; right: 0; }
 }
@@ -16537,7 +16563,10 @@ i.fc-status--preco { background: var(--info); }
   background: var(--bg); color: var(--ink); outline: 0;
 }
 .fctc__topo, .fctc__rodape { background: var(--surface); }
-.fctc__topo { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
+.fctc__topo { display: flex; flex-wrap: nowrap; align-items: center; gap: 8px 10px; padding: 8px 14px; border-bottom: 1px solid var(--border); }
+.fc-pagina .fctc__topo > * { flex: none; }
+/* uma linha so: os chips rolam por dentro (sem barra visivel) e a busca encolhe ate 160 px; o Sair fica logo depois da busca */
+.fc-pagina .fctc__topo > .fc-filtros--chips { flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; margin: -6px; padding: 6px; overflow-x: auto; scrollbar-width: none; }
 .fctc__titulo { display: flex; flex-direction: column; margin-right: 6px; line-height: 1.15; }
 .fctc__titulo strong { font-size: 15px; font-weight: 800; }
 .fctc__titulo span { font-size: 11.5px; color: var(--ink-soft); }
@@ -16546,7 +16575,7 @@ i.fc-status--preco { background: var(--info); }
 .fc-pagina .fctc .fc-filtros { gap: 8px; }
 .fc-pagina .fctc .fc-filtro { min-height: 30px; padding: 0 10px; font-size: 12.5px; transition: background-color 0.2s, border-color 0.2s, color 0.2s, transform 0.15s; }
 .fc-pagina .fctc .fc-filtro:active { transform: scale(0.95); }
-.fc-pagina .fctc .fc-busca { width: 240px; }
+.fc-pagina .fctc .fc-busca { flex: 0 1 220px; min-width: 220px; }
 .fc-pagina .fctc .fc-busca .input { min-height: 30px; padding-left: 32px; font-size: 13px; }
 .fc-pagina .fctc .fc-chave { min-height: 30px; padding: 0 8px; font-size: 12.5px; transition: background-color 0.2s, color 0.2s; }
 .fc-pagina .fctc .fc-chave:hover { background: var(--hover-tint); }
@@ -16627,10 +16656,62 @@ i.fc-status--preco { background: var(--info); }
   .fc-pagina .fc-barra--linha .fctc-abrir { padding: 0 12px; }
 }
 
+/* topo da tela cheia: ate 1440 px o Sair fica so com icone + Esc (o aria-label "Sair da tela cheia" segue); ate 1100 px o topo pode quebrar em 2 linhas */
+@media screen and (max-width: 1440px) {
+  .fctc__sair-txt { display: none; }
+}
+@media screen and (max-width: 1100px) {
+  .fctc__topo { flex-wrap: wrap; }
+}
+
+/* previa da celula (so com mouse): ao passar o mouse a celula expande NA HORA (largura final imediata, sem atraso nem transicao) e roda uma animacao
+   curta de 180 ms; sair do hover volta ao repouso na hora. Mexe na celula REAL: o conteudo da `td` vai num `span.fctc-cel` que vira absoluto (a `td` com
+   table-layout fixed nao cresce). So com o overlay aberto e fora da cascata de entrada das linhas; sem previa na celula com foco dentro (campo em edicao). */
+@media (hover: hover) and (pointer: fine) {
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) .fctc-cel { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-cell:not(.fc-fixa):not(.fc-cell--vazio):not(:focus-within):hover { position: relative; z-index: 3; overflow: visible; }
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-fixa--n:not(:focus-within):hover { z-index: 3; overflow: visible; }
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-fixa--item:not(:focus-within):hover { z-index: 3; overflow: visible; }
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-cell:not(.fc-fixa):not(.fc-cell--vazio):not(:focus-within):hover > .fctc-cel,
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-fixa--n:not(:focus-within):hover > .fctc-cel {
+    position: absolute; top: 0; right: 0; box-sizing: border-box; height: 100%; min-width: 100%; width: max-content; max-width: 48em; padding: 0 6px;
+    overflow: hidden; text-overflow: ellipsis; line-height: 34px; transform-origin: right center;
+    background-color: var(--surface); border-radius: var(--radius-sm); box-shadow: var(--shadow); outline: 1px solid var(--border-strong);
+    transform: translateY(-2px); animation: fctc-previa 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  /* ancoragem: numeros e N crescem para a esquerda/direita conforme o lado; texto (esq) cresce para a direita, salvo FONTE e OBS (as 2 ultimas), que crescem para a esquerda e nao vazam da rolagem */
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-fixa--n:not(:focus-within):hover > .fctc-cel { right: auto; left: 0; transform-origin: left center; }
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-cell--esq:not(.fc-fixa):not(.fc-cell--vazio):not(:focus-within):hover > .fctc-cel { right: auto; left: 0; transform-origin: left center; }
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-cell--esq:nth-last-child(-n+2):not(.fc-fixa):not(.fc-cell--vazio):not(:focus-within):hover > .fctc-cel { right: 0; left: auto; transform-origin: right center; }
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-cell:not(.fc-fixa):not(:focus-within):hover .fcae-botao { overflow: visible; text-overflow: clip; }
+  /* ITENS: o proprio link vira a previa (nome e fonte inteiros), a barra de status de 4 px continua visivel */
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-fixa--item:not(:focus-within):hover a.fc-item,
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) a.fc-item:focus-visible {
+    position: absolute; top: 0; left: 4px; box-sizing: border-box; min-width: calc(100% - 4px); width: max-content; max-width: 48em; padding-left: 8px;
+    background-color: var(--surface); border-radius: var(--radius-sm); transform-origin: left center;
+    transform: translateY(-2px); animation: fctc-previa 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-fixa--item:not(:focus-within):hover a.fc-item { box-shadow: var(--shadow); outline: 1px solid var(--border-strong); }
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) a.fc-item:focus-visible { box-shadow: var(--shadow), inset 0 0 0 4px var(--focus-ring-strong); outline: 2px solid var(--primary-700); }
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-fixa--item:not(:focus-within):hover .fc-item__nome,
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-fixa--item:not(:focus-within):hover .fc-item__fonte,
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) a.fc-item:focus-visible .fc-item__nome,
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) a.fc-item:focus-visible .fc-item__fonte { max-width: none; overflow: visible; }
+}
+@keyframes fctc-previa {
+  from { transform: translateY(0) scale(0.97); box-shadow: none; outline-color: transparent; background-color: transparent; }
+  to { transform: translateY(-2px) scale(1); box-shadow: var(--shadow); outline-color: var(--border-strong); background-color: var(--surface); }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .fctc, .fctc .fctc__topo, .fctc .fctc__rodape, .fctc .fc-faixas th, .fctc-anim .fc-row, .fctc-abrir, .fctc__sair,
   .fc-pagina .fctc .fc-filtro, .fc-pagina .fctc .fc-chave { animation: none; transition: none; }
   .fctc-pilula { display: none; }
+  /* previa sem movimento: fica so o destaque (fundo, sombra e contorno) */
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-cell:not(.fc-fixa):not(.fc-cell--vazio):not(:focus-within):hover > .fctc-cel,
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-fixa--n:not(:focus-within):hover > .fctc-cel,
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-fixa--item:not(:focus-within):hover a.fc-item,
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) a.fc-item:focus-visible { animation: none; transform: none; }
 }
 @media print {
   .fctc, .fctc-pilula, .fctc-abrir { display: none; }

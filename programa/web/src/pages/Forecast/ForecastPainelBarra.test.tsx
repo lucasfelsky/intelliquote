@@ -122,7 +122,15 @@ afterEach(() => {
   delete window.matchMedia;
 });
 
-const barra = () => screen.getByRole('group', { name: 'Filtros' }).parentElement as HTMLElement;
+const barra = () => document.querySelector('.fc-barra--linha') as HTMLElement;
+
+// Cada elemento vem depois do anterior no DOM (a ordem visual da barra; a jsdom nao calcula CSS).
+function emOrdem(...elementos: Array<Element | null>): void {
+  elementos.forEach((el) => expect(el).not.toBeNull());
+  for (let i = 1; i < elementos.length; i++) {
+    expect((elementos[i - 1] as Element).compareDocumentPosition(elementos[i] as Element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  }
+}
 
 describe('Painel - notas da quinzena em icone', () => {
   it('as tres frases saem do fluxo da pagina e viram um icone com selo 3 na barra de filtros', async () => {
@@ -153,7 +161,42 @@ describe('Painel - notas da quinzena em icone', () => {
     expect(within(linhaDaBarra).getByTestId('fc-legenda-botao')).toBeTruthy();
     expect(within(linhaDaBarra).getByTestId('fc-filtros-botao')).toBeTruthy();
     expect(within(linhaDaBarra).getByText('2 de 2 produtos')).toBeTruthy();
-    expect(within(linhaDaBarra).getByRole('button', { name: /^Todos/ })).toBeTruthy();
+    // os status viraram o grupo "Mostrar itens" do balao Filtros: a barra nao tem mais chips
+    expect(linhaDaBarra.querySelector('.fc-filtro')).toBeNull();
+    expect(within(linhaDaBarra).queryByRole('button', { name: /^Todos/ })).toBeNull();
+  });
+
+  it('ordem da barra larga: [busca][Filtros][notas][legenda][N de M produtos][Tela cheia]', async () => {
+    consultaEstreita(false);
+    renderPage();
+    await screen.findByTestId('fc-notas-botao');
+    const linhaDaBarra = barra();
+    emOrdem(
+      linhaDaBarra.querySelector('.fc-busca'),
+      screen.getByTestId('fc-filtros-botao'),
+      screen.getByTestId('fc-notas-botao'),
+      screen.getByTestId('fc-legenda-botao'),
+      linhaDaBarra.querySelector('.fc-legenda__total'),
+      linhaDaBarra.querySelector('.fctc-abrir'),
+    );
+    // o contador "N de M" vem antes do botao Tela cheia, que fecha a barra
+    expect(linhaDaBarra.lastElementChild?.classList.contains('fctc-abrir')).toBe(true);
+  });
+
+  it('ordem da barra estreita: a lupa no lugar da busca, e o resto igual', async () => {
+    consultaEstreita(true);
+    renderPage();
+    await screen.findByTestId('fc-notas-botao');
+    const linhaDaBarra = barra();
+    expect(linhaDaBarra.querySelector('.fc-busca')).toBeNull();
+    emOrdem(
+      screen.getByTestId('fc-busca-lupa'),
+      screen.getByTestId('fc-filtros-botao'),
+      screen.getByTestId('fc-notas-botao'),
+      screen.getByTestId('fc-legenda-botao'),
+      linhaDaBarra.querySelector('.fc-legenda__total'),
+      linhaDaBarra.querySelector('.fctc-abrir'),
+    );
   });
 
   it('com pendentes: o selo conta so as notas de resumo e elas nao se repetem sob a tabela', async () => {

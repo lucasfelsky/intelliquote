@@ -28,6 +28,17 @@ import { chaveDoFiltro } from '@/test/forecastFiltros';
 
 const get = vi.mocked(api.get);
 
+// O status ("Mostrar itens") e um radio no balao do botao "Filtros": abre o balao se estiver fechado.
+function statusDoFiltro(nome: string | RegExp): HTMLInputElement {
+  if (!screen.queryByRole('radio', { name: nome })) fireEvent.click(screen.getByTestId('fc-filtros-botao'));
+  return screen.getByRole<HTMLInputElement>('radio', { name: nome });
+}
+
+async function escolherStatus(nome: string | RegExp): Promise<void> {
+  await screen.findByTestId('fc-filtros-botao');
+  fireEvent.click(statusDoFiltro(nome));
+}
+
 // F13-W: rota /forecast/item/:linha (pagina do item) e painel com filtro, busca e colunas ocultas na URL. Dados 100% sinteticos.
 const MONTHS = {
   consumo: ['M1', 'M2', 'M3', 'M4', 'M5', 'M6', 'M7 (ATUAL)'],
@@ -214,7 +225,7 @@ describe('Forecast - rota /forecast/item/:linha', () => {
 
   it('clicar no item leva quinzena, filtro, busca e colunas ocultas para a URL da pagina', async () => {
     renderRota('/forecast?quinzena=7');
-    fireEvent.click(await screen.findByRole('button', { name: 'Demanda ≤ 0 1' }));
+    await escolherStatus('Demanda ≤ 0 1');
     fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: 'FONTE 2' } });
     fireEvent.click(chaveDoFiltro('Colunas ocultas da planilha'));
     await waitFor(() => expect(itensDaGrade()).toEqual(['PRODUTO B']));
@@ -226,7 +237,7 @@ describe('Forecast - rota /forecast/item/:linha', () => {
 
   it('F13-H: o item da grade e um link (<a href>) para a pagina do item, com quinzena, filtro, busca e ocultas; sem aria-pressed', async () => {
     renderRota('/forecast?quinzena=7');
-    fireEvent.click(await screen.findByRole('button', { name: 'Demanda ≤ 0 1' }));
+    await escolherStatus('Demanda ≤ 0 1');
     fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: 'FONTE 2' } });
     fireEvent.click(chaveDoFiltro('Colunas ocultas da planilha'));
     await waitFor(() => expect(itensDaGrade()).toEqual(['PRODUTO B']));
@@ -281,7 +292,7 @@ describe('Forecast - rota /forecast/item/:linha', () => {
 
   it('a aba Painel volta com a mesma quinzena, filtro, busca e colunas ocultas', async () => {
     renderRota('/forecast?quinzena=7');
-    fireEvent.click(await screen.findByRole('button', { name: 'Demanda ≤ 0 1' }));
+    await escolherStatus('Demanda ≤ 0 1');
     fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: 'FONTE 2' } });
     fireEvent.click(chaveDoFiltro('Colunas ocultas da planilha'));
     fireEvent.click(screen.getByRole('link', { name: /PRODUTO B/ }));
@@ -291,7 +302,7 @@ describe('Forecast - rota /forecast/item/:linha', () => {
     expect(await screen.findByRole('table')).toBeTruthy();
     expect(local().startsWith('/forecast?')).toBe(true);
     expect((screen.getByLabelText('Quinzena') as HTMLSelectElement).value).toBe('7');
-    expect(screen.getByRole('button', { name: 'Demanda ≤ 0 1' }).getAttribute('aria-pressed')).toBe('true');
+    expect(statusDoFiltro('Demanda ≤ 0 1').checked).toBe(true);
     expect((screen.getByLabelText('Buscar produto, código ou fonte') as HTMLInputElement).value).toBe('FONTE 2');
     expect(chaveDoFiltro('Colunas ocultas da planilha').getAttribute('aria-checked')).toBe('true');
     expect(itensDaGrade()).toEqual(['PRODUTO B']);
@@ -379,7 +390,7 @@ describe('Forecast - filtro, busca e colunas ocultas na URL do painel', () => {
   it('o painel le filtro, busca e ocultas da URL', async () => {
     renderRota('/forecast?quinzena=7&filtro=demanda&busca=produto&ocultas=1');
     await screen.findByRole('table');
-    expect(screen.getByRole('button', { name: 'Demanda ≤ 0 1' }).getAttribute('aria-pressed')).toBe('true');
+    expect(statusDoFiltro('Demanda ≤ 0 1').checked).toBe(true);
     expect((screen.getByLabelText('Buscar produto, código ou fonte') as HTMLInputElement).value).toBe('produto');
     expect(chaveDoFiltro('Colunas ocultas da planilha').getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('columnheader', { name: 'EMB.1–7' })).toBeTruthy();
@@ -389,16 +400,16 @@ describe('Forecast - filtro, busca e colunas ocultas na URL do painel', () => {
   it('filtro desconhecido na URL vale "Todos"', async () => {
     renderRota('/forecast?quinzena=7&filtro=qualquer');
     await screen.findByRole('table');
-    expect(screen.getByRole('button', { name: 'Todos 3' }).getAttribute('aria-pressed')).toBe('true');
+    expect(statusDoFiltro('Todos 3').checked).toBe(true);
     expect(itensDaGrade()).toEqual(['PRODUTO A', 'PRODUTO B', 'PRODUTO C']);
   });
 
   it('mudar filtro e colunas ocultas escreve na URL; "Todos" e desligar limpam os parametros', async () => {
     renderRota('/forecast?quinzena=7');
-    fireEvent.click(await screen.findByRole('button', { name: 'Em andamento 1' }));
+    await escolherStatus('Em andamento 1');
     fireEvent.click(chaveDoFiltro('Colunas ocultas da planilha'));
     expect(Object.fromEntries(query())).toEqual({ quinzena: '7', filtro: 'andamento', ocultas: '1' });
-    fireEvent.click(screen.getByRole('button', { name: 'Todos 3' }));
+    fireEvent.click(statusDoFiltro('Todos 3'));
     fireEvent.click(chaveDoFiltro('Colunas ocultas da planilha'));
     expect(local()).toBe('/forecast?quinzena=7');
   });

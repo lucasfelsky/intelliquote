@@ -201,12 +201,16 @@ describe('ForecastRelatorioCompras - secao "Fora da lista de compra com analise 
     mockApi([decisao(42), decisao(46, 25)]);
     renderRelatorio();
     await screen.findByLabelText(SECAO);
-    const botao = await screen.findByRole('button', { name: /Só com análise forecast/ });
-    expect(await within(botao).findByText('2')).toBeTruthy();
-
-    fireEvent.click(botao);
-    expect(botao.getAttribute('aria-pressed')).toBe('true');
+    // a chave mora no balao Filtros; com analise preenchida o padrao abre ligado
+    fireEvent.click(await screen.findByTestId('fcr-filtros-botao'));
+    const chave = await screen.findByRole('switch', { name: 'Só com análise forecast 2' });
+    expect(chave.getAttribute('aria-checked')).toBe('true');
     expect(nomesDaLista()).toEqual(['PRODUTO 002']);
+    expect(within(screen.getByLabelText(SECAO)).getByText('PRODUTO SEM DEMANDA')).toBeTruthy();
+
+    fireEvent.click(chave);
+    expect(chave.getAttribute('aria-checked')).toBe('false');
+    expect(nomesDaLista()).toHaveLength(2);
     expect(within(screen.getByLabelText(SECAO)).getByText('PRODUTO SEM DEMANDA')).toBeTruthy();
   });
 
@@ -215,7 +219,10 @@ describe('ForecastRelatorioCompras - secao "Fora da lista de compra com analise 
     renderRelatorio();
     await screen.findByLabelText(SECAO);
     expect(screen.getByText('2 itens em 1 fonte')).toBeTruthy();
-    expect(screen.getByText(/Mostrando 2 de 2 itens · todas as faixas · por urgência/)).toBeTruthy();
+    // as 2 decisoes sao de itens de fora da lista: o padrao so olha a lista, entao a analise abre DESLIGADA e o relatorio e o de sempre
+    expect(await screen.findByText('Mostrando 2 de 2 itens · todas as faixas · por urgência')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Ver todos os/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Filtros do relatório' })).toBeTruthy();
     expect(nomesDaLista()).toEqual(expect.arrayContaining(['PRODUTO 001', 'PRODUTO 002']));
     expect(nomesDaLista()).toHaveLength(2);
   });

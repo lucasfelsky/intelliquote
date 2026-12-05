@@ -39,7 +39,8 @@ import { APOIO_OCASIOES, PARAGRAFO_OCASIOES } from './forecastOcasioesRelatorio'
 import { d1, dataBr, inteiroBr, kgBr, mesAbrevDoAnoMes, STATUS_ROTULO } from './forecastPainel';
 import ForecastRelatorioAnaliseForaDaLista, { useAnaliseForaDaLista } from './ForecastRelatorioAnaliseForaDaListaSecao';
 import ForecastRelatorioCampoBusca from './ForecastRelatorioCampoBusca';
-import { casaBuscaRelatorio, PARAM_BUSCA_COMPRAS, textoSemResultadoBusca } from './forecastRelatorioBusca';
+import ForecastRelatorioFiltrosMenu from './ForecastRelatorioFiltrosMenu';
+import { casaBuscaRelatorio, PARAM_ANALISE_COMPRAS, PARAM_BUSCA_COMPRAS, textoSemResultadoBusca } from './forecastRelatorioBusca';
 import { useBaixarPlanilhaMacro } from './useBaixarPlanilhaMacro';
 import {
   APOIO_SEM_CONSUMO,
@@ -911,8 +912,27 @@ function CorpoComBuscaNaUrl(props: Props) {
       },
       { replace: true },
     );
+  // Escolha explicita do filtro "Só com análise forecast" em `analiseCompras` ('1' ligado, '0' desligado, ausente = padrao).
+  const parametroAnalise = params.get(PARAM_ANALISE_COMPRAS);
+  const escolhaAnaliseInicial = parametroAnalise === '1' ? true : parametroAnalise === '0' ? false : null;
+  const sincronizarAnalise = (escolha: boolean | null) =>
+    setParams(
+      (atual) => {
+        const proximo = new URLSearchParams(atual);
+        if (escolha === null) proximo.delete(PARAM_ANALISE_COMPRAS);
+        else proximo.set(PARAM_ANALISE_COMPRAS, escolha ? '1' : '0');
+        return proximo;
+      },
+      { replace: true },
+    );
   return (
-    <RelatorioComprasCorpo {...props} buscaInicial={params.get(PARAM_BUSCA_COMPRAS) ?? ''} aoSincronizarBusca={sincronizar} />
+    <RelatorioComprasCorpo
+      {...props}
+      buscaInicial={params.get(PARAM_BUSCA_COMPRAS) ?? ''}
+      aoSincronizarBusca={sincronizar}
+      escolhaAnaliseInicial={escolhaAnaliseInicial}
+      aoSincronizarAnalise={sincronizarAnalise}
+    />
   );
 }
 
@@ -921,7 +941,14 @@ function RelatorioComprasCorpo({
   podeEditar = false,
   buscaInicial,
   aoSincronizarBusca,
-}: Props & { buscaInicial?: string; aoSincronizarBusca?: (texto: string) => void }) {
+  escolhaAnaliseInicial = null,
+  aoSincronizarAnalise,
+}: Props & {
+  buscaInicial?: string;
+  aoSincronizarBusca?: (texto: string) => void;
+  escolhaAnaliseInicial?: boolean | null;
+  aoSincronizarAnalise?: (escolha: boolean | null) => void;
+}) {
   const relatorio = useQuery({
     queryKey: forecastKeys.relatorio(snapshotId),
     queryFn: () => getForecastRelatorioCompras(snapshotId),
@@ -937,7 +964,8 @@ function RelatorioComprasCorpo({
   const [visao, setVisao] = useState<VisaoRelatorio>('urgencia');
   const [filtro, setFiltro] = useState<FiltroUrgencia>('todas');
   // Filtro "so com analise forecast preenchida": itens com quantidade fechada (mesma decisao da coluna ANALISE FORECAST do painel).
-  const [soComAnalise, setSoComAnalise] = useState(false);
+  // `null` = o comprador nao escolheu: vale o padrao (ligado quando ha item com analise). Derivado mais abaixo (precisa do relatorio).
+  const [escolhaAnalise, setEscolhaAnalise] = useState<boolean | null>(escolhaAnaliseInicial);
   const decisoes = useDecisoesDaQuinzena();
   // Itens fora da lista de compra com analise forecast (secao propria, so leitura; conta no selo do filtro acima).
   const foraDaListaComAnalise = useAnaliseForaDaLista(snapshotId, relatorio.data?.grupos, decisoes?.mapa);
@@ -1002,10 +1030,22 @@ function RelatorioComprasCorpo({
     window.setTimeout(() => botaoLancar.current?.focus(), 0);
   };
   const idsComAnalise: ReadonlySet<number> = new Set(decisoes?.mapa.keys() ?? []);
-  const comAnaliseNoRelatorio =
-    dados.grupos.reduce((n, g) => n + g.itens.filter((i) => i.productId != null && idsComAnalise.has(i.productId)).length, 0) +
-    foraDaListaComAnalise.length;
   const analiseOk = (i: ForecastItemRelatorio) => i.productId != null && idsComAnalise.has(i.productId);
+  // Itens DA LISTA com analise: so eles decidem o padrao da chave (os de fora da lista chegam por query assincrona e nao entram na lista).
+  const comAnaliseNaLista = dados.grupos.reduce((n, g) => n + g.itens.filter(analiseOk).length, 0);
+  // A conta mostrada na chave inclui tambem os de fora da lista.
+  const comAnaliseNoRelatorio = comAnaliseNaLista + foraDaListaComAnalise.length;
+  // "So com analise" abre ligado quando as decisoes carregaram e ha ao menos 1 item com analise; sem isso (0 itens, carregando,
+  // erro ou indisponiveis) abre em "Todas" e a chave fica suspensa. A escolha explicita do comprador (na URL) vale sempre depois.
+  const decisoesProntas = decisoes !== null && !decisoes.carregando && !decisoes.erro;
+  const padraoAnalise = decisoesProntas && comAnaliseNaLista > 0;
+  const soComAnalise = decisoesProntas && (escolhaAnalise ?? padraoAnalise);
+  const alternarAnalise = () => {
+    const nova = !soComAnalise;
+    const escolha = nova === padraoAnalise ? null : nova;
+    setEscolhaAnalise(escolha);
+    aoSincronizarAnalise?.(escolha);
+  };
   const comBusca = termo.trim() !== '';
   // Busca em AND com urgencia, "so com analise" e a visao (sem busca nem analise, `manter` fica indefinido).
   const manter =
@@ -1185,41 +1225,30 @@ function RelatorioComprasCorpo({
                 Por fonte
               </button>
             </div>
-            <div className="fc-filtros" role="group" aria-label="Filtrar por análise forecast">
-              <button
-                type="button"
-                className="fc-filtro"
-                aria-pressed={soComAnalise}
-                title="Mostra só os itens em que a quantidade fechada (Análise Forecast) foi preenchida"
-                onClick={() => setSoComAnalise((v) => !v)}
-              >
-                Só com análise forecast <span className="fc-filtro__conta">{comAnaliseNoRelatorio}</span>
-              </button>
-            </div>
-            <div className="fc-filtros" role="group" aria-label="Filtrar por urgência">
-              <button type="button" className="fc-filtro" aria-pressed={filtro === 'todas'} onClick={() => setFiltro('todas')}>
-                Todas <span className="fc-filtro__conta">{totais.itens}</span>
-              </button>
-              {filtrosVisiveis(diasCritico).map((u) => (
-                <button
-                  key={u}
-                  type="button"
-                  className="fc-filtro"
-                  aria-pressed={filtro === u}
-                  onClick={() => setFiltro(u)}
-                >
-                  <span className={`fcr-ponto fcr-ponto--${u}`} aria-hidden="true" />
-                  {rotuloUrgencia(u, diasCritico)} <span className="fc-filtro__conta">{porUrgencia[u]}</span>
-                </button>
-              ))}
-            </div>
+            <ForecastRelatorioFiltrosMenu
+              soComAnalise={soComAnalise}
+              comAnalise={decisoesProntas ? comAnaliseNoRelatorio : null}
+              onAlternarAnalise={alternarAnalise}
+              filtro={filtro}
+              onFiltro={setFiltro}
+              totalItens={totais.itens}
+              porUrgencia={porUrgencia}
+              diasCritico={diasCritico}
+            />
             <ForecastRelatorioCampoBusca valor={busca} aoMudar={setBusca} inputRef={inputBusca} />
           </div>
         )}
         {comUrgencia && (
-          <p className="fcr-mostrando" aria-live="polite">
-            {textoMostrando(totalMostrado, totais.itens, filtro, visaoEfetiva, diasCritico, soComAnalise, termo)}
-          </p>
+          <div className="fcr-mostrando-linha">
+            <p className="fcr-mostrando" aria-live="polite">
+              {textoMostrando(totalMostrado, totais.itens, filtro, visaoEfetiva, diasCritico, soComAnalise, termo)}
+            </p>
+            {soComAnalise && (
+              <button type="button" className="fcr-mostrando__todos" onClick={alternarAnalise}>
+                Ver todos os {totais.itens} itens
+              </button>
+            )}
+          </div>
         )}
         <button
           type="button"
@@ -1268,8 +1297,16 @@ function RelatorioComprasCorpo({
           </button>
         </div>
       ) : totalMostrado === 0 ? (
-        <div className="empty-state">
+        <div className={soComAnalise ? 'empty-state fcr-analise__vazio' : 'empty-state'}>
           {soComAnalise ? 'Nenhum item com análise forecast preenchida nesta faixa.' : 'Nenhum item nesta faixa.'}
+          {soComAnalise && (
+            <>
+              {' '}
+              <button type="button" className="ghost-button" onClick={alternarAnalise}>
+                Desligar “Só com análise forecast”
+              </button>
+            </>
+          )}
         </div>
       ) : visaoEfetiva === 'urgencia' ? (
         filtrosVisiveis(diasCritico).map((u) => {

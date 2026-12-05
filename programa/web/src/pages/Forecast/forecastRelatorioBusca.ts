@@ -7,6 +7,12 @@ import { normalizarBusca } from './forecastPainel';
 /** Parâmetro da URL com o termo da busca do relatório (o `busca` é do Painel). */
 export const PARAM_BUSCA_COMPRAS = 'buscaCompras';
 
+/**
+ * Parâmetro da URL com a escolha explícita do filtro "Só com análise forecast" do relatório: '1' = ligado à força,
+ * '0' = desligado à força, ausente = padrão (ligado quando há item com análise). O `analise` é do Painel.
+ */
+export const PARAM_ANALISE_COMPRAS = 'analiseCompras';
+
 /** Sem acento, sem caixa, trecho em qualquer posição do nome ou de um dos códigos. Termo vazio casa tudo. */
 export function casaBuscaRelatorio(item: Pick<ForecastItemRelatorio, 'item' | 'codigos'>, termo: string): boolean {
   const alvo = normalizarBusca(termo);

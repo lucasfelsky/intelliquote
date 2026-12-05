@@ -172,6 +172,12 @@ const nomesDosItens = () =>
 
 const NOME_CHAVE = /^Mostrar produtos sem venda há 6 meses ou mais/;
 const chave = () => chaveDoFiltro(NOME_CHAVE);
+
+// O status ("Mostrar itens") e um radio no balao do botao "Filtros": abre o balao se estiver fechado.
+function statusDoFiltro(nome: string | RegExp): HTMLInputElement {
+  if (!screen.queryByRole('radio', { name: nome })) fireEvent.click(screen.getByTestId('fc-filtros-botao'));
+  return screen.getByRole<HTMLInputElement>('radio', { name: nome });
+}
 const avisoOcultos = () => document.querySelector('.fcsv-ocultos')?.textContent;
 const selos = () => Array.from(document.querySelectorAll('.fcsv-selo')).map((s) => s.closest('tr')?.querySelector('.fc-item__nome')?.textContent);
 const SUBTITULO_PADRAO = 'Quinzena 10-2 · base 15/10/2026 · 4 produtos · origem planilha';
@@ -200,17 +206,16 @@ describe('Forecast - filtro sem venda ha 6 meses ou mais', () => {
     expect(localStorage.length).toBe(0);
   });
 
-  it('desligar oculta so os ocultaveis; chips recontam; legenda mantem o total; status anuncia N ocultos', async () => {
+  it('desligar oculta so os ocultaveis; contas dos status recontam; legenda mantem o total; status anuncia N ocultos', async () => {
     await abrirPainel();
-    const filtros = within(screen.getByRole('group', { name: 'Filtros' }));
-    expect(filtros.getByRole('button', { name: 'Todos 4' })).toBeTruthy();
+    expect(statusDoFiltro('Todos 4')).toBeTruthy();
 
     fireEvent.click(chave());
     expect(chave().getAttribute('aria-checked')).toBe('false');
     expect(nomesDosItens()).toEqual(['PRODUTO A', 'PRODUTO C', 'PRODUTO D']);
-    expect(filtros.getByRole('button', { name: 'Todos 3' })).toBeTruthy();
-    expect(filtros.getByRole('button', { name: 'Demanda ≤ 0 1' })).toBeTruthy();
-    expect(filtros.getByRole('button', { name: 'Em andamento 1' })).toBeTruthy();
+    expect(statusDoFiltro('Todos 3')).toBeTruthy();
+    expect(statusDoFiltro('Demanda ≤ 0 1')).toBeTruthy();
+    expect(statusDoFiltro('Em andamento 1')).toBeTruthy();
     expect(screen.getByText('3 de 4 produtos')).toBeTruthy();
     expect(avisoOcultos()).toBe('1 produto oculto pelo filtro de sem venda');
     expect(localStorage.getItem('iq-forecast-sem-venda:1')).toBe('ocultar');

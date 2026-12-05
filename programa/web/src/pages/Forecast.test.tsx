@@ -199,6 +199,12 @@ const pendentesChamados = () => get.mock.calls.map((c) => String(c[0])).filter((
 const relatoriosChamados = () =>
   get.mock.calls.map((c) => String(c[0])).filter((p) => p.endsWith('/relatorio-compras'));
 
+// O status ("Mostrar itens") e um radio no balao do botao "Filtros": abre o balao se estiver fechado.
+function statusDoFiltro(nome: string | RegExp): HTMLInputElement {
+  if (!screen.queryByRole('radio', { name: nome })) fireEvent.click(screen.getByTestId('fc-filtros-botao'));
+  return screen.getByRole<HTMLInputElement>('radio', { name: nome });
+}
+
 const nomesDosItens = () => screen.queryAllByRole('link', { name: /PRODUTO [ABC]/ }).map((b) => b.querySelector('.fc-item__nome')?.textContent);
 
 beforeEach(() => {
@@ -371,18 +377,20 @@ describe('Forecast', () => {
     mockApi({ 7: detalhe() });
     renderPage();
     await screen.findByText('Cálculo idêntico ao da planilha');
-    const filtros = within(screen.getByRole('group', { name: 'Filtros' }));
-    expect((filtros.getByRole('button', { name: 'Todos 3' }))?.getAttribute('aria-pressed')).toBe('true');
-    expect(filtros.getByRole('button', { name: 'Demanda ≤ 0 1' })).toBeTruthy();
-    expect(filtros.getByRole('button', { name: 'Falta até janeiro 1' })).toBeTruthy();
-    expect(filtros.getByRole('button', { name: 'Em andamento 1' })).toBeTruthy();
+    // Os status moram no grupo "Mostrar itens" do balao Filtros (rádios); a barra nao tem mais chips.
+    expect(document.querySelector('.fc-barra--linha .fc-filtro')).toBeNull();
+    expect(statusDoFiltro('Todos 3').checked).toBe(true);
+    expect(statusDoFiltro('Demanda ≤ 0 1')).toBeTruthy();
+    expect(statusDoFiltro('Falta até janeiro 1')).toBeTruthy();
+    expect(statusDoFiltro('Em andamento 1')).toBeTruthy();
 
-    fireEvent.click(filtros.getByRole('button', { name: 'Demanda ≤ 0 1' }));
+    fireEvent.click(statusDoFiltro('Demanda ≤ 0 1'));
     expect(nomesDosItens()).toEqual(['PRODUTO B']);
     expect(screen.getByText('1 de 3 produtos')).toBeTruthy();
-    expect((filtros.getByRole('button', { name: 'Demanda ≤ 0 1' }))?.getAttribute('aria-pressed')).toBe('true');
+    expect(statusDoFiltro('Demanda ≤ 0 1').checked).toBe(true);
+    expect(screen.getByRole('button', { name: 'Filtros avançados: 2 ligados' })).toBeTruthy();
 
-    fireEvent.click(filtros.getByRole('button', { name: 'Todos 3' }));
+    fireEvent.click(statusDoFiltro('Todos 3'));
     expect(nomesDosItens()).toHaveLength(3);
   });
 
@@ -395,7 +403,7 @@ describe('Forecast', () => {
     await waitFor(() => expect(nomesDosItens()).toEqual(['PRODUTO C']));
     fireEvent.change(busca, { target: { value: 'fonte 1' } });
     await waitFor(() => expect(nomesDosItens()).toEqual(['PRODUTO A', 'PRODUTO C']));
-    fireEvent.click(screen.getByRole('button', { name: 'Em andamento 1' }));
+    fireEvent.click(statusDoFiltro('Em andamento 1'));
     expect(await screen.findByText('Nenhum produto com esses filtros.')).toBeTruthy();
   });
 
