@@ -16012,7 +16012,7 @@ i.fc-status--preco { background: var(--info); }
   /* foco por dentro da etiqueta: nunca cortado nem coberto pela vizinha */
   .fc-pagina .fc-visoes .fc-filtro:focus-visible { z-index: 3; outline: 2px solid var(--primary-700); outline-offset: -5px; }
   /* emenda: so quando o cartao vem logo abaixo (painel: cartao da grade; relatorio: cartao do resumo). Some o vao do .page (20 px) e a etiqueta
-     ativa cobre 1 px da borda do cartao; o canto superior esquerdo do cartao fica reto. Com outro bloco no meio (selo, pendentes, pagina do item) as etiquetas ficam fechadas. */
+     ativa cobre 1 px da borda do cartao; o canto superior esquerdo do cartao fica reto. O selo de conferencia e os pendentes de cadastro ficam ACIMA das abas (Forecast.tsx); so na pagina do item ha outro bloco no meio e as etiquetas ficam fechadas. */
   .fc-pagina .fc-visoes:has(+ :is(.fcr-resumo, section[aria-label="Produtos da quinzena"])) { margin-bottom: -21px; }
   .fc-pagina .fc-visoes:has(+ :is(.fcr-resumo, section[aria-label="Produtos da quinzena"])) .fc-filtro[aria-pressed="true"] { border-bottom: 0; }
   .fc-pagina .fc-visoes + :is(.fcr-resumo, section[aria-label="Produtos da quinzena"]) { border-top-left-radius: 0; }

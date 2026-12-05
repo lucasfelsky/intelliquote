@@ -308,7 +308,6 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
 
   return (
     <>
-      <Selo detail={detail} />
       <section ref={secao} className="fc-card" aria-label="Produtos da quinzena">
         <div className="fc-barra fc-barra--linha">
           {buscaVisivel && (
@@ -767,6 +766,17 @@ export default function Forecast() {
           </button>
         </div>
       )}
+      {/* Selo da conferencia e pendentes de cadastro ficam ACIMA das abas: com as abas coladas no cartao (etiqueta de caderno), nada pode vir entre as duas. */}
+      {detail && detail.origin === 'dbcorp' && linhaDoItem === null && (
+        <ForecastPendentesCadastro
+          key={`pendentes-${detail.id}`}
+          snapshotId={detail.id}
+          label={detail.label}
+          podeEditar={podeImportar}
+          comoLinha={detail.linhas.some((l) => l.pendenteCadastro !== undefined)}
+        />
+      )}
+      {detail && linhaDoItem === null && visao === 'painel' && <Selo detail={detail} />}
       {detail && (
         <div className="fc-filtros fc-visoes" role="group" aria-label="Visão">
           <button type="button" className="fc-filtro" aria-pressed={visao === 'painel'} onClick={() => mudarVisao('painel')}>
@@ -776,15 +786,6 @@ export default function Forecast() {
             Relatório de compras
           </button>
         </div>
-      )}
-      {detail && detail.origin === 'dbcorp' && linhaDoItem === null && (
-        <ForecastPendentesCadastro
-          key={`pendentes-${detail.id}`}
-          snapshotId={detail.id}
-          label={detail.label}
-          podeEditar={podeImportar}
-          comoLinha={detail.linhas.some((l) => l.pendenteCadastro !== undefined)}
-        />
       )}
       {detail && linhaDoItem !== null && <ForecastItemPagina detail={detail} linha={linhaDoItem} podeEditar={podeImportar} />}
       {detail && linhaDoItem === null && visao === 'painel' && (

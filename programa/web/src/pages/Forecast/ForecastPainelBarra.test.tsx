@@ -225,6 +225,40 @@ describe('Painel - notas da quinzena em icone', () => {
   });
 });
 
+describe('Abas Painel/Relatorio coladas no cartao (etiqueta de caderno)', () => {
+  const COM_PENDENTES = {
+    totalItens: 1,
+    itens: [
+      {
+        codigo: 'TST0901', situacao: 'sem_cadastro', produtoInativo: null, vendasMes: 20, vendasAtual: 0, vendasAnual: 1200, vendas3Meses: 60,
+        vendasAnteriores: 40, programacao: 0, chegadas: 0, comprasEmAberto: 80, saldo: 0,
+      },
+    ],
+  };
+
+  it.each([
+    ['sem pendentes', {}],
+    ['com pendentes de cadastro', COM_PENDENTES],
+  ])('%s: o cartao do Painel e o irmao logo depois das abas (a emenda do CSS depende disso)', async (_nome, over) => {
+    pendentes = pendentesVazio(over);
+    const { container } = renderPage();
+    await screen.findByText('2 de 2 produtos');
+    if (over === COM_PENDENTES) await screen.findAllByText(/Pendentes de cadastro \(1\)/);
+    const abas = container.querySelector('.fc-visoes') as HTMLElement;
+    expect(abas).not.toBeNull();
+    expect(abas.nextElementSibling?.matches('section[aria-label="Produtos da quinzena"]')).toBe(true);
+  });
+
+  it('pendentes de cadastro ficam ACIMA das abas, nunca entre as abas e o cartao', async () => {
+    pendentes = pendentesVazio(COM_PENDENTES);
+    const { container } = renderPage();
+    await screen.findAllByText(/Pendentes de cadastro \(1\)/);
+    const secao = container.querySelector('section.fcp') as HTMLElement;
+    const abas = container.querySelector('.fc-visoes') as HTMLElement;
+    emOrdem(secao, abas);
+  });
+});
+
 describe('Painel - busca vira lupa em largura estreita', () => {
   it('larga: campo de busca visivel, sem lupa', async () => {
     consultaEstreita(false);
