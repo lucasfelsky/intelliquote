@@ -930,7 +930,6 @@ h3 {
   padding: 14px clamp(16px, 3vw, 40px);
   /* fundo = fundo da pagina: herda o do .app-shell ate a fase da TROCA (F2-D3) */
   background: transparent;
-  border-bottom: 1px solid var(--rf-border);
   color: var(--rf-ink);
   font-family: var(--rf-font-sans);
 }
@@ -16638,7 +16637,7 @@ i.fc-status--preco { background: var(--info); }
 .fctc--entrando .fc-faixas th, .fctc--aberta .fc-faixas th {
   animation: fctc-faixa 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(0.4s + var(--k, 0) * 55ms);
 }
-.fctc-anim .fc-row { animation: fctc-linha 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(0.45s + var(--k, 0) * 18ms); }
+.fctc-anim .fctc-linha { animation: fctc-linha 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; animation-delay: calc(0.45s + var(--k, 0) * 18ms); }
 @keyframes fctc-topo { from { opacity: 0; transform: translateY(-16px); } to { opacity: 1; transform: none; } }
 @keyframes fctc-rodape { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
 @keyframes fctc-faixa { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
@@ -16668,7 +16667,8 @@ i.fc-status--preco { background: var(--info); }
    curta de 180 ms; sair do hover volta ao repouso na hora. Mexe na celula REAL: o conteudo da `td` vai num `span.fctc-cel` que vira absoluto (a `td` com
    table-layout fixed nao cresce). So com o overlay aberto e fora da cascata de entrada das linhas; sem previa na celula com foco dentro (campo em edicao). */
 @media (hover: hover) and (pointer: fine) {
-  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) .fctc-cel { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* base do span (layout estavel): vale em qualquer estado do overlay; so a previa (hover) fica atras de .fctc--aberta. Trocar display ao abrir/sair refazia o layout de ~10 mil spans. */
+  .fc-pagina .fctc .fc-grid .fctc-cel { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-cell:not(.fc-fixa):not(.fc-cell--vazio):not(:focus-within):hover { position: relative; z-index: 3; overflow: visible; }
   .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-fixa--n:not(:focus-within):hover { z-index: 3; overflow: visible; }
   .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-fixa--item:not(:focus-within):hover { z-index: 3; overflow: visible; }
@@ -16684,6 +16684,8 @@ i.fc-status--preco { background: var(--info); }
   .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-cell--esq:not(.fc-fixa):not(.fc-cell--vazio):not(:focus-within):hover > .fctc-cel { right: auto; left: 0; transform-origin: left center; }
   .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-cell--esq:nth-last-child(-n+2):not(.fc-fixa):not(.fc-cell--vazio):not(:focus-within):hover > .fctc-cel { right: 0; left: auto; transform-origin: right center; }
   .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-cell:not(.fc-fixa):not(:focus-within):hover .fcae-botao { overflow: visible; text-overflow: clip; }
+  /* celula editavel com previa: so o contorno da previa aparece (o pontilhado do botao fica transparente, mesma borda para nao mexer no layout); o cursor de texto segue sinalizando a edicao. Celula vazia nao tem previa e mantem o pontilhado. */
+  .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-cell:not(.fc-fixa):not(.fc-cell--vazio):not(:focus-within):hover .fcae-botao { border-color: transparent; background: transparent; }
   /* ITENS: o proprio link vira a previa (nome e fonte inteiros), a barra de status de 4 px continua visivel */
   .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) td.fc-fixa--item:not(:focus-within):hover a.fc-item,
   .fc-pagina .fctc--aberta .fc-grid tbody:not(.fctc-anim) a.fc-item:focus-visible {
@@ -16704,7 +16706,7 @@ i.fc-status--preco { background: var(--info); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .fctc, .fctc .fctc__topo, .fctc .fctc__rodape, .fctc .fc-faixas th, .fctc-anim .fc-row, .fctc-abrir, .fctc__sair,
+  .fctc, .fctc .fctc__topo, .fctc .fctc__rodape, .fctc .fc-faixas th, .fctc-anim .fctc-linha, .fctc-abrir, .fctc__sair,
   .fc-pagina .fctc .fc-filtro, .fc-pagina .fctc .fc-chave { animation: none; transition: none; }
   .fctc-pilula { display: none; }
   /* previa sem movimento: fica so o destaque (fundo, sombra e contorno) */

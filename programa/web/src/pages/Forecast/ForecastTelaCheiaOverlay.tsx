@@ -20,6 +20,7 @@ import {
   textoDaEscala,
 } from './forecastTelaCheia';
 import { useMediaQuery } from './useMediaQuery';
+import { useMontagemEmLotes } from './useMontagemEmLotes';
 
 /** Tela cheia do Forecast: a MESMA grade em densidade compacta, num overlay que cobre a janela (mock mockups/forecast-tela-cheia). */
 
@@ -271,6 +272,9 @@ export default function ForecastTelaCheia({
     if (!reduzir) setCascata('reinicio');
   }, [filtro, termo, soComAnalise, reduzir]);
 
+  // ---------- montagem em lotes: com o circulo animando, so as primeiras linhas existem; o resto entra por quadro depois do onfinish ----------
+  const linhasMontadas = useMontagemEmLotes(linhas, !reduzir && sabeAnimar, estado !== 'aberta');
+
   // ---------- pilula "Todas as N colunas na tela" ----------
   const [pilula, setPilula] = useState(false);
   useEffect(() => {
@@ -371,7 +375,7 @@ export default function ForecastTelaCheia({
           densidade="compacta"
           rotuloRegiao="Grade do Forecast em tela cheia"
           colunas={compactas}
-          linhas={linhas}
+          linhas={linhasMontadas}
           divergencias={divergencias}
           buscaDoItem={buscaDoItem}
           legenda={legenda}

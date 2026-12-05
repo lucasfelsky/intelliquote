@@ -39,7 +39,7 @@ describe('tela cheia do Forecast: bloco de CSS', () => {
     const reduzido = regras.find((r) => r.prelude === '@media (prefers-reduced-motion: reduce)');
     expect(reduzido).toBeDefined();
     const internas = parseRules(reduzido?.body ?? '');
-    const animacoes = internas.find((r) => r.prelude.split(',').map((s) => s.trim()).includes('.fctc-anim .fc-row'));
+    const animacoes = internas.find((r) => r.prelude.split(',').map((s) => s.trim()).includes('.fctc-anim .fctc-linha'));
     expect(animacoes?.body).toMatch(/animation:\s*none/);
     const pilula = internas.find((r) => r.prelude === '.fctc-pilula');
     expect(declaracao(pilula?.body ?? '', 'display')).toBe('none');
@@ -102,6 +102,7 @@ describe('tela cheia do Forecast: bloco de CSS', () => {
 
 describe('tela cheia do Forecast: previa da celula, topo numa linha e Sair compacto', () => {
   const MIDIA_MOUSE = '@media (hover: hover) and (pointer: fine)';
+  const SPAN_BASE = '.fc-pagina .fctc .fc-grid .fctc-cel';
   const previa = () => parseRules(regras.find((r) => r.prelude === MIDIA_MOUSE)?.body ?? '');
   const reduzido = () => parseRules(regras.find((r) => r.prelude === '@media (prefers-reduced-motion: reduce)')?.body ?? '');
 
@@ -109,13 +110,23 @@ describe('tela cheia do Forecast: previa da celula, topo numa linha e Sair compa
     expect(regras.some((r) => r.prelude === MIDIA_MOUSE)).toBe(true);
     const alvo = previa().find((r) => ['.fctc--aberta', 'tbody:not(.fctc-anim)', ':not(:focus-within)', ':hover', '.fctc-cel'].every((t) => r.prelude.includes(t)) && /position:\s*absolute/.test(r.body));
     expect(alvo).toBeDefined();
-    // toda regra da previa fica atras do overlay aberto e fora da cascata
+    // toda regra da previa fica atras do overlay aberto e fora da cascata (unica excecao: a base do span, abaixo)
     for (const r of previa()) {
       for (const seletor of r.prelude.split(',').map((x) => x.trim())) {
+        if (seletor === SPAN_BASE) continue;
         expect(seletor).toContain('.fctc--aberta');
         expect(seletor).toContain('tbody:not(.fctc-anim)');
       }
     }
+  });
+
+  it('a base do span.fctc-cel (display: block + elipse) vale SEMPRE, em qualquer estado do overlay: trocar de estado nao pode refazer o layout de ~10 mil spans (travava abrir e sair)', () => {
+    const base = previa().find((r) => r.prelude === SPAN_BASE);
+    expect(base).toBeDefined();
+    expect(declaracao(base?.body ?? '', 'display')).toBe('block');
+    expect(declaracao(base?.body ?? '', 'text-overflow')).toBe('ellipsis');
+    // so layout estavel: nada de posicao, transformacao ou animacao fora do hover
+    expect(base?.body).not.toMatch(/position|transform|animation|box-shadow|outline/);
   });
 
   it('a regra do hover vai direto ao estado final e anima 180 ms com a curva do mock-up', () => {
@@ -152,6 +163,15 @@ describe('tela cheia do Forecast: previa da celula, topo numa linha e Sair compa
     expect(ate).toContain('var(--shadow)');
     expect(ate).toContain('var(--surface)');
     expect(ate).toContain('var(--border-strong)');
+  });
+
+  it('celula editavel em previa: o botao fica com borda e fundo transparentes (sem segundo contorno); vazia, sem previa, mantem o pontilhado', () => {
+    const r = previa().find((x) => x.prelude.endsWith(':hover .fcae-botao') && /border-color:\s*transparent/.test(x.body));
+    expect(r).toBeDefined();
+    expect(declaracao(r?.body ?? '', 'background')).toBe('transparent');
+    expect(r?.prelude).toContain('.fctc--aberta');
+    expect(r?.prelude).toContain(':not(.fc-cell--vazio)');
+    expect(r?.prelude).toContain(':not(:focus-within)');
   });
 
   it('o ITENS vira a previa pelo proprio link (hover e foco por teclado), com a barra de status de 4 px a mostra', () => {

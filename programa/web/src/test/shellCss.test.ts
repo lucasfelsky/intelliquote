@@ -110,11 +110,11 @@ describe('shell F2: layout e medidas do mock', () => {
     expect(name['font-family']).toBe('var(--rf-font-display)');
   });
 
-  it('.topbar: altura minima 76px; fundo transparente (F2-D3); borda inferior por token', () => {
+  it('.topbar: altura minima 76px; fundo transparente (F2-D3); sem linha divisoria embaixo', () => {
     const topbar = decl('.topbar');
     expect(topbar['min-height']).toBe('76px');
     expect(topbar.background).toBe('transparent');
-    expect(topbar['border-bottom']).toBe('1px solid var(--rf-border)');
+    expect(topbar['border-bottom']).toBeUndefined();
     expect(topbar.padding).toBe('14px clamp(16px, 3vw, 40px)');
   });
 
