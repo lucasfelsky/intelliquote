@@ -26,6 +26,17 @@ import { chaveDoFiltro } from '@/test/forecastFiltros';
 
 const get = vi.mocked(api.get);
 
+// O status ("Mostrar itens") e um radio no balao do botao "Filtros": abre o balao se estiver fechado.
+function statusDoFiltro(nome: string | RegExp): HTMLInputElement {
+  if (!screen.queryByRole('radio', { name: nome })) fireEvent.click(screen.getByTestId('fc-filtros-botao'));
+  return screen.getByRole<HTMLInputElement>('radio', { name: nome });
+}
+
+async function escolherStatus(nome: string | RegExp): Promise<void> {
+  await screen.findByTestId('fc-filtros-botao');
+  fireEvent.click(statusDoFiltro(nome));
+}
+
 // FZ2: foco e document.title na ida e volta grade <-> pagina do item (/forecast/item/:linha). Dados 100% sinteticos.
 const TITULO_PAINEL = 'Forecast de compras · IntelliQuote';
 const MONTHS = {
@@ -172,7 +183,7 @@ describe('Forecast - foco ao entrar na pagina do item', () => {
 describe('Forecast - foco ao voltar para a grade', () => {
   it('aba Painel: o foco retorna ao link do item de origem, o title volta ao do painel e filtro/busca/ocultas ficam', async () => {
     renderRota('/forecast?quinzena=7');
-    fireEvent.click(await screen.findByRole('button', { name: 'Demanda ≤ 0 1' }));
+    await escolherStatus('Demanda ≤ 0 1');
     fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: 'FONTE 2' } });
     fireEvent.click(chaveDoFiltro('Colunas ocultas da planilha'));
     fireEvent.click(await linkDoItem('PRODUTO B'));
@@ -182,7 +193,7 @@ describe('Forecast - foco ao voltar para a grade', () => {
     const link = await linkDoItem('PRODUTO B');
     expect(document.activeElement).toBe(link);
     expect(document.title).toBe(TITULO_PAINEL);
-    expect(screen.getByRole('button', { name: 'Demanda ≤ 0 1' }).getAttribute('aria-pressed')).toBe('true');
+    expect(statusDoFiltro('Demanda ≤ 0 1').checked).toBe(true);
     expect((screen.getByLabelText('Buscar produto, código ou fonte') as HTMLInputElement).value).toBe('FONTE 2');
     expect(chaveDoFiltro('Colunas ocultas da planilha').getAttribute('aria-checked')).toBe('true');
   });

@@ -99,3 +99,107 @@ describe('tela cheia do Forecast: bloco de CSS', () => {
     expect(declaracao(interna?.body ?? '', 'display')).toBe('none');
   });
 });
+
+describe('tela cheia do Forecast: previa da celula, topo numa linha e Sair compacto', () => {
+  const MIDIA_MOUSE = '@media (hover: hover) and (pointer: fine)';
+  const previa = () => parseRules(regras.find((r) => r.prelude === MIDIA_MOUSE)?.body ?? '');
+  const reduzido = () => parseRules(regras.find((r) => r.prelude === '@media (prefers-reduced-motion: reduce)')?.body ?? '');
+
+  it('a previa so existe com mouse (hover: hover + pointer: fine), com o overlay aberto e fora da cascata de entrada', () => {
+    expect(regras.some((r) => r.prelude === MIDIA_MOUSE)).toBe(true);
+    const alvo = previa().find((r) => ['.fctc--aberta', 'tbody:not(.fctc-anim)', ':not(:focus-within)', ':hover', '.fctc-cel'].every((t) => r.prelude.includes(t)) && /position:\s*absolute/.test(r.body));
+    expect(alvo).toBeDefined();
+    // toda regra da previa fica atras do overlay aberto e fora da cascata
+    for (const r of previa()) {
+      for (const seletor of r.prelude.split(',').map((x) => x.trim())) {
+        expect(seletor).toContain('.fctc--aberta');
+        expect(seletor).toContain('tbody:not(.fctc-anim)');
+      }
+    }
+  });
+
+  it('a regra do hover vai direto ao estado final e anima 180 ms com a curva do mock-up', () => {
+    const alvo = previa().find((r) => r.prelude.includes('.fctc-cel') && r.prelude.includes(':hover') && /position:\s*absolute/.test(r.body));
+    const corpo = alvo?.body ?? '';
+    expect(declaracao(corpo, 'position')).toBe('absolute');
+    expect(declaracao(corpo, 'width')).toBe('max-content');
+    expect(declaracao(corpo, 'max-width')).toBe('48em');
+    expect(declaracao(corpo, 'min-width')).toBe('100%');
+    const animacao = declaracao(corpo, 'animation') ?? '';
+    expect(animacao).toContain('fctc-previa');
+    expect(animacao).toContain('180ms');
+    expect(animacao).toContain('cubic-bezier(0.2, 0.8, 0.2, 1)');
+    expect(declaracao(corpo, 'transform')).toBe('translateY(-2px)');
+  });
+
+  it('sem atraso nem transicao: nenhuma regra da previa declara transition, transition-delay ou animation-delay', () => {
+    for (const r of previa()) {
+      expect(r.body).not.toMatch(/transition/);
+      expect(r.body).not.toMatch(/animation-delay/);
+    }
+    const alvo = previa().find((r) => r.prelude.includes('.fctc-cel') && /position:\s*absolute/.test(r.body));
+    expect(alvo?.body).not.toMatch(/transition/);
+  });
+
+  it('@keyframes fctc-previa: sobe de scale(0.97), sem sombra, ate o destaque com os tokens do produto', () => {
+    const k = regras.find((r) => r.prelude === '@keyframes fctc-previa');
+    expect(k).toBeDefined();
+    const passos = parseRules(k?.body ?? '');
+    const de = passos.find((r) => r.prelude === 'from')?.body ?? '';
+    const ate = passos.find((r) => r.prelude === 'to')?.body ?? '';
+    expect(de).toContain('scale(0.97)');
+    expect(declaracao(de, 'box-shadow')).toBe('none');
+    expect(ate).toContain('var(--shadow)');
+    expect(ate).toContain('var(--surface)');
+    expect(ate).toContain('var(--border-strong)');
+  });
+
+  it('o ITENS vira a previa pelo proprio link (hover e foco por teclado), com a barra de status de 4 px a mostra', () => {
+    const itens = previa().find((r) => r.prelude.includes('td.fc-fixa--item') && r.prelude.includes('a.fc-item') && /position:\s*absolute/.test(r.body));
+    expect(itens).toBeDefined();
+    expect(itens?.prelude).toContain('a.fc-item:focus-visible');
+    expect(declaracao(itens?.body ?? '', 'left')).toBe('4px');
+    expect(declaracao(itens?.body ?? '', 'animation')).toContain('fctc-previa');
+    const z = previa().find((r) => r.prelude.includes('td.fc-fixa--item') && /z-index:\s*3/.test(r.body));
+    expect(z).toBeDefined();
+  });
+
+  it('FONTE e OBS (as 2 ultimas colunas de texto) crescem para a esquerda, para nao vazar da rolagem', () => {
+    const fim = previa().find((r) => r.prelude.includes('td.fc-cell--esq:nth-last-child(-n+2)'));
+    expect(fim).toBeDefined();
+    expect(declaracao(fim?.body ?? '', 'right')).toBe('0');
+    expect(declaracao(fim?.body ?? '', 'left')).toBe('auto');
+  });
+
+  it('movimento reduzido: a previa fica so com o destaque (animation: none e transform: none)', () => {
+    const r = reduzido().find((x) => x.prelude.includes('.fctc-cel'));
+    expect(r).toBeDefined();
+    expect(r?.body).toMatch(/animation:\s*none/);
+    expect(r?.body).toMatch(/transform:\s*none/);
+    // o link do ITENS tambem
+    expect(r?.prelude).toContain('a.fc-item');
+  });
+
+  it('o topo fica numa linha (flex-wrap: nowrap) e so quebra ate 1100 px', () => {
+    expect(declaracao(regra('.fctc__topo')?.body ?? '', 'flex-wrap')).toBe('nowrap');
+    const media = regras.find((r) => r.prelude === '@media screen and (max-width: 1100px)');
+    const interna = parseRules(media?.body ?? '').find((r) => r.prelude === '.fctc__topo');
+    expect(declaracao(interna?.body ?? '', 'flex-wrap')).toBe('wrap');
+  });
+
+  it('os chips do topo rolam por dentro (sem barra visivel) e a busca nao encolhe abaixo de 220 px (o placeholder cabe inteiro)', () => {
+    const chips = regra('.fc-pagina .fctc__topo > .fc-filtros--chips')?.body ?? '';
+    expect(declaracao(chips, 'overflow-x')).toBe('auto');
+    expect(declaracao(chips, 'flex-wrap')).toBe('nowrap');
+    expect(declaracao(chips, 'scrollbar-width')).toBe('none');
+    const busca = regra('.fc-pagina .fctc .fc-busca')?.body ?? '';
+    expect(declaracao(busca, 'min-width')).toBe('220px');
+    expect(declaracao(busca, 'flex')).toBe('0 1 220px');
+  });
+
+  it('ate 1440 px o texto do Sair some (icone + Esc ficam)', () => {
+    const media = regras.find((r) => r.prelude === '@media screen and (max-width: 1440px)');
+    const interna = parseRules(media?.body ?? '').find((r) => r.prelude === '.fctc__sair-txt');
+    expect(declaracao(interna?.body ?? '', 'display')).toBe('none');
+  });
+});

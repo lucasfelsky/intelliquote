@@ -137,18 +137,6 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
   const lupa = useRef<HTMLButtonElement>(null);
   const campoBusca = useRef<HTMLInputElement>(null);
   const buscaVisivel = !buscaCompacta || buscaAberta;
-  // Os chips rolam por dentro da barra: o chip ligado sempre fica a vista (some atras da rolagem se o filtro vier da URL).
-  const grupoChips = useRef<HTMLDivElement>(null);
-  // So na horizontal (scrollIntoView poderia rolar a pagina inteira).
-  useEffect(() => {
-    const grupo = grupoChips.current;
-    const ligado = grupo?.querySelector<HTMLElement>('[aria-pressed="true"]');
-    if (!grupo || !ligado) return;
-    const g = grupo.getBoundingClientRect();
-    const c = ligado.getBoundingClientRect();
-    if (c.left < g.left) grupo.scrollLeft -= g.left - c.left + 8;
-    else if (c.right > g.right) grupo.scrollLeft += c.right - g.right + 8;
-  }, [filtro]);
   useEffect(() => {
     if (buscaCompacta && buscaAberta) campoBusca.current?.focus();
   }, [buscaCompacta, buscaAberta]);
@@ -317,19 +305,6 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
       <Selo detail={detail} />
       <section ref={secao} className="fc-card" aria-label="Produtos da quinzena">
         <div className="fc-barra fc-barra--linha">
-          <div ref={grupoChips} className="fc-filtros fc-filtros--chips" role="group" aria-label="Filtros">
-            {FILTROS.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                className="fc-filtro"
-                aria-pressed={filtro === f.id}
-                onClick={() => setFiltro(f.id)}
-              >
-                {f.rotulo(detail.baseDate)} <span className="fc-filtro__conta">{contagem[f.id]}</span>
-              </button>
-            ))}
-          </div>
           {buscaVisivel && (
             <div className={buscaCompacta ? 'fc-busca fc-busca--compacta' : 'fc-busca'}>
               <label className="sr-only" htmlFor={idCampoBusca}>
@@ -370,6 +345,10 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
             </button>
           )}
           <ForecastFiltrosMenu
+            filtro={filtro}
+            contagem={contagem}
+            onFiltro={setFiltro}
+            baseDate={detail.baseDate}
             ocultas={ocultas}
             onAlternarOcultas={alternarOcultas}
             mostrarSemVenda={mostrarSemVenda}
@@ -404,6 +383,9 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
               enviada pelo Relatório de compras aparece como “PO enviada”.
             </p>
           </InfoPopover>
+          <span className="fc-legenda__total">
+            {visiveis.length} de {detail.linhas.length} produtos
+          </span>
           <button
             ref={botaoTelaCheia}
             type="button"
@@ -415,9 +397,6 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
             <Icon name="tela-cheia" size={16} />
             <span className="fctc-abrir__txt">Tela cheia</span>
           </button>
-          <span className="fc-legenda__total">
-            {visiveis.length} de {detail.linhas.length} produtos
-          </span>
         </div>
         {decisoes.isLoading && (
           <p className="fcad-aviso" role="status">

@@ -194,9 +194,11 @@ async function celulaItem(nome: string): Promise<HTMLTableCellElement> {
 
 const classesDeStatus = (td: HTMLElement) => Array.from(td.classList).filter((c) => c.startsWith('fc-status--'));
 
+// "Em andamento" e um radio do grupo "Mostrar itens" no balao Filtros (abre o balao se estiver fechado).
 function chipAndamento() {
-  const botao = screen.getByRole('button', { name: /^Em andamento/ });
-  return { botao, conta: botao.querySelector('.fc-filtro__conta')?.textContent };
+  if (!screen.queryByRole('radio', { name: /^Em andamento/ })) fireEvent.click(screen.getByTestId('fc-filtros-botao'));
+  const botao = screen.getByRole('radio', { name: /^Em andamento/ });
+  return { botao, conta: botao.closest('label')?.querySelector('.fc-filtro__conta')?.textContent };
 }
 
 beforeEach(() => {

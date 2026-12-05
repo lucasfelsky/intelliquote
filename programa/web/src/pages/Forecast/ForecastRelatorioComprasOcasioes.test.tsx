@@ -161,11 +161,16 @@ function renderRelatorio() {
   );
 }
 
+function abrirFiltros() {
+  if (!document.querySelector('.fc-filtros-menu__painel')) fireEvent.click(screen.getByTestId('fcr-filtros-botao'));
+}
+
 // Urgencia, ordem, filtros e contagens: o que NAO pode mudar com as ocasioes.
 const assinatura = () => ({
   nomes: [...document.querySelectorAll('.fcr-item__nome')].map((e) => e.textContent),
   linhas: [...document.querySelectorAll('tr.fcr-linha')].map((tr) => tr.className),
-  filtros: [...document.querySelectorAll('.fc-filtro')].map((b) => b.textContent),
+  // as faixas (e a chave de analise) moram no balao Filtros: abre se estiver fechado
+  filtros: (abrirFiltros(), [...document.querySelectorAll('.fc-filtro, .fc-filtros-menu__painel .fc-chave')].map((b) => b.textContent)),
   vencidas: [...document.querySelectorAll('.badge--danger')].map((b) => b.textContent),
 });
 

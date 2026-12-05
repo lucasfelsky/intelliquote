@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import ForecastFiltrosMenu from './ForecastFiltrosMenu';
 import ForecastFiltroSemVenda from './ForecastFiltroSemVenda';
 
@@ -7,10 +7,15 @@ function montar(props: Partial<React.ComponentProps<typeof ForecastFiltrosMenu>>
   const onAlternarOcultas = vi.fn();
   const onAlternarSemVenda = vi.fn();
   const onAlternarAnalise = vi.fn();
+  const onFiltro = vi.fn();
   render(
     <>
       <button type="button">fora</button>
       <ForecastFiltrosMenu
+        filtro="todos"
+        contagem={{ todos: 8, demanda: 3, falta: 2, andamento: 1 }}
+        onFiltro={onFiltro}
+        baseDate="2026-12-03"
         ocultas={false}
         onAlternarOcultas={onAlternarOcultas}
         mostrarSemVenda={false}
@@ -23,7 +28,7 @@ function montar(props: Partial<React.ComponentProps<typeof ForecastFiltrosMenu>>
       />
     </>,
   );
-  return { onAlternarOcultas, onAlternarSemVenda, onAlternarAnalise };
+  return { onAlternarOcultas, onAlternarSemVenda, onAlternarAnalise, onFiltro };
 }
 
 describe('ForecastFiltrosMenu (refino visual, etapa 5)', () => {
@@ -99,6 +104,82 @@ describe('ForecastFiltrosMenu (refino visual, etapa 5)', () => {
     const chave = screen.getByRole('switch', { name: 'Só com análise forecast 5' });
     expect(chave.hasAttribute('aria-disabled')).toBe(false);
     expect(chave.getAttribute('aria-checked')).toBe('false');
+  });
+
+  it('grupo "Mostrar itens": 4 radios com a conta de cada status, Todos marcado por padrao, antes de "Opções da grade"', () => {
+    montar();
+    fireEvent.click(screen.getByTestId('fc-filtros-botao'));
+    const grupo = screen.getByRole('radiogroup', { name: 'Mostrar itens' });
+    const radios = within(grupo).getAllByRole('radio');
+    expect(radios).toHaveLength(4);
+    expect(radios.map((r) => r.closest('label')?.textContent)).toEqual(['Todos 8', 'Demanda ≤ 0 3', 'Falta até março 2', 'Em andamento 1']);
+    expect(radios.map((r) => (r as HTMLInputElement).checked)).toEqual([true, false, false, false]);
+    expect(screen.getByRole('radio', { name: 'Demanda ≤ 0 3' })).toBeTruthy();
+    const grade = screen.getByRole('group', { name: 'Opções da grade' });
+    expect(within(grade).getAllByRole('switch')).toHaveLength(3);
+    expect(grupo.compareDocumentPosition(grade) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('escolher um status chama onFiltro e o balao continua aberto', () => {
+    const { onFiltro } = montar();
+    fireEvent.click(screen.getByTestId('fc-filtros-botao'));
+    fireEvent.click(screen.getByRole('radio', { name: 'Em andamento 1' }));
+    expect(onFiltro).toHaveBeenCalledWith('andamento');
+    expect(screen.getByRole('radiogroup', { name: 'Mostrar itens' })).toBeTruthy();
+  });
+
+  it('clicar no rotulo de um radio (nao focavel) tira o foco do botao sem destino e mesmo assim nao fecha o balao', () => {
+    montar();
+    const botao = screen.getByTestId('fc-filtros-botao');
+    fireEvent.click(botao);
+    botao.focus();
+    const opcao = screen.getByRole('radio', { name: 'Em andamento 1' }).closest('label') as HTMLElement;
+    // navegador real: pointerdown no rotulo -> blur do botao com relatedTarget nulo -> (pointerup) -> click
+    fireEvent.pointerDown(opcao);
+    fireEvent.blur(botao, { relatedTarget: null });
+    expect(screen.getByRole('radiogroup', { name: 'Mostrar itens' })).toBeTruthy();
+    fireEvent.pointerUp(document);
+    // sem ponteiro dentro, perder o foco para fora continua fechando
+    fireEvent.blur(botao, { relatedTarget: null });
+    expect(screen.queryByRole('radiogroup', { name: 'Mostrar itens' })).toBeNull();
+  });
+
+  it('pointercancel (toque que vira rolagem) tambem zera a marca: depois dele, perder o foco para fora fecha', () => {
+    montar();
+    const botao = screen.getByTestId('fc-filtros-botao');
+    fireEvent.click(botao);
+    botao.focus();
+    const opcao = screen.getByRole('radio', { name: 'Em andamento 1' }).closest('label') as HTMLElement;
+    fireEvent.pointerDown(opcao);
+    fireEvent.blur(botao, { relatedTarget: null });
+    expect(screen.getByRole('radiogroup', { name: 'Mostrar itens' })).toBeTruthy();
+    fireEvent.pointerCancel(document);
+    fireEvent.blur(botao, { relatedTarget: null });
+    expect(screen.queryByRole('radiogroup', { name: 'Mostrar itens' })).toBeNull();
+  });
+
+  it('clicar no padding/titulo do balao leva o foco ao painel (nao ao body): continua aberto e Esc fecha devolvendo o foco ao botao', () => {
+    montar();
+    const botao = screen.getByTestId('fc-filtros-botao');
+    fireEvent.click(botao);
+    const painel = screen.getByRole('group', { name: 'Filtros avançados' });
+    expect(painel.getAttribute('tabindex')).toBe('-1');
+    painel.focus();
+    expect(document.activeElement).toBe(painel);
+    // o foco foi do botao para o painel (dentro da raiz): nao fecha
+    fireEvent.blur(botao, { relatedTarget: painel });
+    expect(screen.getByRole('radiogroup', { name: 'Mostrar itens' })).toBeTruthy();
+    fireEvent.keyDown(painel, { key: 'Escape' });
+    expect(screen.queryByRole('radiogroup', { name: 'Mostrar itens' })).toBeNull();
+    expect(document.activeElement).toBe(botao);
+  });
+
+  it('com um status diferente de Todos o botao conta o status (somado as chaves ligadas) e o radio marcado acompanha', () => {
+    montar({ filtro: 'demanda', soComAnalise: true });
+    const botao = screen.getByRole('button', { name: 'Filtros avançados: 2 ligados' });
+    fireEvent.click(botao);
+    expect((screen.getByRole('radio', { name: 'Demanda ≤ 0 3' }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole('radio', { name: 'Todos 8' }) as HTMLInputElement).checked).toBe(false);
   });
 });
 

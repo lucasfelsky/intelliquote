@@ -1,8 +1,17 @@
-import { useEffect, useId, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
+import { useId } from 'react';
 import { Icon } from '@/components/icons';
 import ForecastChaveAnalise from './ForecastChaveAnalise';
+import ForecastFiltrosBalao from './ForecastFiltrosBalao';
+import { FILTROS, type FiltroId } from './forecastPainel';
 
 interface Props {
+  /** Status da compra mostrado na grade (Todos = sem filtro). */
+  filtro: FiltroId;
+  /** Itens por status (a conta ao lado de cada opcao). */
+  contagem: Record<FiltroId, number>;
+  onFiltro: (id: FiltroId) => void;
+  /** Data-base da quinzena: o rotulo "Falta até …" usa o mes dela. */
+  baseDate: string;
   ocultas: boolean;
   onAlternarOcultas: () => void;
   mostrarSemVenda: boolean;
@@ -17,11 +26,14 @@ interface Props {
 }
 
 /**
- * Botao "Filtros" do Painel (refino visual, etapa 5): reune as tres chaves da grade num balao que abre por clique.
- * O contador mostra quantas chaves estao ligadas. Diferente do InfoPopover, o balao tem conteudo interativo: fica no
- * lugar (sem portal) e fecha com Esc, clique fora ou quando o foco sai dele.
+ * Botao "Filtros" do Painel: reune num balao o status dos itens ("Mostrar itens", escolha unica) e as tres chaves da grade
+ * ("Opções da grade"). O contador mostra quantos filtros estao ligados (o status conta quando diferente de Todos).
  */
 export default function ForecastFiltrosMenu({
+  filtro,
+  contagem,
+  onFiltro,
+  baseDate,
   ocultas,
   onAlternarOcultas,
   mostrarSemVenda,
@@ -31,73 +43,47 @@ export default function ForecastFiltrosMenu({
   comAnalise,
   onAlternarAnalise,
 }: Props) {
-  const idPainel = useId();
-  const [aberto, setAberto] = useState(false);
-  const raiz = useRef<HTMLDivElement>(null);
-  const botao = useRef<HTMLButtonElement>(null);
-  const ativos = (soComAnalise ? 1 : 0) + (mostrarSemVenda ? 1 : 0) + (ocultas ? 1 : 0);
-
-  useEffect(() => {
-    if (!aberto) return undefined;
-    const aoApontar = (e: Event) => {
-      if (raiz.current && e.target instanceof Node && !raiz.current.contains(e.target)) setAberto(false);
-    };
-    document.addEventListener('pointerdown', aoApontar);
-    return () => document.removeEventListener('pointerdown', aoApontar);
-  }, [aberto]);
-
-  const aoPerderFoco = (e: FocusEvent<HTMLDivElement>) => {
-    if (!e.relatedTarget || !raiz.current?.contains(e.relatedTarget as Node)) setAberto(false);
-  };
-  const aoTeclar = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (e.key === 'Escape' && aberto) {
-      e.stopPropagation();
-      setAberto(false);
-      botao.current?.focus();
-    }
-  };
+  const idStatus = useId();
+  const idGrade = useId();
+  const nomeDoGrupo = useId();
+  const ativos = (filtro !== 'todos' ? 1 : 0) + (soComAnalise ? 1 : 0) + (mostrarSemVenda ? 1 : 0) + (ocultas ? 1 : 0);
 
   return (
-    <div ref={raiz} className="fc-filtros-menu" onBlur={aoPerderFoco} onKeyDown={aoTeclar}>
-      <button
-        ref={botao}
-        type="button"
-        className="fc-filtros-menu__botao"
-        aria-expanded={aberto}
-        aria-controls={aberto ? idPainel : undefined}
-        aria-label={ativos > 0 ? `Filtros avançados: ${ativos} ${ativos === 1 ? 'ligado' : 'ligados'}` : 'Filtros avançados'}
-        data-testid="fc-filtros-botao"
-        onClick={() => setAberto((a) => !a)}
-      >
-        <Icon name="filter" size={16} />
-        <span className="fc-filtros-menu__txt">Filtros</span>
-        {ativos > 0 && (
-          <span className="fc-filtro__conta fc-filtros-menu__conta" aria-hidden="true">
-            {ativos}
+    <ForecastFiltrosBalao ativos={ativos} rotulo="Filtros avançados" testId="fc-filtros-botao">
+      <div className="fc-filtros-menu__grupo" role="radiogroup" aria-labelledby={idStatus}>
+        <p id={idStatus} className="fc-filtros-menu__titulo">
+          Mostrar itens
+        </p>
+        {FILTROS.map((f) => (
+          <label key={f.id} className="fc-chave fc-filtros-menu__opcao">
+            <input type="radio" name={nomeDoGrupo} checked={filtro === f.id} onChange={() => onFiltro(f.id)} />
+            <span className="fc-filtros-menu__rotulo">{f.rotulo(baseDate)}</span>{' '}
+            <span className="fc-filtro__conta">{contagem[f.id]}</span>
+          </label>
+        ))}
+      </div>
+      <div className="fc-filtros-menu__grupo" role="group" aria-labelledby={idGrade}>
+        <p id={idGrade} className="fc-filtros-menu__titulo">
+          Opções da grade
+        </p>
+        <ForecastChaveAnalise ligado={soComAnalise} contagem={comAnalise} onAlternar={onAlternarAnalise} />
+        <button type="button" role="switch" aria-checked={mostrarSemVenda} className="fc-chave fcsv-chave" onClick={onAlternarSemVenda}>
+          <span className={mostrarSemVenda ? 'fc-trilho fc-trilho--on' : 'fc-trilho'} aria-hidden="true">
+            <span />
           </span>
-        )}
-      </button>
-      {aberto && (
-        <div id={idPainel} className="fc-filtros-menu__painel" role="group" aria-label="Filtros avançados">
-          <ForecastChaveAnalise ligado={soComAnalise} contagem={comAnalise} onAlternar={onAlternarAnalise} />
-          <button type="button" role="switch" aria-checked={mostrarSemVenda} className="fc-chave fcsv-chave" onClick={onAlternarSemVenda}>
-            <span className={mostrarSemVenda ? 'fc-trilho fc-trilho--on' : 'fc-trilho'} aria-hidden="true">
-              <span />
-            </span>
-            <span className="fc-filtros-menu__rotulo">
-              <Icon name="clock" size={14} />
-              Mostrar produtos sem venda há 6 meses ou mais
-            </span>
-            <span className="fc-filtro__conta">{ocultaveis}</span>
-          </button>
-          <button type="button" role="switch" aria-checked={ocultas} className="fc-chave" onClick={onAlternarOcultas}>
-            <span className={ocultas ? 'fc-trilho fc-trilho--on' : 'fc-trilho'} aria-hidden="true">
-              <span />
-            </span>
-            Colunas ocultas da planilha
-          </button>
-        </div>
-      )}
-    </div>
+          <span className="fc-filtros-menu__rotulo">
+            <Icon name="clock" size={14} />
+            Mostrar produtos sem venda há 6 meses ou mais
+          </span>
+          <span className="fc-filtro__conta">{ocultaveis}</span>
+        </button>
+        <button type="button" role="switch" aria-checked={ocultas} className="fc-chave" onClick={onAlternarOcultas}>
+          <span className={ocultas ? 'fc-trilho fc-trilho--on' : 'fc-trilho'} aria-hidden="true">
+            <span />
+          </span>
+          Colunas ocultas da planilha
+        </button>
+      </div>
+    </ForecastFiltrosBalao>
   );
 }

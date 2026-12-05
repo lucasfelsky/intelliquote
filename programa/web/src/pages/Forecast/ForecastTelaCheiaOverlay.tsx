@@ -104,6 +104,7 @@ export default function ForecastTelaCheia({
   const raiz = useRef<HTMLDivElement>(null);
   const rolagem = useRef<HTMLDivElement>(null);
   const botaoSair = useRef<HTMLButtonElement>(null);
+  const grupoChips = useRef<HTMLDivElement>(null);
   const animacao = useRef<Animation | null>(null);
   const fechando = useRef(false);
   const idBusca = useId();
@@ -214,6 +215,18 @@ export default function ForecastTelaCheia({
     botaoSair.current?.focus({ preventScroll: true });
   }, []);
 
+  // Os chips rolam por dentro do topo (uma linha so): o chip ligado sempre fica a vista (some atras da rolagem se o filtro vier da URL).
+  // So na horizontal (scrollIntoView poderia rolar a pagina inteira).
+  useEffect(() => {
+    const grupo = grupoChips.current;
+    const ligado = grupo?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!grupo || !ligado) return;
+    const g = grupo.getBoundingClientRect();
+    const c = ligado.getBoundingClientRect();
+    if (c.left < g.left) grupo.scrollLeft -= g.left - c.left + 8;
+    else if (c.right > g.right) grupo.scrollLeft += c.right - g.right + 8;
+  }, [filtro]);
+
   // ---------- escala: a grade reduz em vez de rolar para o lado ----------
   const [larguraUtil, setLarguraUtil] = useState(0);
   useLayoutEffect(() => {
@@ -313,7 +326,7 @@ export default function ForecastTelaCheia({
           <strong>Forecast</strong>
           <span>Quinzena {detail.label}</span>
         </div>
-        <div className="fc-filtros fc-filtros--chips" role="group" aria-label="Filtros">
+        <div ref={grupoChips} className="fc-filtros fc-filtros--chips" role="group" aria-label="Filtros">
           {FILTROS.map((f) => (
             <button key={f.id} type="button" className="fc-filtro" aria-pressed={filtro === f.id} onClick={() => onFiltro(f.id)}>
               {f.rotulo(detail.baseDate)} <span className="fc-filtro__conta">{contagem[f.id]}</span>
@@ -335,6 +348,10 @@ export default function ForecastTelaCheia({
             onChange={(e) => onBusca(e.target.value)}
           />
         </div>
+        <button ref={botaoSair} type="button" className="fctc__sair" aria-label="Sair da tela cheia" aria-keyshortcuts="Escape" onClick={fechar}>
+          <Icon name="sair-tela-cheia" size={16} />
+          <span className="fctc__sair-txt">Sair da tela cheia</span> <kbd aria-hidden="true">Esc</kbd>
+        </button>
         {mostraEscala(escala) && (
           <span className="fctc__escala" title="A tela é menor que a grade: ela reduz em vez de rolar para o lado">
             {textoDaEscala(escala)}
@@ -343,10 +360,6 @@ export default function ForecastTelaCheia({
         <span className="fc-legenda__total">
           {total} de {totalGeral} produtos
         </span>
-        <button ref={botaoSair} type="button" className="fctc__sair" aria-label="Sair da tela cheia" aria-keyshortcuts="Escape" onClick={fechar}>
-          <Icon name="sair-tela-cheia" size={16} />
-          Sair da tela cheia <kbd aria-hidden="true">Esc</kbd>
-        </button>
       </div>
       <div className="fctc__corpo">
         {erro && (
