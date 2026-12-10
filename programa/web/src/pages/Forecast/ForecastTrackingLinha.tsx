@@ -1,6 +1,7 @@
 import type { AnchorHTMLAttributes, ReactNode } from 'react';
 import { Link, useInRouterContext } from 'react-router-dom';
 import { Icon } from '@/components/icons';
+import { useOrigemAtual } from '@/lib/voltarOrigem';
 import { InfoPopover } from '@/components/InfoPopover';
 import type { ForecastItemRelatorio } from '@/services/forecast';
 import type { ForecastCotacaoVinculada, ForecastDecisao } from '@/services/forecastDecisoes';
@@ -28,13 +29,23 @@ export function useDecisaoDaLinha(item: ForecastItemRelatorio): ForecastDecisao 
 
 type LinkProps = Omit<AnchorHTMLAttributes<HTMLAnchorElement>, 'href'> & { to: string; children: ReactNode };
 
+/** Link dentro do Router: entrega a tela atual como origem (botao Voltar do detalhe da cotacao). */
+function LinkComOrigem({ to, children, ...rest }: LinkProps) {
+  const origem = useOrigemAtual();
+  return (
+    <Link to={to} state={origem} {...rest}>
+      {children}
+    </Link>
+  );
+}
+
 /** Link do app; fora de um Router (testes isolados da tabela) vira ancora simples. */
 export function LinkInterno({ to, children, ...rest }: LinkProps) {
   const dentroDoRouter = useInRouterContext();
   return dentroDoRouter ? (
-    <Link to={to} {...rest}>
+    <LinkComOrigem to={to} {...rest}>
       {children}
-    </Link>
+    </LinkComOrigem>
   ) : (
     <a href={to} {...rest}>
       {children}

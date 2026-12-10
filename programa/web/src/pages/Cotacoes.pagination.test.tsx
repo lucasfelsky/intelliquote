@@ -1,9 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, fireEvent, waitFor, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MemoryRouter } from 'react-router-dom';
 import Cotacoes from './Cotacoes';
 
-vi.mock('react-router-dom', () => ({ useNavigate: () => vi.fn() }));
 vi.mock('@/auth/AuthProvider', () => ({
   useAuth: () => ({ user: { id: 1, name: 'Comprador', email: 'c@b.c', role: 'comprador' } }),
 }));
@@ -51,7 +51,9 @@ function renderPage() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <Cotacoes />
+      <MemoryRouter initialEntries={['/cotacoes']}>
+        <Cotacoes />
+      </MemoryRouter>
     </QueryClientProvider>,
   );
 }

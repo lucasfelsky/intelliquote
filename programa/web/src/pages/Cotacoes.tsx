@@ -1,14 +1,23 @@
 import { useConfirm } from '@/components/useConfirm';
-import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '@/api/client';
 import { useAuth } from '@/auth/AuthProvider';
 import { Icon } from '@/components/icons';
 import { Pagination } from '@/components/Pagination';
+import { origemDe } from '@/lib/voltarOrigem';
+import {
+  DEFAULT_STATUS_FILTER,
+  escreverFiltros,
+  INCOTERMS,
+  lerFiltros,
+  type Incoterm,
+  type PoFilter,
+  type StatusFilter,
+} from './cotacoesFiltrosUrl';
 
 type QuoteStatus = 'open' | 'closed';
-type Incoterm = 'EXW' | 'FCA' | 'FAS' | 'FOB' | 'CFR' | 'CIF' | 'CPT' | 'CIP' | 'DAP' | 'DPU' | 'DDP';
 
 interface QuoteRequest {
   id: number;
@@ -30,8 +39,6 @@ interface QuoteRequest {
   _count?: { quoteResponses?: number; items?: number };
 }
 
-const INCOTERMS = ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'] as const;
-
 const PAGE_SIZE = 50;
 
 interface QuoteRequestsPagination {
@@ -40,12 +47,6 @@ interface QuoteRequestsPagination {
   totalItems: number;
   totalPages: number;
 }
-
-type StatusFilter = 'todas' | 'abertas' | 'fechadas';
-type PoFilter = 'todas' | 'enviada' | 'nao-enviada';
-
-// Padrão da lista: só cotações abertas. Não conta como "filtro ativo" (vazio padrão continua o de sempre).
-const DEFAULT_STATUS_FILTER: StatusFilter = 'abertas';
 
 const MONTH_LABELS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 
@@ -143,15 +144,68 @@ export default function Cotacoes() {
   const confirm = useConfirm();
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams, setSearchParams] = useSearchParams();
   const { user } = useAuth();
-  const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>(DEFAULT_STATUS_FILTER);
-  const [incotermFilter, setIncotermFilter] = useState<Incoterm | 'todos'>('todos');
-  const [poFilter, setPoFilter] = useState<PoFilter>('todas');
-  const [monthFilter, setMonthFilter] = useState<string>('todos');
   const [monthOptions] = useState(() => lastMonthsSaoPaulo(new Date()));
+  const mesesValidos = monthOptions.map((m) => m.value);
+  // Filtros e página vivem na URL (replace, para o "voltar" do navegador não percorrer cada filtro).
+  const filtros = lerFiltros(searchParams, mesesValidos);
+  const statusFilter = filtros.status;
+  const incotermFilter = filtros.incoterm;
+  const poFilter = filtros.po;
+  const monthFilter = filtros.month;
+  const page = filtros.page;
+  // A busca continua em estado local (a query usa o valor na hora); a URL recebe depois de 300 ms.
+  const [search, setSearch] = useState(filtros.search);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+
+  const buscaNaUrl = useRef(filtros.search);
+  buscaNaUrl.current = filtros.search;
+  // Último valor de busca que a URL conhece (lido ou escrito por esta tela). Se a URL mudar para outro
+  // valor, a mudança veio de fora (ex.: clique em "Cotações" no menu) e o campo local é sincronizado.
+  const buscaConhecida = useRef(filtros.search);
+
+  useEffect(() => {
+    if (filtros.search === buscaConhecida.current) return;
+    buscaConhecida.current = filtros.search;
+    setSearch(filtros.search);
+  }, [filtros.search]);
+
+  const atualizarFiltro = (patch: Partial<Pick<typeof filtros, 'status' | 'incoterm' | 'po' | 'month'>>) => {
+    buscaConhecida.current = search;
+    setSearchParams(
+      (prev) => escreverFiltros({ ...lerFiltros(prev, mesesValidos), ...patch, search, page: 1 }),
+      { replace: true },
+    );
+  };
+
+  const irParaPagina = (nova: number) => {
+    buscaConhecida.current = search;
+    setSearchParams(
+      (prev) => escreverFiltros({ ...lerFiltros(prev, mesesValidos), search, page: nova }),
+      { replace: true },
+    );
+  };
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      if (buscaNaUrl.current === search) return;
+      buscaConhecida.current = search;
+      setSearchParams(
+        (prev) => escreverFiltros({ ...lerFiltros(prev, mesesValidos), search }),
+        { replace: true },
+      );
+    }, 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search]);
+
+  // Origem entregue ao detalhe: filtros atuais (inclui a busca local, ainda sem debounce).
+  const origemAtual = () => {
+    const qs = escreverFiltros({ ...filtros, search }).toString();
+    return origemDe({ pathname: location.pathname, search: qs ? `?${qs}` : '' });
+  };
 
   const canCreate = user?.role === 'admin' || user?.role === 'comprador';
   const canDelete = user?.role === 'admin' || user?.role === 'comprador';
@@ -199,7 +253,8 @@ export default function Cotacoes() {
 
   useEffect(() => {
     const tp = list.data?.pagination?.totalPages;
-    if (tp && page > tp) setPage(tp);
+    if (tp && page > tp) irParaPagina(tp);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [list.data, page]);
 
   const reopen = useMutation({
@@ -255,7 +310,11 @@ export default function Cotacoes() {
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
-                setPage(1);
+                // Página sai da URL na hora; a busca entra depois do debounce.
+                setSearchParams(
+                  (prev) => escreverFiltros({ ...lerFiltros(prev, mesesValidos), search: buscaNaUrl.current, page: 1 }),
+                  { replace: true },
+                );
               }}
             />
           </div>
@@ -266,10 +325,7 @@ export default function Cotacoes() {
             id="cotacoesStatus"
             className="select"
             value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value as StatusFilter);
-              setPage(1);
-            }}
+            onChange={(e) => atualizarFiltro({ status: e.target.value as StatusFilter })}
           >
             <option value="todas">Todas</option>
             <option value="abertas">Abertas</option>
@@ -282,10 +338,7 @@ export default function Cotacoes() {
             id="cotacoesIncoterm"
             className="select"
             value={incotermFilter}
-            onChange={(e) => {
-              setIncotermFilter(e.target.value as Incoterm | 'todos');
-              setPage(1);
-            }}
+            onChange={(e) => atualizarFiltro({ incoterm: e.target.value as Incoterm | 'todos' })}
           >
             <option value="todos">Incoterm: todos</option>
             {INCOTERMS.map((t) => (
@@ -300,10 +353,7 @@ export default function Cotacoes() {
             className="select"
             aria-label="Filtro de PO enviada"
             value={poFilter}
-            onChange={(e) => {
-              setPoFilter(e.target.value as PoFilter);
-              setPage(1);
-            }}
+            onChange={(e) => atualizarFiltro({ po: e.target.value as PoFilter })}
           >
             <option value="todas">PO: todas</option>
             <option value="enviada">PO enviada</option>
@@ -317,10 +367,7 @@ export default function Cotacoes() {
             className="select"
             aria-label="Filtro de mês"
             value={monthFilter}
-            onChange={(e) => {
-              setMonthFilter(e.target.value);
-              setPage(1);
-            }}
+            onChange={(e) => atualizarFiltro({ month: e.target.value })}
           >
             <option value="todos">Mês: todos</option>
             {monthOptions.map((m) => (
@@ -476,7 +523,7 @@ export default function Cotacoes() {
                             <button
                               type="button"
                               className="ghost-button"
-                              onClick={() => navigate(`/cotacoes/${qr.id}`)}
+                              onClick={() => navigate(`/cotacoes/${qr.id}`, { state: origemAtual() })}
                             >
                               Ver
                             </button>
@@ -484,7 +531,7 @@ export default function Cotacoes() {
                               <button
                                 type="button"
                                 className="ghost-button"
-                                onClick={() => navigate(`/cotacoes/${qr.id}`, { state: { edit: true } })}
+                                onClick={() => navigate(`/cotacoes/${qr.id}`, { state: { edit: true, ...origemAtual() } })}
                               >
                                 Editar
                               </button>
@@ -533,8 +580,8 @@ export default function Cotacoes() {
                 totalPages={totalPages}
                 totalItems={totalItems}
                 itemLabel={{ singular: 'cotação', plural: 'cotações' }}
-                onPrevious={() => setPage((p) => Math.max(1, p - 1))}
-                onNext={() => setPage((p) => Math.min(totalPages, p + 1))}
+                onPrevious={() => irParaPagina(Math.max(1, page - 1))}
+                onNext={() => irParaPagina(Math.min(totalPages, page + 1))}
               />
             </>
           )}

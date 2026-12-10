@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
+import { useOrigemAtual } from '@/lib/voltarOrigem';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Icon } from '@/components/icons';
 import {
@@ -133,6 +134,7 @@ function BarraDeSelecao({ selecionados, onCriar, onLimpar, nPo, onEnviarPo }: Ba
 }
 
 function AvisoCriadas({ criadas, onDispensar }: { criadas: ForecastCotacoesCriadas; onDispensar: () => void }) {
+  const origem = useOrigemAtual();
   const ref = useRef<HTMLElement>(null);
   // O pop-up fecha e a barra some: o foco vai para o aviso (os links sao o proximo passo).
   useEffect(() => ref.current?.focus(), [criadas]);
@@ -145,7 +147,7 @@ function AvisoCriadas({ criadas, onDispensar }: { criadas: ForecastCotacoesCriad
         <ul className="fcl-criadas__lista">
           {criadas.cotacoes.map((c) => (
             <li key={c.id}>
-              <Link to={`/cotacoes/${c.id}`}>Abrir {c.requestCode}</Link>{' '}
+              <Link to={`/cotacoes/${c.id}`} state={origem}>Abrir {c.requestCode}</Link>{' '}
               <span className="fcl-criadas__fonte">
                 · {c.fonte} ({c.itens.length} {c.itens.length === 1 ? 'item' : 'itens'})
               </span>

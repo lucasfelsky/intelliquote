@@ -4,6 +4,7 @@ import {
   QUOTE_STATUS,
   acceptedNotice,
   cfrHeader,
+  destinoTexto,
   endSentence,
   firstWords,
   formatDateKey,
@@ -172,6 +173,14 @@ describe('acceptedNotice', () => {
 });
 
 describe('textos da gaveta', () => {
+  it('linha Destino: valor com trim ou "a definir"', () => {
+    expect(destinoTexto('Paranaguá')).toBe('Paranaguá');
+    expect(destinoTexto('  Itajaí ')).toBe('Itajaí');
+    expect(destinoTexto(null)).toBe('a definir');
+    expect(destinoTexto('')).toBe('a definir');
+    expect(destinoTexto('   ')).toBe('a definir');
+  });
+
   it('cabecalho CFR, linha de Incoterm e Observacao', () => {
     expect(cfrHeader('Itajaí')).toBe('CFR Itajaí');
     expect(cfrHeader(null)).toBe('CFR');
