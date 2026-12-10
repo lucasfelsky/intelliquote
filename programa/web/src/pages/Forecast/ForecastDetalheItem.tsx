@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
+import { useOrigemAtual } from '@/lib/voltarOrigem';
 import type { ForecastLinha } from '@/services/forecast';
 import {
   forecastUltimoPrecoErrorMessage,
@@ -63,6 +64,7 @@ export function useUltimoPreco(productId: number | null): ControleUltimoPreco {
 }
 
 function UltimoPrecoResultado({ preco }: { preco: ForecastUltimoPreco }) {
+  const origem = useOrigemAtual();
   const valor = Number(preco.valorUnitario);
   const valorTexto = Number.isFinite(valor) ? NUMERO.format(valor) : preco.valorUnitario;
   return (
@@ -70,7 +72,7 @@ function UltimoPrecoResultado({ preco }: { preco: ForecastUltimoPreco }) {
       <p className="fcu-preco__valor">{`${preco.moeda} ${valorTexto} / ${preco.unidade} · ${preco.incoterm}`}</p>
       <p>{`Fornecedor: ${preco.fornecedor}`}</p>
       <p>
-        <Link to={`/cotacoes/${preco.cotacao.id}`}>{`Cotação ${preco.cotacao.codigo}`}</Link>
+        <Link to={`/cotacoes/${preco.cotacao.id}`} state={origem}>{`Cotação ${preco.cotacao.codigo}`}</Link>
         {preco.fechadaEm && <span className="fcu-preco__data">{` · Fechada em ${dataBr(preco.fechadaEm)}`}</span>}
         {preco.poEnviadaEm && (
           <span className="fcu-preco__data">{` · PO enviada em ${dataBr(preco.poEnviadaEm)}`}</span>

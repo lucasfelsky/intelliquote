@@ -5,6 +5,7 @@ import { ApiError } from '@/api/client';
 import { useAuth } from '@/auth/AuthProvider';
 import { Icon } from '@/components/icons';
 import { Pagination } from '@/components/Pagination';
+import { useOrigemAtual } from '@/lib/voltarOrigem';
 import {
   COMMERCIAL_REQUEST_STATUS_LABELS,
   CommercialRequestForComex,
@@ -56,6 +57,7 @@ function formatDate(value: string | null): string {
 export default function ComexView() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const origem = useOrigemAtual();
   const canAct = user?.role === 'admin' || user?.role === 'comprador';
   const [status, setStatus] = useState<CommercialRequestStatus | ''>('');
   const [requestedById, setRequestedById] = useState<number | ''>('');
@@ -213,7 +215,7 @@ export default function ComexView() {
                             <button
                               type="button"
                               className="ghost-button ghost-button--sm solicitacoes-cotacao"
-                              onClick={() => navigate('/cotacoes/' + request.quoteRequest!.id)}
+                              onClick={() => navigate('/cotacoes/' + request.quoteRequest!.id, { state: origem })}
                             >
                               {request.quoteRequest.requestCode}
                             </button>

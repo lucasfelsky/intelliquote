@@ -23,6 +23,7 @@ import {
   firstWords,
   formatDateKey,
   formatMoney,
+  destinoTexto,
   incotermLine,
   observationText,
   parsePriceInput,
@@ -477,6 +478,8 @@ function GavetaFormulario({
         <dd>{quote.supplier.country ? `${fornecedor} · ${quote.supplier.country}` : fornecedor}</dd>
         <dt>Incoterm</dt>
         <dd>{incotermLine(quote.destination)}</dd>
+        <dt>Destino</dt>
+        <dd>{destinoTexto(quote.destination)}</dd>
         <dt>Moeda</dt>
         <dd>{quote.currency}</dd>
         <dt>Validade</dt>

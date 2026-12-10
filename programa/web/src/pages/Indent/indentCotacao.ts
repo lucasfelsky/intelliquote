@@ -160,6 +160,12 @@ export function incotermLine(destino: string | null): string {
   return `FOB origem e CFR ${destino ?? '(destino a definir)'}`;
 }
 
+/** Linha "Destino" da gaveta: porto de destino (com trim) ou "a definir" quando vazio. */
+export function destinoTexto(destino: string | null): string {
+  const texto = destino?.trim();
+  return texto ? texto : 'a definir';
+}
+
 /** Texto da linha "Observação": fabricante e/ou observacao unidos por " · "; `null` quando nenhum. */
 export function observationText(fabricante: string | null, observacao: string | null): string | null {
   const partes = [fabricante ? `Fabricante: ${fabricante}` : null, observacao].filter(Boolean);

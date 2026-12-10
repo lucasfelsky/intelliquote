@@ -203,6 +203,7 @@ describe('IndentCotacaoGaveta - cabecalho, avisos e dados', () => {
       ['Solicitação', '270/26'],
       ['Fornecedor', 'Shandong Haohua Chemical Co. · China'],
       ['Incoterm', 'FOB origem e CFR Paranaguá'],
+      ['Destino', 'Paranaguá'],
       ['Moeda', 'USD'],
       ['Validade', 'a definir'],
       ['Prazo de produção', 'a definir'],
@@ -231,6 +232,7 @@ describe('IndentCotacaoGaveta - cabecalho, avisos e dados', () => {
     const pares2 = Object.fromEntries(Array.from(dl2.querySelectorAll('dt')).map((dt) => [dt.textContent, dt.nextElementSibling?.textContent]));
     expect(pares2).toMatchObject({
       Incoterm: 'FOB origem e CFR (destino a definir)',
+      Destino: 'a definir',
       Validade: '26/11/2026',
       'Prazo de produção': '20 dias',
       Pagamento: 'T/T 60 dias após B/L',

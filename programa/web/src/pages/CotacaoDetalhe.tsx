@@ -1,6 +1,6 @@
 import { useConfirm } from '@/components/useConfirm';
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '@/api/client';
 import { useAuth } from '@/auth/AuthProvider';
@@ -19,6 +19,7 @@ import {
 import { Tabs, TabList, Tab, TabPanel } from '@/components/Tabs';
 import { Modal } from '@/components/Modal';
 import { Icon } from '@/components/icons';
+import { destinoDeVolta } from '@/lib/voltarOrigem';
 import { Stepper } from '@/components/Stepper';
 import { CatalogItemPicker, type PickerCatalogItem } from '@/components/CatalogItemPicker';
 import { useCatalogItemPickerData } from '@/components/useCatalogItemPickerData';
@@ -319,6 +320,8 @@ export default function CotacaoDetalhe() {
   const confirm = useConfirm();
   const params = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const destinoVoltar = destinoDeVolta(location.state);
   const [searchParams] = useSearchParams();
   const qc = useQueryClient();
   const { user } = useAuth();
@@ -1091,9 +1094,20 @@ export default function CotacaoDetalhe() {
       updateQuote.mutate(editForm);
     }
 
+  // Botão de volta: irmão do .page-header (não entra nele), igual ao padrão do detalhe do Indent.
+  const botaoVoltar = (
+    <div>
+      <button type="button" className="ghost-button ghost-button--sm" onClick={() => navigate(destinoVoltar)}>
+        <Icon name="arrow-left" size={16} />
+        Voltar
+      </button>
+    </div>
+  );
+
   if (!Number.isFinite(id)) {
     return (
       <div className="page cotacao-detalhe-page">
+        {botaoVoltar}
         <h1>Cotação</h1>
         <div className="empty-state cotacao-detalhe__estado">
           <p>Identificador de cotação inválido.</p>
@@ -1105,6 +1119,7 @@ export default function CotacaoDetalhe() {
   if (detail.isLoading) {
     return (
       <div className="page cotacao-detalhe-page">
+        {botaoVoltar}
         <h1>Cotação</h1>
         <div className="empty-state cotacao-detalhe__estado">
           <p className="empty-state__text">Carregando…</p>
@@ -1116,6 +1131,7 @@ export default function CotacaoDetalhe() {
   if (detail.isError || !detail.data) {
     return (
       <div className="page cotacao-detalhe-page">
+        {botaoVoltar}
         <h1>Cotação</h1>
         <div
           className="empty-state empty-state--erro cotacao-detalhe__estado"
@@ -1131,7 +1147,7 @@ export default function CotacaoDetalhe() {
             Tentar novamente
           </button>
         </div>
-        <button type="button" className="ghost-button" onClick={() => navigate('/cotacoes')}>
+        <button type="button" className="ghost-button" onClick={() => navigate(destinoVoltar)}>
           Voltar para a lista
         </button>
       </div>
@@ -1145,6 +1161,7 @@ export default function CotacaoDetalhe() {
 
   return (
     <div className="page cotacao-detalhe-page">
+      {botaoVoltar}
       <div className="page-header">
         <div>
           <p className="eyebrow">Cotação #{qr.id}</p>
