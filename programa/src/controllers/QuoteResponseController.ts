@@ -372,6 +372,13 @@ export class QuoteResponseController {
         });
       }
 
+      if (existingQuoteResponse.quoteRequest.purchaseOrderSentAt) {
+        return res.status(400).json({
+          message:
+            'A Ordem de Compra desta cotação já foi enviada; a proposta não pode mais ser alterada.',
+        });
+      }
+
       if (existingQuoteResponse.supplier.status !== SupplierStatus.active) {
         return res.status(400).json({
           message: 'Somente fornecedores ativos podem manter propostas ativas.',
@@ -409,12 +416,19 @@ export class QuoteResponseController {
               incotermPrices: true,
               originPort: true,
               isDangerousGood: true,
+              targetPrice: true,
             },
           });
           const previousMap = new Map(
             currencyChanged
               ? []
               : previousItems.map((prev) => [prev.quoteRequestItemId, prev.incotermPrices]),
+          );
+          // Preco-alvo estava na moeda antiga: se a moeda mudou, nao e preservado.
+          const previousTargets = new Map(
+            currencyChanged
+              ? []
+              : previousItems.map((prev) => [prev.quoteRequestItemId, prev.targetPrice]),
           );
           const previousOrigins = new Map(
             previousItems.map((prev) => [prev.quoteRequestItemId, prev.originPort]),
@@ -443,6 +457,7 @@ export class QuoteResponseController {
               totalPrice,
               leadTimeDays: item.leadTimeDays ?? null,
               notes: item.notes ?? null,
+              targetPrice: previousTargets.get(item.quoteRequestItemId) ?? null,
               // undefined = preserva a origem anterior do item; null/igual a geral = herda
               originPort: normalizeItemOriginPort(
                 item.originPort === undefined

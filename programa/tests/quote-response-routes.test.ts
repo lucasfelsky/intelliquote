@@ -310,6 +310,7 @@ describe('Quote response routes', () => {
           incotermPrices: true,
           originPort: true,
           isDangerousGood: true,
+          targetPrice: true,
         },
       });
       expect(data.items.create[0].incotermPrices).toEqual(previousPrices);

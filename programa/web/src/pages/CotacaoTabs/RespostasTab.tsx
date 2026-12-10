@@ -11,10 +11,14 @@ import {
   isOriginOverride,
   listQuoteResponses,
   messageOf,
+  updateQuoteResponse,
   type Incoterm,
   type QuoteResponse,
   type QuoteResponsePayload,
+  type QuoteResponseUpdatePayload,
 } from '@/services/quoteResponses';
+import { creditSupportQueryKey } from '@/services/creditSupport';
+import { priceHistoryQueryKey } from '@/services/priceHistory';
 import {
   previewQuoteResponseReply,
   replyToQuoteResponse,
@@ -51,6 +55,9 @@ interface ResponseFormState {
   offeredIncoterm: Incoterm;
   paymentTermsDays: string;
   notes: string;
+  // So no modo edicao: lead time geral e preco unitario por item (chave = QuoteResponseItem.id).
+  leadTimeDays: string;
+  itemPrices: Record<number, string>;
 }
 
 const emptyForm: ResponseFormState = {
@@ -69,6 +76,8 @@ const emptyForm: ResponseFormState = {
   offeredIncoterm: 'FOB',
   paymentTermsDays: '30',
   notes: '',
+  leadTimeDays: '',
+  itemPrices: {},
 };
 
 function formatNumber(value: number | undefined | null): string {
@@ -118,12 +127,14 @@ export function RespostasTab({
   quoteRequestCurrency,
   productName,
   requestCode,
+  purchaseOrderSentAt,
 }: {
   quoteRequestId: number;
   quoteRequestStatus: 'open' | 'closed';
   quoteRequestCurrency: string;
   productName: string | null;
   requestCode: string;
+  purchaseOrderSentAt?: string | null;
 }) {
   const confirm = useConfirm();
   const qc = useQueryClient();
@@ -132,10 +143,14 @@ export function RespostasTab({
   const canManage = role === 'admin' || role === 'comprador';
   const qrOpen = quoteRequestStatus === 'open';
   const canEditThis = canManage && qrOpen;
+  // Ordem de Compra enviada (qualquer caminho) trava a edicao das propostas da cotacao.
+  const poSent = Boolean(purchaseOrderSentAt);
 
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
   const [showModal, setShowModal] = useState(false);
+  // Resposta em edicao (mesmo modal de "Nova resposta"); null = modo criacao.
+  const [editTarget, setEditTarget] = useState<QuoteResponse | null>(null);
   const [form, setForm] = useState<ResponseFormState>(emptyForm);
   const [formError, setFormError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -185,6 +200,24 @@ export function RespostasTab({
     onSuccess: async () => {
       setFeedback({ kind: 'ok', text: 'Proposta cadastrada com sucesso.' });
       await qc.invalidateQueries({ queryKey: ['quote-responses'] });
+      closeModal();
+    },
+    onError: (err) => setFormError(messageOf(err)),
+    onSettled: () => setSubmitting(false),
+  });
+
+  const updateMut = useMutation({
+    mutationFn: (vars: { id: number; payload: QuoteResponseUpdatePayload }) =>
+      updateQuoteResponse(vars.id, vars.payload),
+    onSuccess: async (_data, vars) => {
+      setFeedback({ kind: 'ok', text: 'Proposta atualizada com sucesso.' });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['quote-responses'] }),
+        qc.invalidateQueries({ queryKey: ['comparison-preview', quoteRequestId] }),
+        qc.invalidateQueries({ queryKey: ['quote-request', quoteRequestId] }),
+        qc.invalidateQueries({ queryKey: creditSupportQueryKey(quoteRequestId) }),
+        qc.invalidateQueries({ queryKey: priceHistoryQueryKey(vars.id) }),
+      ]);
       closeModal();
     },
     onError: (err) => setFormError(messageOf(err)),
@@ -277,11 +310,42 @@ export function RespostasTab({
       exchangeRate: quoteRequestCurrency === 'BRL' ? '1' : '',
     });
     setFormError(null);
+    setEditTarget(null);
+    setShowModal(true);
+  }
+
+  function openEdit(r: QuoteResponse) {
+    const itemPrices: Record<number, string> = {};
+    (r.items ?? []).forEach((item) => {
+      if (!item.isUnavailable) itemPrices[item.id] = String(item.unitPrice);
+    });
+    setForm({
+      quoteRequestId: String(r.quoteRequestId),
+      supplierId: String(r.supplierId),
+      offeredPrice: String(r.offeredPrice),
+      currency: r.currency,
+      exchangeRate: r.exchangeRate != null ? String(r.exchangeRate) : '',
+      freightCost: String(r.freightCost),
+      insuranceCost: String(r.insuranceCost),
+      otherFees: String(r.otherFees),
+      importDuty: String(r.importDuty),
+      ipi: String(r.ipi),
+      pis: String(r.pis),
+      cofins: String(r.cofins),
+      offeredIncoterm: r.offeredIncoterm,
+      paymentTermsDays: String(r.paymentTermsDays),
+      leadTimeDays: r.leadTimeDays != null ? String(r.leadTimeDays) : '',
+      notes: r.notes ?? '',
+      itemPrices,
+    });
+    setFormError(null);
+    setEditTarget(r);
     setShowModal(true);
   }
 
   function closeModal() {
     setShowModal(false);
+    setEditTarget(null);
     setForm(emptyForm);
     setFormError(null);
   }
@@ -385,9 +449,103 @@ export function RespostasTab({
     return payload;
   }
 
+  // Payload do PUT: nunca leva supplierId, quoteRequestId, isWinner, targetPrice nem origem/DG
+  // (o backend preserva). Com itens, o offeredPrice e' a soma calculada pelo backend.
+  function buildUpdatePayload(target: QuoteResponse): QuoteResponseUpdatePayload | null {
+    const currency = form.currency.trim().toUpperCase();
+    if (currency.length !== 3) {
+      setFormError('Informe uma moeda válida com 3 letras.');
+      return null;
+    }
+    const exchangeRate = form.exchangeRate.trim() ? Number(form.exchangeRate) : null;
+    if (exchangeRate !== null && !(Number.isFinite(exchangeRate) && exchangeRate > 0)) {
+      setFormError('A taxa de câmbio informada deve ser maior que zero.');
+      return null;
+    }
+
+    const numeric = (v: string): number => {
+      const n = Number(v);
+      if (!Number.isFinite(n) || n < 0) throw new Error(`Valor inválido: ${v}`);
+      return n;
+    };
+
+    const paymentTermsDays = Number(form.paymentTermsDays);
+    const leadTimeDays = form.leadTimeDays.trim() ? Number(form.leadTimeDays) : null;
+    if (leadTimeDays !== null && !(Number.isInteger(leadTimeDays) && leadTimeDays >= 0)) {
+      setFormError('O lead time deve ser um número inteiro de dias, maior ou igual a zero.');
+      return null;
+    }
+
+    const base: QuoteResponseUpdatePayload = {
+      currency,
+      exchangeRate: exchangeRate ?? undefined,
+      offeredIncoterm: form.offeredIncoterm,
+      paymentTermsDays: Number.isFinite(paymentTermsDays) && paymentTermsDays >= 0 ? paymentTermsDays : 0,
+      leadTimeDays,
+      notes: form.notes.trim() ? form.notes.trim() : null,
+    };
+
+    try {
+      base.freightCost = numeric(form.freightCost || '0');
+      base.insuranceCost = numeric(form.insuranceCost || '0');
+      base.otherFees = numeric(form.otherFees || '0');
+      base.importDuty = numeric(form.importDuty || '0');
+      base.ipi = numeric(form.ipi || '0');
+      base.pis = numeric(form.pis || '0');
+      base.cofins = numeric(form.cofins || '0');
+    } catch (err) {
+      setFormError(messageOf(err));
+      return null;
+    }
+
+    const items = target.items ?? [];
+    if (items.length > 0) {
+      const payloadItems: NonNullable<QuoteResponseUpdatePayload['items']> = [];
+      for (const item of items) {
+        if (item.isUnavailable) {
+          payloadItems.push({
+            quoteRequestItemId: item.quoteRequestItemId,
+            isUnavailable: true,
+            notes: item.notes ?? null,
+          });
+          continue;
+        }
+        const unitPrice = Number((form.itemPrices[item.id] ?? '').replace(',', '.'));
+        if (!Number.isFinite(unitPrice) || unitPrice <= 0) {
+          setFormError('Informe um preço unitário maior que zero para cada item disponível.');
+          return null;
+        }
+        payloadItems.push({
+          quoteRequestItemId: item.quoteRequestItemId,
+          unitPrice,
+          quantity: item.quantity,
+          leadTimeDays: item.leadTimeDays ?? null,
+          notes: item.notes ?? null,
+        });
+      }
+      base.items = payloadItems;
+      return base;
+    }
+
+    const offeredPrice = Number(form.offeredPrice);
+    if (!Number.isFinite(offeredPrice) || offeredPrice <= 0) {
+      setFormError('O preço proposto deve ser maior que zero.');
+      return null;
+    }
+    base.offeredPrice = offeredPrice;
+    return base;
+  }
+
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
+    if (editTarget) {
+      const updatePayload = buildUpdatePayload(editTarget);
+      if (!updatePayload) return;
+      setSubmitting(true);
+      updateMut.mutate({ id: editTarget.id, payload: updatePayload });
+      return;
+    }
     const payload = buildPayload();
     if (!payload) return;
     setSubmitting(true);
@@ -397,6 +555,20 @@ export function RespostasTab({
   const replyTargetName = replyTarget
     ? replyTarget.supplier?.name ?? `Fornecedor #${replyTarget.supplierId}`
     : '';
+
+  // Modo edicao do modal de resposta.
+  const editName = editTarget
+    ? editTarget.supplier?.name ?? `Fornecedor #${editTarget.supplierId}`
+    : '';
+  const editItems = editTarget?.items ?? [];
+  const editHasItems = editTarget !== null && editItems.length > 0;
+  const editItemsTotal = editItems.reduce((acc, item) => {
+    if (item.isUnavailable) return acc;
+    const unit = Number((form.itemPrices[item.id] ?? '').replace(',', '.'));
+    return Number.isFinite(unit) ? acc + unit * item.quantity : acc;
+  }, 0);
+  const editHasAltIncoterms = editItems.some((item) => (item.incotermPrices?.length ?? 0) >= 2);
+  const formBusy = submitting || createMut.isPending || updateMut.isPending;
 
   return (
     <div className="respostas-tab">
@@ -551,6 +723,27 @@ export function RespostasTab({
                         Histórico
                       </button>
                       {canEditThis && (
+                        <button
+                          type="button"
+                          className="ghost-button ghost-button--sm"
+                          onClick={() => openEdit(r)}
+                          disabled={poSent}
+                          aria-describedby={poSent ? `editar-bloqueado-${r.id}` : undefined}
+                          title={
+                            poSent
+                              ? 'Ordem de Compra já enviada: a proposta não pode mais ser alterada.'
+                              : 'Editar esta resposta'
+                          }
+                        >
+                          Editar
+                        </button>
+                      )}
+                      {canEditThis && poSent && (
+                        <span id={`editar-bloqueado-${r.id}`} hidden>
+                          Ordem de Compra já enviada: a proposta não pode mais ser alterada.
+                        </span>
+                      )}
+                      {canEditThis && (
                         <button type="button" className="ghost-button ghost-button--sm" onClick={() => setCreditTarget(r)}
                           disabled={!(r.items ?? []).some((item) => !item.isUnavailable)}
                           title={(r.items ?? []).some((item) => !item.isUnavailable) ? 'Encaminhar ao parceiro de crédito' : 'Resposta sem itens disponíveis'}>
@@ -588,40 +781,72 @@ export function RespostasTab({
         isOpen={showModal}
         onClose={closeModal}
         size="wide"
-        title="Nova resposta"
+        title={editTarget ? `Editar resposta — ${editName}` : 'Nova resposta'}
       >
         <form onSubmit={handleSubmit}>
           <div className="resposta-form">
+            {editTarget?.source === 'portal' && (
+              <p className="alert alert--info">
+                Resposta recebida pelo portal. Se o fornecedor enviar uma revisão pelo portal, ela substitui esta edição.
+              </p>
+            )}
+            {editTarget?.isWinner && (
+              <p className="alert alert--warning">
+                Esta é a proposta vencedora. Ao alterar preço, moeda ou incoterm, refaça a comparação antes de aprovar ou enviar a Ordem de Compra.
+              </p>
+            )}
             <div className="resposta-campo">
               <label className="field-label" htmlFor="rf-supplier">Fornecedor *</label>
-              <select
-                id="rf-supplier"
-                className="select"
-                value={form.supplierId}
-                onChange={(e) => setForm({ ...form, supplierId: e.target.value })}
-                required
-              >
-                <option value="">Selecione…</option>
-                {(suppliers.data ?? [])
-                  .filter((s) => s.status !== 'blocked')
-                  .map((s) => (
-                    <option key={s.id} value={s.id}>{s.name}{s.country ? ` (${s.country})` : ''}</option>
-                  ))}
-              </select>
+              {editTarget ? (
+                <select
+                  id="rf-supplier"
+                  className="select"
+                  value={form.supplierId}
+                  disabled
+                >
+                  <option value={form.supplierId}>{editName}</option>
+                </select>
+              ) : (
+                <select
+                  id="rf-supplier"
+                  className="select"
+                  value={form.supplierId}
+                  onChange={(e) => setForm({ ...form, supplierId: e.target.value })}
+                  required
+                >
+                  <option value="">Selecione…</option>
+                  {(suppliers.data ?? [])
+                    .filter((s) => s.status !== 'blocked')
+                    .map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}{s.country ? ` (${s.country})` : ''}</option>
+                    ))}
+                </select>
+              )}
             </div>
             <div className="resposta-form__grade">
               <div className="resposta-campo">
                 <label className="field-label" htmlFor="rf-price">Preço oferecido *</label>
-                <input
-                  id="rf-price"
-                  className="input resposta-form__mono"
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={form.offeredPrice}
-                  onChange={(e) => setForm({ ...form, offeredPrice: e.target.value })}
-                  required
-                />
+                {editHasItems ? (
+                  <input
+                    id="rf-price"
+                    className="input resposta-form__mono"
+                    type="number"
+                    value={editItemsTotal.toFixed(2)}
+                    title="Soma dos itens"
+                    readOnly
+                  />
+                ) : (
+                  <input
+                    id="rf-price"
+                    className="input resposta-form__mono"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    value={form.offeredPrice}
+                    onChange={(e) => setForm({ ...form, offeredPrice: e.target.value })}
+                    required
+                  />
+                )}
               </div>
               <div className="resposta-campo">
                 <label className="field-label" htmlFor="rf-currency">Moeda *</label>
@@ -641,7 +866,7 @@ export function RespostasTab({
                   className="input resposta-form__mono"
                   type="number"
                   min="0"
-                  step="0.0001"
+                  step={editTarget ? 'any' : '0.0001'}
                   placeholder="Vazio = PTAX do dia"
                   title="Se vazio, usa o câmbio de outra resposta desta cotação na mesma moeda ou a PTAX mais recente."
                   value={form.exchangeRate}
@@ -675,7 +900,56 @@ export function RespostasTab({
                   required
                 />
               </div>
+              {editTarget && (
+                <div className="resposta-campo">
+                  <label className="field-label" htmlFor="rf-leadtime">Lead time (dias)</label>
+                  <input
+                    id="rf-leadtime"
+                    className="input resposta-form__mono"
+                    type="number"
+                    min="0"
+                    step="1"
+                    value={form.leadTimeDays}
+                    onChange={(e) => setForm({ ...form, leadTimeDays: e.target.value })}
+                  />
+                </div>
+              )}
             </div>
+            {editHasItems && (
+              <fieldset className="resposta-form__grupo">
+                <legend>Itens</legend>
+                <div className="resposta-form__grade">
+                  {editItems.map((item) => (
+                    <div className="resposta-campo" key={item.id}>
+                      <label className="field-label" htmlFor={`rf-item-${item.id}`}>
+                        {`${item.productName ?? `Item #${item.quoteRequestItemId}`} — ${item.quantity} un. — preço unitário`}
+                        {item.isUnavailable ? ' (temporariamente indisponível)' : ''}
+                      </label>
+                      <input
+                        id={`rf-item-${item.id}`}
+                        className="input resposta-form__mono"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={item.isUnavailable ? '' : form.itemPrices[item.id] ?? ''}
+                        onChange={(e) =>
+                          setForm({
+                            ...form,
+                            itemPrices: { ...form.itemPrices, [item.id]: e.target.value },
+                          })
+                        }
+                        disabled={item.isUnavailable}
+                      />
+                    </div>
+                  ))}
+                </div>
+                {editHasAltIncoterms && (
+                  <p className="resposta-dica">
+                    Só o preço do incoterm principal é editável aqui; trocar a moeda apaga os preços por incoterm alternativos.
+                  </p>
+                )}
+              </fieldset>
+            )}
             <div className="resposta-form__grupos">
               <fieldset className="resposta-form__grupo">
                 <legend>Custos</legend>
@@ -788,9 +1062,11 @@ export function RespostasTab({
 
           <div className="modal-actions">
             <button type="button" className="ghost-button" onClick={closeModal}>Cancelar</button>
-            <button type="submit" className="primary-button" disabled={submitting || createMut.isPending}>
+            <button type="submit" className="primary-button" disabled={formBusy}>
               <Icon name="check" size={16} strokeWidth={2} />
-              {submitting ? 'Cadastrando…' : 'Cadastrar resposta'}
+              {editTarget
+                ? submitting ? 'Salvando…' : 'Salvar alterações'
+                : submitting ? 'Cadastrando…' : 'Cadastrar resposta'}
             </button>
           </div>
         </form>
