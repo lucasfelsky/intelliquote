@@ -107,6 +107,25 @@ export interface QuoteResponsePayload {
   }[];
 }
 
+// Item no PUT /quote-responses/:id. Origem e DG nao vao no payload (o backend preserva);
+// item indisponivel segue `isUnavailable: true` sem preco/quantidade.
+export interface QuoteResponseUpdateItemPayload {
+  quoteRequestItemId: number;
+  isUnavailable?: boolean;
+  unitPrice?: number;
+  quantity?: number;
+  leadTimeDays?: number | null;
+  notes?: string | null;
+}
+
+// Edicao de proposta existente: nunca envia fornecedor, cotacao, vencedora nem preco-alvo.
+export type QuoteResponseUpdatePayload = Partial<
+  Omit<QuoteResponsePayload, 'quoteRequestId' | 'supplierId' | 'items' | 'targetPrice'>
+> & {
+  leadTimeDays?: number | null;
+  items?: QuoteResponseUpdateItemPayload[];
+};
+
 // Origem efetiva por item (informativa; nao entra em score nem landed cost).
 export interface ItemOrigin {
   quoteRequestItemId: number;
@@ -503,7 +522,7 @@ export async function createQuoteResponse(payload: QuoteResponsePayload): Promis
 
 export async function updateQuoteResponse(
   id: number,
-  payload: QuoteResponsePayload,
+  payload: QuoteResponseUpdatePayload,
 ): Promise<QuoteResponse> {
   const updated = await api.put<unknown>(`/v1/quote-responses/${id}`, { ...payload });
   return normalizeResponse(updated);

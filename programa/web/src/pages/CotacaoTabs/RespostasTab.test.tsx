@@ -34,6 +34,7 @@ vi.mock('@/services/quoteResponses', async (importOriginal) => {
   listQuoteResponses: vi.fn(),
   createQuoteResponse: vi.fn(),
   deleteQuoteResponse: vi.fn(),
+  updateQuoteResponse: vi.fn(),
   INCOTERMS: ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'],
   messageOf: (e: unknown) => String(e),
   };

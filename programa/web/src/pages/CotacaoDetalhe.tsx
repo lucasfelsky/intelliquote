@@ -48,6 +48,8 @@ interface QuoteRequest {
   createdAt: string;
   updatedAt: string;
   closedAt: string | null;
+  /** Data do envio da Ordem de Compra (qualquer caminho); null = ainda nao enviada. */
+  purchaseOrderSentAt: string | null;
   createdById: number | null;
   /** Veio de solicitacao de desenvolvimento do comercial (item novo). */
   isDevelopment?: boolean;
@@ -233,6 +235,7 @@ function normalize(qr: unknown): QuoteRequest {
       createdAt: String(obj.createdAt ?? ''),
       updatedAt: String(obj.updatedAt ?? ''),
       closedAt: (obj.closedAt as string | null) ?? null,
+      purchaseOrderSentAt: (obj.purchaseOrderSentAt as string | null) ?? null,
       createdById: typeof obj.createdById === 'number' ? obj.createdById : null,
       items,
       purchaseOrders: Array.isArray(obj.purchaseOrders) ? (obj.purchaseOrders as PurchaseOrder[]) : [],
@@ -1347,6 +1350,7 @@ export default function CotacaoDetalhe() {
               quoteRequestCurrency={qr.currency}
               productName={qr.productName}
               requestCode={qr.requestCode}
+              purchaseOrderSentAt={qr.purchaseOrderSentAt}
             />
           </section>
         </TabPanel>
