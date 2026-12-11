@@ -82,9 +82,9 @@ const dialogo = () => screen.getByRole('dialog', { name: 'Forecast em tela cheia
 const regiao = () => within(dialogo()).getByRole('region', { name: 'Grade do Forecast em tela cheia' });
 const anuncio = () => dialogo().querySelector('[aria-live="polite"]') as HTMLElement;
 const selecionadas = () => Array.from(dialogo().querySelectorAll<HTMLElement>('tbody tr.sel')).map((tr) => tr.getAttribute('data-linha'));
-// U = 1000 + indice; chegadas somam 600: estoque + chegadas = 1600 + indice (n = indice + 1)
+// U = 1000 + indice; chegadas (4 meses) somam 300: estoque + chegadas = 1300 + indice (n = indice + 1)
 const textoAnuncio = (n: number) =>
-  `Linha ${n} selecionada, PRODUTO ${n}: estoque + chegadas ${(1599 + n).toLocaleString('pt-BR')}, programações 35`;
+  `Linha ${n} selecionada, PRODUTO ${n}: estoque + chegadas ${(1299 + n).toLocaleString('pt-BR')}, programações 35`;
 
 // O anuncio aria-live e atrasado depois de trocas em sequencia (tecla segurada): `assentar` deixa passar o atraso.
 const assentar = () =>
@@ -114,7 +114,7 @@ describe('Tela cheia: linha selecionada e barrinha de somas', () => {
     expect(tr.nextElementSibling?.classList.contains('fc-resumo')).toBe(true);
     expect(dialogo().querySelectorAll('tr.fc-resumo')).toHaveLength(1);
     const numeros = Array.from(dialogo().querySelectorAll('tr.fc-resumo b')).map((b) => b.textContent);
-    expect(numeros).toEqual(['1.000', '600', '1.600', '35']);
+    expect(numeros).toEqual(['1.000', '300', '1.300', '35']);
     expect(anuncio().textContent).toBe(textoAnuncio(1));
     expect(anuncio().classList.contains('sr-only')).toBe(true);
     expect(dialogo().querySelector('.fctc__corpo')?.nextElementSibling).toBe(anuncio());
@@ -151,7 +151,7 @@ describe('Tela cheia: linha selecionada e barrinha de somas', () => {
 
   it('ArrowDown dentro da busca (input), de um textarea e de um select nao muda a selecao', () => {
     render(overlay(lista(3)));
-    const busca = within(dialogo()).getByRole('searchbox', { name: 'Buscar produto, código ou fonte' });
+    const busca = within(dialogo()).getByRole('searchbox', { name: 'Buscar produto, código, fonte ou grupo' });
     expect(fireEvent.keyDown(busca, { key: 'ArrowDown' })).toBe(true);
     const textarea = document.createElement('textarea');
     const lista2 = document.createElement('select');
@@ -322,12 +322,12 @@ describe('Tela cheia: linha selecionada e barrinha de somas', () => {
     const animate = vi.fn();
     protoElemento.animate = animate;
     render(overlay(lista(4)));
-    expect(Array.from(dialogo().querySelectorAll('tr.fc-resumo b')).map((b) => b.textContent)).toEqual(['1.000', '600', '1.600', '35']);
+    expect(Array.from(dialogo().querySelectorAll('tr.fc-resumo b')).map((b) => b.textContent)).toEqual(['1.000', '300', '1.300', '35']);
     fireEvent.keyDown(regiao(), { key: 'ArrowDown' });
     fireEvent.click(dialogo().querySelector<HTMLElement>('tbody tr.fc-row[data-linha="6"]')!.querySelectorAll('td')[4]!);
     await act(async () => {});
     expect(selecionadas()).toEqual(['6']);
-    expect(Array.from(dialogo().querySelectorAll('tr.fc-resumo b')).map((b) => b.textContent)).toEqual(['1.003', '600', '1.603', '35']);
+    expect(Array.from(dialogo().querySelectorAll('tr.fc-resumo b')).map((b) => b.textContent)).toEqual(['1.003', '300', '1.303', '35']);
     expect(animate).not.toHaveBeenCalled();
   });
 });

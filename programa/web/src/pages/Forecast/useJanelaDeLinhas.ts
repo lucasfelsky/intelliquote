@@ -277,7 +277,11 @@ export function useJanelaDeLinhas({ refRolagem, total, densidade, escala, chaves
       const topo = cabecalho + indice * passo;
       const base = topo + passo;
       if (topo < el.scrollTop + cabecalho) el.scrollTop = Math.max(0, topo - cabecalho);
-      else if (base > el.scrollTop + el.clientHeight) el.scrollTop = base - el.clientHeight + ESPACO_DA_BARRA_PX;
+      else if (base > el.scrollTop + el.clientHeight) {
+        // Com a linha de TOTAL (tfoot sticky) a area util perde a altura dela: a selecao nao pode parar atras do total.
+        const alturaDoTotal = el.querySelector('tfoot')?.getBoundingClientRect().height ?? 0;
+        el.scrollTop = base - el.clientHeight + ESPACO_DA_BARRA_PX + alturaDoTotal;
+      }
       calcularRef.current(false);
     },
     [refRolagem],

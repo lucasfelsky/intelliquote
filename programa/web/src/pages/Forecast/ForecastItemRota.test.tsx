@@ -226,7 +226,7 @@ describe('Forecast - rota /forecast/item/:linha', () => {
   it('clicar no item leva quinzena, filtro, busca e colunas ocultas para a URL da pagina', async () => {
     renderRota('/forecast?quinzena=7');
     await escolherStatus('Demanda ≤ 0 1');
-    fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: 'FONTE 2' } });
+    fireEvent.change(screen.getByLabelText('Buscar produto, código, fonte ou grupo'), { target: { value: 'FONTE 2' } });
     fireEvent.click(chaveDoFiltro('Colunas ocultas da planilha'));
     await waitFor(() => expect(itensDaGrade()).toEqual(['PRODUTO B']));
     fireEvent.click(screen.getByRole('link', { name: /PRODUTO B/ }));
@@ -238,7 +238,7 @@ describe('Forecast - rota /forecast/item/:linha', () => {
   it('F13-H: o item da grade e um link (<a href>) para a pagina do item, com quinzena, filtro, busca e ocultas; sem aria-pressed', async () => {
     renderRota('/forecast?quinzena=7');
     await escolherStatus('Demanda ≤ 0 1');
-    fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: 'FONTE 2' } });
+    fireEvent.change(screen.getByLabelText('Buscar produto, código, fonte ou grupo'), { target: { value: 'FONTE 2' } });
     fireEvent.click(chaveDoFiltro('Colunas ocultas da planilha'));
     await waitFor(() => expect(itensDaGrade()).toEqual(['PRODUTO B']));
     const link = screen.getByRole('link', { name: /PRODUTO B/ });
@@ -256,7 +256,7 @@ describe('Forecast - rota /forecast/item/:linha', () => {
     await screen.findByRole('link', { name: /PRODUTO A/ });
     // FZ2: relogio falso so depois de a grade carregar (react-query usa timers reais); o debounce passa a ser exato, sem depender de tempo de parede.
     vi.useFakeTimers();
-    fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: 'FONTE 2' } });
+    fireEvent.change(screen.getByLabelText('Buscar produto, código, fonte ou grupo'), { target: { value: 'FONTE 2' } });
     expect(itensDaGrade()).toEqual(['PRODUTO B']);
     expect(query().get('busca')).toBeNull();
     const href = screen.getByRole('link', { name: /PRODUTO B/ }).getAttribute('href') ?? '';
@@ -269,7 +269,7 @@ describe('Forecast - rota /forecast/item/:linha', () => {
       vi.advanceTimersByTime(1);
     });
     expect(query().get('busca')).toBe('FONTE 2');
-    fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: '' } });
+    fireEvent.change(screen.getByLabelText('Buscar produto, código, fonte ou grupo'), { target: { value: '' } });
     expect(itensDaGrade()).toHaveLength(3);
     expect(screen.getByRole('link', { name: /PRODUTO A/ }).getAttribute('href')).toBe('/forecast/item/3?quinzena=7');
   });
@@ -293,7 +293,7 @@ describe('Forecast - rota /forecast/item/:linha', () => {
   it('a aba Painel volta com a mesma quinzena, filtro, busca e colunas ocultas', async () => {
     renderRota('/forecast?quinzena=7');
     await escolherStatus('Demanda ≤ 0 1');
-    fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: 'FONTE 2' } });
+    fireEvent.change(screen.getByLabelText('Buscar produto, código, fonte ou grupo'), { target: { value: 'FONTE 2' } });
     fireEvent.click(chaveDoFiltro('Colunas ocultas da planilha'));
     fireEvent.click(screen.getByRole('link', { name: /PRODUTO B/ }));
     await memoria();
@@ -303,7 +303,7 @@ describe('Forecast - rota /forecast/item/:linha', () => {
     expect(local().startsWith('/forecast?')).toBe(true);
     expect((screen.getByLabelText('Quinzena') as HTMLSelectElement).value).toBe('7');
     expect(statusDoFiltro('Demanda ≤ 0 1').checked).toBe(true);
-    expect((screen.getByLabelText('Buscar produto, código ou fonte') as HTMLInputElement).value).toBe('FONTE 2');
+    expect((screen.getByLabelText('Buscar produto, código, fonte ou grupo') as HTMLInputElement).value).toBe('FONTE 2');
     expect(chaveDoFiltro('Colunas ocultas da planilha').getAttribute('aria-checked')).toBe('true');
     expect(itensDaGrade()).toEqual(['PRODUTO B']);
   });
@@ -391,7 +391,7 @@ describe('Forecast - filtro, busca e colunas ocultas na URL do painel', () => {
     renderRota('/forecast?quinzena=7&filtro=demanda&busca=produto&ocultas=1');
     await screen.findByRole('table');
     expect(statusDoFiltro('Demanda ≤ 0 1').checked).toBe(true);
-    expect((screen.getByLabelText('Buscar produto, código ou fonte') as HTMLInputElement).value).toBe('produto');
+    expect((screen.getByLabelText('Buscar produto, código, fonte ou grupo') as HTMLInputElement).value).toBe('produto');
     expect(chaveDoFiltro('Colunas ocultas da planilha').getAttribute('aria-checked')).toBe('true');
     expect(screen.getByRole('columnheader', { name: 'EMB.1–7' })).toBeTruthy();
     expect(itensDaGrade()).toEqual(['PRODUTO B']);
@@ -416,7 +416,7 @@ describe('Forecast - filtro, busca e colunas ocultas na URL do painel', () => {
 
   it('a busca digitada chega na URL depois de uma pausa de 300 ms e limpar remove o parametro', async () => {
     renderRota('/forecast?quinzena=7');
-    const campo = await screen.findByLabelText('Buscar produto, código ou fonte');
+    const campo = await screen.findByLabelText('Buscar produto, código, fonte ou grupo');
     vi.useFakeTimers();
     fireEvent.change(campo, { target: { value: 'produto c' } });
     expect(itensDaGrade()).toEqual(['PRODUTO C']);
@@ -438,7 +438,7 @@ describe('Forecast - filtro, busca e colunas ocultas na URL do painel', () => {
 
   it('digitar de novo antes dos 300 ms reinicia a pausa: so a ultima busca vai para a URL', async () => {
     renderRota('/forecast?quinzena=7');
-    const campo = await screen.findByLabelText('Buscar produto, código ou fonte');
+    const campo = await screen.findByLabelText('Buscar produto, código, fonte ou grupo');
     vi.useFakeTimers();
     fireEvent.change(campo, { target: { value: 'pro' } });
     act(() => {
@@ -460,7 +460,7 @@ describe('Forecast - filtro, busca e colunas ocultas na URL do painel', () => {
     await screen.findByRole('table');
     fireEvent.change(screen.getByLabelText('Quinzena'), { target: { value: '8' } });
     await waitFor(() => expect(local()).toBe('/forecast?quinzena=8'));
-    expect(((await screen.findByLabelText('Buscar produto, código ou fonte')) as HTMLInputElement).value).toBe('');
+    expect(((await screen.findByLabelText('Buscar produto, código, fonte ou grupo')) as HTMLInputElement).value).toBe('');
     expect(screen.getByRole('table', { name: /quinzena 11-1/ })).toBeTruthy();
     expect(chaveDoFiltro('Colunas ocultas da planilha').getAttribute('aria-checked')).toBe('false');
   });

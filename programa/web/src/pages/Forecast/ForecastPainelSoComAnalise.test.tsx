@@ -198,7 +198,7 @@ describe('Painel - filtro "Só com análise forecast"', () => {
     expect(screen.getByText('1 de 3 produtos')).toBeTruthy();
     fireEvent.click(statusDoFiltro('Todos 3'));
     // busca "FONTE 1" casa A e C; só A tem análise
-    fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: 'FONTE 1' } });
+    fireEvent.change(screen.getByLabelText('Buscar produto, código, fonte ou grupo'), { target: { value: 'FONTE 1' } });
     await waitFor(() => expect(itensDaGrade()).toEqual(['PRODUTO A']));
     expect(screen.getByText('1 de 3 produtos')).toBeTruthy();
     expect(chaveDoFiltro('Só com análise forecast 2')).toBeTruthy();

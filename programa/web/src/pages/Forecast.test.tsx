@@ -398,7 +398,7 @@ describe('Forecast', () => {
     mockApi({ 7: detalhe() });
     renderPage();
     await screen.findByText('Cálculo idêntico ao da planilha');
-    const busca = screen.getByLabelText('Buscar produto, código ou fonte');
+    const busca = screen.getByLabelText('Buscar produto, código, fonte ou grupo');
     fireEvent.change(busca, { target: { value: 'c0004' } });
     await waitFor(() => expect(nomesDosItens()).toEqual(['PRODUTO C']));
     fireEvent.change(busca, { target: { value: 'fonte 1' } });

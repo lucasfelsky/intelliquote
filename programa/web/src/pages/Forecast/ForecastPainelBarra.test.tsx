@@ -263,7 +263,7 @@ describe('Painel - busca vira lupa em largura estreita', () => {
   it('larga: campo de busca visivel, sem lupa', async () => {
     consultaEstreita(false);
     renderPage();
-    expect(await screen.findByRole('searchbox', { name: 'Buscar produto, código ou fonte' })).toBeTruthy();
+    expect(await screen.findByRole('searchbox', { name: 'Buscar produto, código, fonte ou grupo' })).toBeTruthy();
     expect(screen.queryByTestId('fc-busca-lupa')).toBeNull();
   });
 
@@ -271,12 +271,12 @@ describe('Painel - busca vira lupa em largura estreita', () => {
     consultaEstreita(true);
     renderPage();
     const lupa = await screen.findByTestId('fc-busca-lupa');
-    expect(lupa.getAttribute('aria-label')).toBe('Buscar produto, código ou fonte');
+    expect(lupa.getAttribute('aria-label')).toBe('Buscar produto, código, fonte ou grupo');
     expect(lupa.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('searchbox')).toBeNull();
 
     fireEvent.click(lupa);
-    const campo = await screen.findByRole('searchbox', { name: 'Buscar produto, código ou fonte' });
+    const campo = await screen.findByRole('searchbox', { name: 'Buscar produto, código, fonte ou grupo' });
     expect(lupa.getAttribute('aria-expanded')).toBe('true');
     expect(lupa.getAttribute('aria-controls')).toBe(campo.id);
     expect(document.activeElement).toBe(campo);
