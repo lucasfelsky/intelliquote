@@ -16874,7 +16874,52 @@ i.fc-status--preco { background: var(--info); }
   to { transform: translateY(-2px) scale(1); box-shadow: var(--shadow); outline-color: var(--border-strong); background-color: var(--surface); }
 }
 
+/* linha selecionada + barrinha de somas (Estoque + chegadas | Programacoes): fundo OPACO (N e ITENS sao sticky com `background: inherit`), so troca de cor
+   e linhas internas (sem mudar espessura de borda: nada de relayout); a barra e uma `tr` extra logo abaixo, cuja `tr` vizinha oculta mantem a zebra
+   (`nth-child(even)`) das linhas de baixo. Nada anima altura: so o conteudo da barra entra por `@keyframes` (opacity + translateY). */
+.fc-pagina .fctc .fc-grid tr.fc-row.sel { background: color-mix(in srgb, var(--primary-700) 20%, var(--surface)); scroll-margin-bottom: 44px; }
+:root[data-theme="dark"] .fc-pagina .fctc .fc-grid tr.fc-row.sel { background: color-mix(in srgb, var(--primary-700) 16%, var(--surface)); }
+.fc-pagina .fctc .fc-grid tr.fc-row.sel > td { border-bottom-color: transparent; }
+.fc-pagina .fctc .fc-grid tr.fc-row.sel > td:not(.fc-fixa--item) { box-shadow: inset 0 1px 0 var(--primary-700); }
+.fc-pagina .fctc .fc-grid tr.fc-row.sel > td.fc-fixa--n { box-shadow: inset 4px 0 0 var(--primary-700), inset 0 1px 0 var(--primary-700); }
+/* `acima-media` NAO entra aqui: mantem o ambar (sinal "acima da media" e contraste AA do texto de aviso sobre o fundo da `.sel`). */
+.fc-pagina .fctc .fc-grid tr.fc-row.sel > td.fc-cell--seg:not(.fc-cell--diverge) { background: transparent; }
+.fc-pagina .fctc .fc-grid tr.fc-row { cursor: pointer; }
+.fc-pagina .fctc .fc-grid tr.fc-resumo > td {
+  height: auto; padding: 0; text-align: left; border-bottom: 1px solid var(--primary-700); box-shadow: inset 4px 0 0 var(--primary-700);
+  background: color-mix(in srgb, var(--primary-700) 20%, var(--surface));
+}
+:root[data-theme="dark"] .fc-pagina .fctc .fc-grid tr.fc-resumo > td { background: color-mix(in srgb, var(--primary-700) 16%, var(--surface)); }
+.fc-pagina .fctc .fc-grid tr.fc-resumo-par { display: none; }
+.fc-pagina .fctc .fc-grid .fc-resumo__conteudo {
+  display: flex; align-items: center; gap: 6px 7px; box-sizing: border-box; width: max-content; max-width: 100%; padding: 5px 12px 6px 34px;
+  font-size: 12px; font-weight: 600; color: var(--ink-soft); white-space: nowrap;
+  will-change: opacity, transform; animation: fctc-resumo 0.38s cubic-bezier(0.2, 0.9, 0.25, 1) both;
+}
+.fc-pagina .fctc .fc-grid .fctc-anim .fc-resumo__conteudo { animation-delay: 0.6s; }
+.fc-pagina .fctc .fc-grid .fc-resumo__canto { flex: none; width: 12px; height: 12px; margin: -7px 3px 0 0; border-bottom: 2px solid var(--primary-700); border-left: 2px solid var(--primary-700); border-bottom-left-radius: 7px; opacity: 0.85; }
+/* sombra do chip: o mock usa um fio de 1 px com preto a 4% (cor literal, proibida aqui); `--hover-tint` e o mesmo preto a 4% no claro (branco a 5% no escuro) */
+.fc-pagina .fctc .fc-grid .fc-resumo__chip {
+  display: inline-flex; align-items: center; gap: 6px; box-sizing: border-box; height: 24px; padding: 0 11px 0 8px;
+  border: 1px solid var(--border-strong); border-radius: 999px; background: var(--surface); box-shadow: 0 1px 0 var(--hover-tint);
+  color: var(--ink-soft); font-size: 12px; font-weight: 600; white-space: nowrap;
+}
+.fc-pagina .fctc .fc-grid .fc-resumo__chip svg { flex: none; width: 14px; height: 14px; opacity: 0.75; }
+.fc-pagina .fctc .fc-grid .fc-resumo__chip b { min-width: 1ch; color: var(--ink); font-size: 13px; font-weight: 800; font-variant-numeric: tabular-nums; }
+.fc-pagina .fctc .fc-grid .fc-resumo__chip--soma { height: 26px; padding-right: 13px; border-color: var(--primary-700); background: var(--primary-700); box-shadow: none; color: var(--surface); }
+.fc-pagina .fctc .fc-grid .fc-resumo__chip--soma b { color: var(--surface); font-size: 14px; }
+.fc-pagina .fctc .fc-grid .fc-resumo__chip--soma svg { opacity: 0.9; }
+.fc-pagina .fctc .fc-grid .fc-resumo__chip--prog { border-color: var(--tone-warning-border-strong); background: var(--tone-warning-bg-soft); box-shadow: none; color: var(--tone-warning-fg-strong); }
+.fc-pagina .fctc .fc-grid .fc-resumo__chip--prog b { color: var(--tone-warning-fg-strong); }
+.fc-pagina .fctc .fc-grid .fc-resumo__op {
+  display: inline-grid; place-items: center; flex: none; box-sizing: border-box; width: 18px; height: 18px; border: 1px solid var(--border-strong); border-radius: 999px;
+  background: var(--surface); color: var(--ink-soft); font-size: 12px; font-weight: 800; line-height: 1;
+}
+.fc-pagina .fctc .fc-grid .fc-resumo__sep { flex: none; width: 1px; height: 16px; margin: 0 5px; background: var(--border-strong); }
+@keyframes fctc-resumo { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+
 @media (prefers-reduced-motion: reduce) {
+  .fc-pagina .fctc .fc-grid .fc-resumo__conteudo { animation: none; will-change: auto; }
   .fctc, .fctc .fctc__topo, .fctc .fctc__rodape, .fctc .fc-faixas th, .fctc-anim .fctc-linha, .fctc-abrir, .fctc__sair,
   .fc-pagina .fctc .fc-filtro, .fc-pagina .fctc .fc-chave { animation: none; transition: none; }
   .fctc-pilula { display: none; }

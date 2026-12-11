@@ -1,4 +1,4 @@
-import { memo, useCallback, useMemo, useRef, type CSSProperties, type MutableRefObject, type ReactNode, type Ref } from 'react';
+import { memo, useCallback, useMemo, useRef, type CSSProperties, type MouseEvent, type MutableRefObject, type ReactNode, type Ref } from 'react';
 import { Link } from 'react-router-dom';
 import type { ForecastDivergencia, ForecastLinha, ForecastStatus } from '@/services/forecast';
 import type { StatusDoPainel } from './forecastTrackingRegras';
@@ -6,6 +6,8 @@ import { descreverDivergencia, GRUPOS, motivoSemSugestao, seloPendenteTexto, STA
 import { Icon } from '@/components/icons';
 import { semVendaHa6Meses } from './forecastSemVenda';
 import { LARGURA_N_COMPACTA, larguraItemCompacta, LINHAS_ANIMADAS } from './forecastTelaCheia';
+import ForecastResumoLinha from './ForecastResumoLinha';
+import { useDeslizarSelecao } from './useDeslizarSelecao';
 import { ESTILO_SCROLL_JANELADO, useJanelaDeLinhas } from './useJanelaDeLinhas';
 
 /** `normal` = a grade da pagina; `compacta` = a da tela cheia (fonte menor, colunas estreitas, sem a fonte no subtitulo do item). */
@@ -30,9 +32,11 @@ interface RowProps {
   densidade: DensidadeDaGrade;
   /** Indice ABSOLUTO da linha na lista (a cascata de entrada da grade compacta e o `aria-rowindex` dependem dele, nao da posicao na janela). */
   ordem: number;
+  /** Tela cheia: a linha selecionada (`sel` + `aria-current`). Boolean por linha: trocar a selecao re-renderiza so 2 `Row`. */
+  selecionada: boolean;
 }
 
-const Row = memo(function Row({ linha, colunas, inicios, divergencias, buscaDoItem, statusClasse, statusRotulo, densidade, ordem }: RowProps) {
+const Row = memo(function Row({ linha, colunas, inicios, divergencias, buscaDoItem, statusClasse, statusRotulo, densidade, ordem, selecionada }: RowProps) {
   const compacta = densidade === 'compacta';
   // FZ4: linha sem cadastro nao tem produto/fonte: "Cotacao nao enviada" sugeriria uma acao impossivel, entao o status some (o selo explica).
   // Na grade compacta a fonte ja tem a sua coluna: o subtitulo traz so o status.
@@ -42,9 +46,10 @@ const Row = memo(function Row({ linha, colunas, inicios, divergencias, buscaDoIt
   return (
     // So as primeiras linhas (as que cabem na janela) entram em cascata; as demais nao animam (centenas de camadas animadas travavam a abertura).
     <tr
-      className={animada ? 'fc-row fctc-linha' : 'fc-row'}
+      className={`${animada ? 'fc-row fctc-linha' : 'fc-row'}${selecionada ? ' sel' : ''}`}
       style={animada ? ({ '--k': Math.min(ordem, 22) } as CSSProperties) : undefined}
       aria-rowindex={ordem + 3}
+      aria-current={selecionada ? 'true' : undefined}
       data-linha={linha.linha}
     >
       <td className="fc-cell fc-fixa fc-fixa--n">{compacta ? <span className="fctc-cel">{linha.n ?? ''}</span> : (linha.n ?? '')}</td>
@@ -111,6 +116,20 @@ const Row = memo(function Row({ linha, colunas, inicios, divergencias, buscaDoIt
   );
 });
 
+/** Tela cheia: linha selecionada com a barrinha de somas logo abaixo. Ausente (tela normal) = grade sem nenhuma marca de selecao. */
+export interface SelecaoDaGrade {
+  /** `linha.linha` da selecionada (ja validada pelo overlay); nulo = nenhuma. */
+  linha: number | null;
+  /** Incrementa so por acao do usuario: so ai ha deslize e rolagem. */
+  seq: number;
+  /** Seta: rola ate a selecao ficar a vista. */
+  rolar: boolean;
+  /** Movimento permitido: liga o deslize e a contagem dos numeros. */
+  animar: boolean;
+  rotulos: { chegadas: string[]; programacoes: string[] };
+  onSelecionar: (linha: number) => void;
+}
+
 interface Props {
   colunas: ColunaPainel[];
   linhas: ForecastLinha[];
@@ -136,6 +155,8 @@ interface Props {
   animarLinhas?: boolean;
   /** Retorno da pagina do item (so ao montar): `linha.linha` que recebe rolagem e foco. Nulo/ausente = nenhuma. */
   focarLinha?: number | null;
+  /** Tela cheia: linha selecionada, barrinha de somas e clique que seleciona. */
+  selecao?: SelecaoDaGrade;
 }
 
 export default function ForecastGrid({
@@ -154,6 +175,7 @@ export default function ForecastGrid({
   refRolagem,
   animarLinhas = false,
   focarLinha = null,
+  selecao,
 }: Props) {
   const compacta = densidade === 'compacta';
   // Janela virtual: so as linhas perto da area visivel existem no DOM (as demais viram `<tr>` espacadoras). Sem medida, tudo montado.
@@ -168,6 +190,33 @@ export default function ForecastGrid({
   );
   const chaves = useMemo(() => linhas.map((l) => l.linha), [linhas]);
   const janela = useJanelaDeLinhas({ refRolagem: rolagem, total: linhas.length, densidade, escala, chaves, focarLinha });
+  const linhaSelecionada = selecao?.linha ?? null;
+  const indiceSelecionada = useMemo(
+    () => (linhaSelecionada === null ? -1 : chaves.indexOf(linhaSelecionada)),
+    [chaves, linhaSelecionada],
+  );
+  useDeslizarSelecao({
+    refRolagem: rolagem,
+    linhaSelecionada,
+    indice: indiceSelecionada,
+    seq: selecao?.seq ?? 0,
+    rolar: selecao?.rolar ?? false,
+    animar: selecao?.animar ?? false,
+    rolarAteIndice: janela.rolarAteIndice,
+  });
+  const aoSelecionar = selecao?.onSelecionar;
+  // Clique delegado (so com `selecao`): sem preventDefault/stopPropagation, o link do ITENS e as celulas editaveis seguem como sempre.
+  const aoClicarNaLinha = useCallback(
+    (e: MouseEvent<HTMLTableSectionElement>) => {
+      if (!aoSelecionar) return;
+      const alvo = e.target as Element | null;
+      const dado = alvo?.closest?.('tr.fc-row')?.getAttribute('data-linha');
+      if (dado === null || dado === undefined) return;
+      const linha = Number(dado);
+      if (Number.isFinite(linha) && linha !== linhaSelecionada) aoSelecionar(linha);
+    },
+    [aoSelecionar, linhaSelecionada],
+  );
   // Colunas vizinhas do mesmo grupo viram uma faixa so no cabecalho.
   const faixas = useMemo(() => {
     const lista: Array<{ grupo: GrupoId; span: number }> = [];
@@ -245,7 +294,7 @@ export default function ForecastGrid({
           ))}
         </tr>
       </thead>
-      <tbody className={compacta && animarLinhas ? 'fctc-anim' : undefined}>
+      <tbody className={compacta && animarLinhas ? 'fctc-anim' : undefined} onClick={selecao ? aoClicarNaLinha : undefined}>
         {linhas.length === 0 ? (
           <tr>
             <td className="fc-vazio" colSpan={colunas.length + 2}>
@@ -279,8 +328,20 @@ export default function ForecastGrid({
                   statusRotulo={status?.rotulo ?? STATUS_ROTULO[linha.status]}
                   densidade={densidade}
                   ordem={ordem}
+                  selecionada={selecao !== undefined && linha.linha === linhaSelecionada}
                 />,
               );
+              if (selecao && linha.linha === linhaSelecionada) {
+                montadas.push(
+                  <ForecastResumoLinha
+                    key={`resumo-${linha.linha}`}
+                    linha={linha}
+                    colSpan={colunas.length + 2}
+                    rotulos={selecao.rotulos}
+                    contar={selecao.animar}
+                  />,
+                );
+              }
             }
             return montadas;
           })

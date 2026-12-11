@@ -7,8 +7,15 @@ import {
   larguraItemCompacta,
   larguraMinimaDaGrade,
   mostraEscala,
+  numeroDoResumo,
+  proximaSelecao,
+  resumoDaLinha,
   rotulosCompactos,
+  rotulosDoResumo,
+  selecaoValida,
   textoDaEscala,
+  textoDoAnuncio,
+  tituloPorMes,
 } from './forecastTelaCheia';
 
 // Dados 100% sinteticos. Rotulos reais do app: so o numero do mes ('MM'; o atual com ' (ATUAL)').
@@ -144,5 +151,93 @@ describe('escala', () => {
     expect(mostraEscala(0.996)).toBe(false);
     expect(mostraEscala(0.99)).toBe(true);
     expect(mostraEscala(1)).toBe(false);
+  });
+});
+
+
+describe('resumo da linha selecionada (barrinha de somas)', () => {
+  // Fixture 100% sintetica.
+  const sintetica = { U: 1000, chegadas: [100, 0, 200, 0, 300], programacoes: [10, 20, 0, 5] };
+
+  it('resumoDaLinha: estoque, chegadas (V..Z), estoque + chegadas e programacoes (AC..AF)', () => {
+    const r = resumoDaLinha(sintetica);
+    expect(r.estoque).toBe(1000);
+    expect(r.chegadasPorMes).toEqual([100, 0, 200, 0, 300]);
+    expect(r.chegadas).toBe(600);
+    expect(r.estoqueMaisChegadas).toBe(1600);
+    expect(r.programacoesPorMes).toEqual([10, 20, 0, 5]);
+    expect(r.programacoes).toBe(35);
+    expect(numeroDoResumo(r.estoqueMaisChegadas)).toBe('1.600');
+    expect(numeroDoResumo(r.programacoes)).toBe('35');
+  });
+
+  it('resumoDaLinha: arrays curtos, NaN e posicoes alem das 5 e 4 primeiras', () => {
+    const curta = resumoDaLinha({ U: 10, chegadas: [1, 2], programacoes: [] });
+    expect(curta.chegadasPorMes).toEqual([1, 2, 0, 0, 0]);
+    expect(curta.chegadas).toBe(3);
+    expect(curta.programacoesPorMes).toEqual([0, 0, 0, 0]);
+    expect(curta.programacoes).toBe(0);
+    const ruim = resumoDaLinha({ U: Number.NaN, chegadas: [Number.NaN, 5, Infinity, 1, 1], programacoes: [Number.NaN, 2, 2, 2] });
+    expect(ruim.estoque).toBe(0);
+    expect(ruim.chegadas).toBe(7);
+    expect(ruim.programacoes).toBe(6);
+    const longa = resumoDaLinha({ U: 0, chegadas: [1, 1, 1, 1, 1, 99, 99], programacoes: [1, 1, 1, 1, 99] });
+    expect(longa.chegadas).toBe(5);
+    expect(longa.programacoes).toBe(4);
+  });
+
+  it('numeroDoResumo: pt-BR sem casas, 0 vira "0", negativo arredonda', () => {
+    expect(numeroDoResumo(0)).toBe('0');
+    expect(numeroDoResumo(-0.2)).toBe('0');
+    expect(numeroDoResumo(1234567)).toBe('1.234.567');
+    expect(numeroDoResumo(-1234.6)).toBe('-1.235');
+    expect(numeroDoResumo(999.5)).toBe('1.000');
+  });
+
+  it('rotulosDoResumo: chegadas out/26..fev/27 e programacoes out/26..jan/27 para 2026-10-15; data invalida devolve a letra', () => {
+    const r = rotulosDoResumo('2026-10-15');
+    expect(r.chegadas).toEqual(['out/26', 'nov/26', 'dez/26', 'jan/27', 'fev/27']);
+    expect(r.programacoes).toEqual(['out/26', 'nov/26', 'dez/26', 'jan/27']);
+    const invalida = rotulosDoResumo('nao-e-data');
+    expect(invalida.chegadas).toEqual(['V', 'W', 'X', 'Y', 'Z']);
+    expect(invalida.programacoes).toEqual(['AC', 'AD', 'AE', 'AF']);
+  });
+
+  it('tituloPorMes: "mes: valor" separados por " · "', () => {
+    const r = rotulosDoResumo('2026-10-15');
+    expect(tituloPorMes([1600, 0, 5, 0, 0], r.chegadas)).toBe('out/26: 1.600 · nov/26: 0 · dez/26: 5 · jan/27: 0 · fev/27: 0');
+    expect(tituloPorMes([35], ['ago/26'])).toBe('ago/26: 35');
+  });
+
+  it('selecaoValida: a atual se existe; senao a 1a; lista vazia = null', () => {
+    const lista = [{ linha: 7 }, { linha: 9 }, { linha: 11 }];
+    expect(selecaoValida(lista, 9)).toBe(9);
+    expect(selecaoValida(lista, null)).toBe(7);
+    expect(selecaoValida(lista, 99)).toBe(7);
+    expect(selecaoValida([], 9)).toBeNull();
+    expect(selecaoValida([], null)).toBeNull();
+  });
+
+  it('proximaSelecao: desce e sobe, limita nas pontas, atual fora da lista vai a 1a, lista vazia = null', () => {
+    const lista = [{ linha: 7 }, { linha: 9 }, { linha: 11 }];
+    expect(proximaSelecao(lista, 7, 1)).toBe(9);
+    expect(proximaSelecao(lista, 9, 1)).toBe(11);
+    expect(proximaSelecao(lista, 11, 1)).toBe(11);
+    expect(proximaSelecao(lista, 11, -1)).toBe(9);
+    expect(proximaSelecao(lista, 7, -1)).toBe(7);
+    expect(proximaSelecao(lista, 99, 1)).toBe(7);
+    expect(proximaSelecao(lista, null, -1)).toBe(7);
+    expect(proximaSelecao([], 7, 1)).toBeNull();
+  });
+
+  it('textoDoAnuncio: usa o Nº da linha; sem Nº usa a posicao', () => {
+    const r = resumoDaLinha(sintetica);
+    expect(textoDoAnuncio({ n: 3, item: 'PRODUTO SINTETICO' }, 1, r)).toBe(
+      'Linha 3 selecionada, PRODUTO SINTETICO: estoque + chegadas 1.600, programações 35',
+    );
+    expect(textoDoAnuncio({ n: null, item: 'PRODUTO SINTETICO' }, 4, r)).toBe(
+      'Linha 4 selecionada, PRODUTO SINTETICO: estoque + chegadas 1.600, programações 35',
+    );
+    expect(textoDoAnuncio({ item: 'PRODUTO SINTETICO' }, 2, r)).toContain('Linha 2 selecionada');
   });
 });

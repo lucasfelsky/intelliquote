@@ -7,6 +7,7 @@ import ForecastGrid, { type DivergenciasPorCelula } from './ForecastGrid';
 import { FILTROS, STATUS_ORDEM, STATUS_ROTULO, type ColunaPainel, type FiltroId } from './forecastPainel';
 import type { StatusDoPainel } from './forecastTrackingRegras';
 import {
+  ATRASO_ANUNCIO_MS,
   ATRASO_PILULA_MS,
   colunasCompactas,
   CONSULTA_TELA_LARGA,
@@ -17,7 +18,12 @@ import {
   larguraItemCompacta,
   larguraMinimaDaGrade,
   mostraEscala,
+  proximaSelecao,
+  resumoDaLinha,
+  rotulosDoResumo,
+  selecaoValida,
   textoDaEscala,
+  textoDoAnuncio,
 } from './forecastTelaCheia';
 import { useMediaQuery } from './useMediaQuery';
 import { useMontagemEmLotes } from './useMontagemEmLotes';
@@ -275,6 +281,37 @@ export default function ForecastTelaCheia({
   // ---------- montagem em lotes: com o circulo animando, so as primeiras linhas existem; o resto entra por quadro depois do onfinish ----------
   const linhasMontadas = useMontagemEmLotes(linhas, !reduzir && sabeAnimar, estado !== 'aberta');
 
+  // ---------- linha selecionada: a 1a visivel ao abrir; sai do filtro/busca = volta para a 1a visivel (derivado no render, sem efeito) ----------
+  // `seq` so cresce por acao do usuario (clique ou seta): so entao a grade desliza e rola.
+  const [escolha, setEscolha] = useState<{ linha: number | null; seq: number; rolar: boolean }>({ linha: null, seq: 0, rolar: false });
+  const selecionada = selecaoValida(linhas, escolha.linha);
+  // A escolha vira a efetiva quando a lista a esconde (filtro/busca): ao limpar o filtro a selecao FICA na que assumiu, nao volta para a antiga.
+  // Sem `seq`: filtro nunca anima nem rola por clique/seta (mesmo padrao derivado no render de `useMontagemEmLotes`).
+  if (escolha.linha !== null && escolha.linha !== selecionada) setEscolha((a) => ({ ...a, linha: selecionada }));
+  const rotulosResumo = useMemo(() => rotulosDoResumo(detail.baseDate), [detail.baseDate]);
+  const aoSelecionar = useCallback((linha: number) => setEscolha((a) => ({ linha, seq: a.seq + 1, rolar: false })), []);
+  const anuncio = useMemo(() => {
+    if (selecionada === null) return '';
+    const posicao = linhas.findIndex((l) => l.linha === selecionada);
+    const alvo = linhas[posicao];
+    return alvo ? textoDoAnuncio(alvo, posicao + 1, resumoDaLinha(alvo)) : '';
+  }, [linhas, selecionada]);
+  // Tecla segurada troca a selecao dezenas de vezes por segundo: o leitor de tela so recebe o texto ATRASO_ANUNCIO_MS depois da ultima troca;
+  // a troca isolada (sem outra nos ultimos ATRASO_ANUNCIO_MS) e anunciada na hora.
+  const [anunciado, setAnunciado] = useState(anuncio);
+  const ultimaTroca = useRef<number | null>(null);
+  useEffect(() => {
+    const agora = Date.now();
+    const desde = ultimaTroca.current === null ? Infinity : agora - ultimaTroca.current;
+    ultimaTroca.current = agora;
+    if (desde >= ATRASO_ANUNCIO_MS) {
+      setAnunciado(anuncio);
+      return undefined;
+    }
+    const t = window.setTimeout(() => setAnunciado(anuncio), ATRASO_ANUNCIO_MS);
+    return () => window.clearTimeout(t);
+  }, [anuncio]);
+
   // ---------- pilula "Todas as N colunas na tela" ----------
   const [pilula, setPilula] = useState(false);
   useEffect(() => {
@@ -299,6 +336,15 @@ export default function ForecastTelaCheia({
       if (e.defaultPrevented || el.querySelector('[aria-expanded="true"]')) return;
       e.preventDefault();
       fechar();
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      // Setas movem a selecao, salvo em campo de texto/lista (cursor, valor) ou com balao/menu aberto, ou com modificador.
+      if (e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || el.querySelector('[aria-expanded="true"]')) return;
+      if ((e.target as Element).closest?.('input, textarea, select, [contenteditable="true"]')) return;
+      e.preventDefault();
+      const proxima = proximaSelecao(linhasMontadas, selecionada, e.key === 'ArrowDown' ? 1 : -1);
+      if (proxima !== null && proxima !== selecionada) setEscolha((a) => ({ linha: proxima, seq: a.seq + 1, rolar: true }));
       return;
     }
     if (e.key !== 'Tab') return;
@@ -386,8 +432,19 @@ export default function ForecastTelaCheia({
           larguraItem={larguraItemCompacta(largo)}
           refRolagem={rolagem}
           animarLinhas={cascata === 'on'}
+          selecao={{
+            linha: selecionada,
+            seq: escolha.seq,
+            rolar: escolha.rolar,
+            animar: !reduzir && sabeAnimar,
+            rotulos: rotulosResumo,
+            onSelecionar: aoSelecionar,
+          }}
         />
       </div>
+      <p className="sr-only" aria-live="polite">
+        {anunciado}
+      </p>
       <div className="fctc__rodape">
         {STATUS_ORDEM.map((s) => (
           <span key={s}>
