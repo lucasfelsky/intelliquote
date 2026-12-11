@@ -7,14 +7,17 @@ import {
   QUOTE_ACTION_LABEL,
   QUOTE_STATUS_LABEL,
   QUOTE_TRANSITIONS,
+  effectiveQuantityKg,
   formatQuoteRef,
   parsePricePerKg,
+  storedQuantityKg,
   type IndentQuoteAction,
   type IndentQuoteStatusName,
 } from '../utils/indentQuote';
 import { dateKeyToDbDate, dbDateToKey, todayKeyInSaoPaulo } from '../utils/supplierDocumentDates';
 import type {
   IndentQuoteFreeItemInput,
+  IndentQuoteItemsUpdateInput,
   IndentQuoteMarkSentInput,
   IndentQuoteResponseInput,
 } from '../validators/indentQuote';
@@ -235,6 +238,225 @@ export class IndentQuoteWorkflowService {
     });
   }
 
+  // Edicao de itens da REVISAO (R2+, RASCUNHO), POR COTACAO: recebe a lista desejada completa e aplica o diff numa unica transacao.
+  // Nunca altera IndentRequestItem existente, a R1 nem as cotacoes de outros fornecedores: a quantidade nova vive em IndentQuoteItem.
+  // Remover = apagar a linha da R2; item novo cria o IndentRequestItem (como addFreeItem) e a linha da R2. Sem mudanca = sem escrita.
+  static async updateItems(id: number, input: IndentQuoteItemsUpdateInput, user: IndentActor, role: string) {
+    return run(role, async (tx, canWrite) => {
+      const locked = await lockIndentQuote(tx, id);
+      assertActionAllowed('items', locked);
+      const { quote } = locked;
+      const ref = refOf(quote);
+
+      if (quote.revision === 1) {
+        throw new HttpError(409, 'A edição de itens vale só para revisões. Na cotação original, use "Adicionar item livre".');
+      }
+
+      const existingIds = Array.from(
+        new Set(input.items.flatMap((entry) => (entry.requestItemId !== undefined ? [entry.requestItemId] : []))),
+      );
+      const requestItems =
+        existingIds.length > 0
+          ? await tx.indentRequestItem.findMany({
+              where: { requestId: quote.requestId, id: { in: existingIds } },
+              select: { id: true, quantityKg: true, productId: true },
+            })
+          : [];
+      const requestItemById = new Map(requestItems.map((item) => [item.id, item]));
+
+      input.items.forEach((entry, index) => {
+        if (entry.requestItemId !== undefined && !requestItemById.has(entry.requestItemId)) {
+          throw new HttpError(400, 'Item inexistente nesta solicitação.', `items.${index}.requestItemId`);
+        }
+      });
+
+      // Produto pelo id: precisa existir e estar ativo (mesmas mensagens da confirmacao dos itens da nota).
+      const explicitIds = Array.from(
+        new Set(input.items.flatMap((entry) => (entry.productId !== undefined ? [entry.productId] : []))),
+      );
+
+      if (explicitIds.length > 0) {
+        const found = await tx.indentProduct.findMany({
+          where: { id: { in: explicitIds } },
+          select: { id: true, isActive: true },
+        });
+        const productById = new Map(found.map((product) => [product.id, product]));
+
+        input.items.forEach((entry, index) => {
+          if (entry.productId === undefined) {
+            return;
+          }
+          const product = productById.get(entry.productId);
+          if (!product) {
+            throw new HttpError(400, 'Produto inexistente.', `items.${index}.productId`);
+          }
+          if (!product.isActive) {
+            throw new HttpError(400, 'Produto inativo no catálogo do Indent.', `items.${index}.productId`);
+          }
+        });
+      }
+
+      // Itens novos: produto explicito ou item livre (reaproveita o de mesmo nameKey ou cria LIVRE, com log), como addFreeItem.
+      const productIdsInList = new Set(
+        requestItems.flatMap((item) => (item.productId !== null ? [item.productId] : [])),
+      );
+      const resolvedProductId = new Map<number, number | null>();
+
+      for (const [index, entry] of input.items.entries()) {
+        if (entry.requestItemId !== undefined) {
+          continue;
+        }
+
+        const productId =
+          entry.productId ??
+          (
+            await IndentRequestService.resolveItemProduct(
+              tx,
+              entry.description as string,
+              quote.request.processNumber ?? '',
+              user.id,
+            )
+          ).productId;
+
+        if (productId !== null) {
+          if (productIdsInList.has(productId)) {
+            throw new HttpError(
+              400,
+              'Item repetido na lista.',
+              `items.${index}.${entry.productId !== undefined ? 'productId' : 'description'}`,
+            );
+          }
+          productIdsInList.add(productId);
+        }
+        resolvedProductId.set(index, productId);
+      }
+
+      const currentByRequestItem = new Map(quote.items.map((item) => [item.requestItemId, item]));
+      const keptRequestItemIds = new Set(existingIds);
+      const removedItems = quote.items.filter((item) => !keptRequestItemIds.has(item.requestItemId));
+      // Contagens relativas a cotacao ANTES da edicao: new = item que ainda nao estava nela (novo ou restaurado).
+      const counts = { kept: 0, changed: 0, new: 0, removed: removedItems.length };
+      const reasonChanged = (quote.revisionReason ?? null) !== input.reason;
+      let dirty = removedItems.length > 0 || reasonChanged;
+
+      const addedRequestItemIds: number[] = [];
+      const deletedOrphanRequestItemIds: number[] = [];
+
+      if (removedItems.length > 0) {
+        await tx.indentQuoteItem.deleteMany({ where: { quoteId: id, id: { in: removedItems.map((item) => item.id) } } });
+
+        // Item da solicitacao que so existia nesta R2 (novo de uma edicao anterior, retirado agora) nao fica orfao (P2).
+        const removedRequestItemIds = removedItems.map((item) => item.requestItemId);
+        const stillUsed = await tx.indentQuoteItem.findMany({
+          where: { requestItemId: { in: removedRequestItemIds } },
+          select: { requestItemId: true },
+        });
+        const usedIds = new Set(stillUsed.map((item) => item.requestItemId));
+        const orphans = removedRequestItemIds.filter((requestItemId) => !usedIds.has(requestItemId));
+
+        if (orphans.length > 0) {
+          await tx.indentRequestItem.deleteMany({ where: { requestId: quote.requestId, id: { in: orphans } } });
+          deletedOrphanRequestItemIds.push(...orphans);
+        }
+      }
+
+      const hasNew = input.items.some((entry) => entry.requestItemId === undefined);
+      let nextPosition = 0;
+
+      if (hasNew) {
+        const last = await tx.indentRequestItem.aggregate({
+          where: { requestId: quote.requestId },
+          _max: { position: true },
+        });
+        nextPosition = (last._max.position ?? -1) + 1;
+      }
+
+      const finalItems: Array<{ requestItemId: number; quantityKg: string }> = [];
+
+      for (const [index, entry] of input.items.entries()) {
+        const quantity = new Prisma.Decimal(entry.quantityKg);
+
+        if (entry.requestItemId === undefined) {
+          const description = cleanProposedName(entry.description as string);
+          const createdItem = await tx.indentRequestItem.create({
+            data: {
+              requestId: quote.requestId,
+              productId: resolvedProductId.get(index) ?? null,
+              description,
+              quantityKg: entry.quantityKg,
+              confirmed: true,
+              source: 'MANUAL',
+              position: nextPosition,
+            },
+            select: { id: true },
+          });
+          nextPosition += 1;
+          await tx.indentQuoteItem.create({
+            data: { quoteId: id, requestItemId: createdItem.id },
+            select: { id: true },
+          });
+          addedRequestItemIds.push(createdItem.id);
+          finalItems.push({ requestItemId: createdItem.id, quantityKg: quantity.toFixed(3) });
+          counts.new += 1;
+          dirty = true;
+          continue;
+        }
+
+        const requestItem = requestItemById.get(entry.requestItemId) as { id: number; quantityKg: Prisma.Decimal };
+        const stored = storedQuantityKg(quantity, requestItem.quantityKg);
+        const current = currentByRequestItem.get(entry.requestItemId);
+        finalItems.push({ requestItemId: entry.requestItemId, quantityKg: quantity.toFixed(3) });
+
+        if (!current) {
+          // Item da solicitacao que nao estava nesta R2 (restaurado): entra sem preco nem embalagem.
+          await tx.indentQuoteItem.create({
+            data: { quoteId: id, requestItemId: entry.requestItemId, quantityKg: stored },
+            select: { id: true },
+          });
+          counts.new += 1;
+          dirty = true;
+          continue;
+        }
+
+        counts[effectiveQuantityKg(current).equals(quantity) ? 'kept' : 'changed'] += 1;
+
+        const sameStored =
+          current.quantityKg === null ? stored === null : stored !== null && stored.equals(current.quantityKg);
+
+        if (!sameStored) {
+          await tx.indentQuoteItem.update({ where: { id: current.id }, data: { quantityKg: stored } });
+          dirty = true;
+        }
+      }
+
+      if (!dirty) {
+        return loadQuoteDetail(tx, id, canWrite);
+      }
+
+      await tx.indentQuote.update({ where: { id }, data: { revisionReason: input.reason } });
+      await AuditLogService.log(
+        {
+          entityType: ENTITY_TYPE,
+          entityId: id,
+          action: 'indent_quote.items_updated',
+          performedById: user.id,
+          beforeData: {
+            items: quote.items.map((item) => ({
+              requestItemId: item.requestItemId,
+              quantityKg: effectiveQuantityKg(item).toFixed(3),
+            })),
+            reason: quote.revisionReason ?? null,
+          },
+          afterData: { items: finalItems, reason: input.reason },
+          metadata: { ref, counts, addedRequestItemIds, deletedOrphanRequestItemIds },
+        },
+        tx,
+      );
+
+      return loadQuoteDetail(tx, id, canWrite);
+    });
+  }
+
   // ENVIADA -> RESPONDIDA com a oferta inteira (todos os itens). Resposta tardia (depois do aceite de outra cotacao) e permitida.
   static async recordResponse(id: number, input: IndentQuoteResponseInput, user: IndentActor, role: string, now: Date = new Date()) {
     return run(role, async (tx, canWrite) => {
@@ -412,7 +634,9 @@ export class IndentQuoteWorkflowService {
             exceptionAt: quote.exceptionAt,
             baseQuoteId: quote.baseQuoteId ?? quote.id,
             createdById: user.id,
-            items: { create: quote.items.map((item) => ({ requestItemId: item.requestItemId })) },
+            items: {
+              create: quote.items.map((item) => ({ requestItemId: item.requestItemId, quantityKg: item.quantityKg })),
+            },
           },
           select: { id: true },
         });

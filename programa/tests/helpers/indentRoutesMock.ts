@@ -80,7 +80,7 @@ const tx = {
     update: vi.fn(),
   },
   ...pipedriveDelegates(),
-  indentRequestItem: { update: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn(), count: vi.fn(), create: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn() },
+  indentRequestItem: { update: vi.fn(), updateMany: vi.fn(), aggregate: vi.fn(), count: vi.fn(), create: vi.fn(), createMany: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
   indentQuote: {
     create: vi.fn(),
     createMany: vi.fn(),
@@ -89,7 +89,7 @@ const tx = {
     update: vi.fn(),
     aggregate: vi.fn(),
   },
-  indentQuoteItem: { createMany: vi.fn(), update: vi.fn(), create: vi.fn() },
+  indentQuoteItem: { createMany: vi.fn(), update: vi.fn(), create: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
   // PR 4 (envio e portal do fornecedor)
   indentPortalToken: { create: vi.fn(), findMany: vi.fn(), updateMany: vi.fn(), count: vi.fn(), findUnique: vi.fn(), update: vi.fn() },
   indentMailLog: { create: vi.fn(), findMany: vi.fn() },
@@ -547,6 +547,7 @@ export function quoteItemRow(id: number, requestItemId: number, overrides: Recor
     id,
     quoteId: 100,
     requestItemId,
+    quantityKg: null as unknown,
     packaging: null as string | null,
     fobPricePerKg: null as string | null,
     cfrPricePerKg: null as string | null,
@@ -586,6 +587,7 @@ export function quoteRow(overrides: Record<string, unknown> = {}) {
     paymentTerms: null as string | null,
     manufacturer: null as string | null,
     notes: null as string | null,
+    revisionReason: null as string | null,
     createdAt: new Date(Date.now() - 3 * 24 * 3600 * 1000),
     updatedAt: now,
     request: {
@@ -628,6 +630,10 @@ export function resetQuoteMocks() {
   tx.indentQuoteItem.create.mockResolvedValue({ id: 203 });
   tx.indentRequestItem.aggregate.mockResolvedValue({ _max: { position: 1 } });
   tx.indentRequestItem.create.mockResolvedValue({ id: 23 });
+  tx.indentRequestItem.findMany.mockResolvedValue([]);
+  tx.indentRequestItem.deleteMany.mockResolvedValue({ count: 0 });
+  tx.indentQuoteItem.deleteMany.mockResolvedValue({ count: 0 });
+  tx.indentQuoteItem.findMany.mockResolvedValue([]);
   tx.indentRequest.update.mockResolvedValue({});
   tx.indentProduct.findMany.mockResolvedValue([]);
   tx.indentProduct.create.mockResolvedValue(productRow({ id: 31, origin: 'LIVRE' }));
@@ -638,6 +644,7 @@ export const QUOTE_ROUTES: Array<{ method: Method; path: string; body?: unknown;
   { method: 'get', path: '/quotes/100', leitura: true },
   { method: 'post', path: '/quotes/100/mark-sent', body: { sentOn: '2026-11-13' }, leitura: false },
   { method: 'post', path: '/quotes/100/items', body: { description: 'Item X', quantityKg: 10 }, leitura: false },
+  { method: 'put', path: '/quotes/100/items', body: { items: [{ requestItemId: 21, quantityKg: 10 }] }, leitura: false },
   { method: 'post', path: '/quotes/100/response', body: {}, leitura: false },
   { method: 'post', path: '/quotes/100/accept', leitura: false },
   { method: 'post', path: '/quotes/100/refuse', leitura: false },
@@ -650,7 +657,10 @@ export function expectNoQuoteWrites() {
   expect(tx.indentQuote.create).not.toHaveBeenCalled();
   expect(tx.indentQuoteItem.update).not.toHaveBeenCalled();
   expect(tx.indentQuoteItem.create).not.toHaveBeenCalled();
+  expect(tx.indentQuoteItem.deleteMany).not.toHaveBeenCalled();
   expect(tx.indentRequestItem.create).not.toHaveBeenCalled();
+  expect(tx.indentRequestItem.update).not.toHaveBeenCalled();
+  expect(tx.indentRequestItem.deleteMany).not.toHaveBeenCalled();
   expect(tx.indentRequest.update).not.toHaveBeenCalled();
   expect(tx.indentProduct.create).not.toHaveBeenCalled();
 }

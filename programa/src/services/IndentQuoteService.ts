@@ -1,7 +1,14 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
 import { HttpError } from '../utils/http';
-import { allowedQuoteActions, computeQuoteTotal, formatQuoteRef } from '../utils/indentQuote';
+import {
+  allowedQuoteActions,
+  computeQuoteTotal,
+  computeRevisionDiff,
+  effectiveQuantityKg,
+  formatQuoteRef,
+  type RevisionPreviousItem,
+} from '../utils/indentQuote';
 import { dbDateToKey } from '../utils/supplierDocumentDates';
 import type { IndentQuoteListQuery } from '../validators/indentQuote';
 
@@ -28,6 +35,7 @@ const listInclude = {
     orderBy: { requestItem: { position: 'asc' as const } },
     select: {
       cfrPricePerKg: true,
+      quantityKg: true,
       requestItem: { select: { description: true, quantityKg: true, product: { select: { name: true } } } },
     },
   },
@@ -63,6 +71,27 @@ export const quoteDetailInclude = {
   // Links do portal ativos (envio por e-mail do PR 4): alimenta `portal.hasTokens` e a acao `resend`.
   _count: { select: { portalTokens: { where: { revokedAt: null } } } },
 } satisfies Prisma.IndentQuoteInclude;
+
+/** A revisao imediatamente anterior (mesmo fornecedor e solicitacao), so para o diff R(n) x R(n-1) do detalhe. */
+export const previousQuoteSelect = {
+  id: true,
+  revision: true,
+  items: {
+    orderBy: { requestItem: { position: 'asc' as const } },
+    select: {
+      requestItemId: true,
+      quantityKg: true,
+      packaging: true,
+      fobPricePerKg: true,
+      cfrPricePerKg: true,
+      requestItem: {
+        select: { quantityKg: true, description: true, product: { select: { name: true, cas: true } } },
+      },
+    },
+  },
+} satisfies Prisma.IndentQuoteSelect;
+
+export type PreviousQuote = Prisma.IndentQuoteGetPayload<{ select: typeof previousQuoteSelect }>;
 
 type ListRow = Prisma.IndentQuoteGetPayload<{ include: typeof listInclude }>;
 export type QuoteDetailRow = Prisma.IndentQuoteGetPayload<{ include: typeof quoteDetailInclude }>;
@@ -112,7 +141,7 @@ function serializeBase(row: ListRow | QuoteDetailRow) {
     },
     currency: row.currency,
     total: computeQuoteTotal(
-      row.items.map((item) => ({ quantityKg: item.requestItem.quantityKg, cfrPricePerKg: item.cfrPricePerKg })),
+      row.items.map((item) => ({ quantityKg: effectiveQuantityKg(item), cfrPricePerKg: item.cfrPricePerKg })),
     ),
     validUntil: row.validUntil ? dbDateToKey(row.validUntil) : null,
     createdAt: row.createdAt,
@@ -126,9 +155,34 @@ export function serializeListRow(row: ListRow) {
   };
 }
 
-export function serializeDetail(row: QuoteDetailRow, accepted: AcceptedQuote | null, canWrite: boolean) {
+function toPreviousItems(previous: PreviousQuote): RevisionPreviousItem[] {
+  return previous.items.map((item) => ({
+    requestItemId: item.requestItemId,
+    qty: effectiveQuantityKg(item),
+    fob: item.fobPricePerKg === null ? null : new Prisma.Decimal(item.fobPricePerKg),
+    cfr: item.cfrPricePerKg === null ? null : new Prisma.Decimal(item.cfrPricePerKg),
+    packaging: item.packaging,
+    name: item.requestItem.product?.name ?? item.requestItem.description,
+    cas: item.requestItem.product?.cas ?? null,
+  }));
+}
+
+export function serializeDetail(
+  row: QuoteDetailRow,
+  accepted: AcceptedQuote | null,
+  canWrite: boolean,
+  previous: PreviousQuote | null = null,
+) {
   const otherAccepted = accepted && accepted.id !== row.id ? accepted : null;
   const activeTokens = row._count?.portalTokens ?? 0;
+  // Diff so existe em revisao (R2+) com a anterior encontrada; R1 e sem anterior: change/revisionDiff null.
+  const diff =
+    row.revision > 1 && previous
+      ? computeRevisionDiff(
+          row.items.map((item) => ({ requestItemId: item.requestItemId, qty: effectiveQuantityKg(item) })),
+          toPreviousItems(previous),
+        )
+      : null;
 
   return {
     ...serializeBase(row),
@@ -141,6 +195,7 @@ export function serializeDetail(row: QuoteDetailRow, accepted: AcceptedQuote | n
     paymentTerms: row.paymentTerms,
     manufacturer: row.manufacturer,
     notes: row.notes,
+    revisionReason: row.revisionReason,
     base: row.baseQuoteId !== null ? { id: row.baseQuoteId, ref: formatQuoteRef(row.request.processNumber, 1) } : null,
     acceptedQuote: otherAccepted
       ? {
@@ -168,18 +223,42 @@ export function serializeDetail(row: QuoteDetailRow, accepted: AcceptedQuote | n
     exception: row.exceptionReason
       ? { reason: row.exceptionReason, byName: row.exceptionByName, at: row.exceptionAt }
       : null,
-    items: row.items.map((item) => ({
-      id: item.id,
-      requestItemId: item.requestItemId,
-      name: item.requestItem.product?.name ?? item.requestItem.description,
-      cas: item.requestItem.product?.cas ?? null,
-      productOrigin: item.requestItem.product?.origin ?? null,
-      isFree: item.requestItem.productId === null || item.requestItem.product?.origin === 'LIVRE',
-      quantityKg: fixed(item.requestItem.quantityKg, 3),
-      packaging: item.packaging,
-      fobPricePerKg: fixedOrNull(item.fobPricePerKg, 4),
-      cfrPricePerKg: fixedOrNull(item.cfrPricePerKg, 4),
-    })),
+    items: row.items.map((item) => {
+      const change = diff?.byRequestItem.get(item.requestItemId) ?? null;
+
+      return {
+        id: item.id,
+        requestItemId: item.requestItemId,
+        name: item.requestItem.product?.name ?? item.requestItem.description,
+        cas: item.requestItem.product?.cas ?? null,
+        productOrigin: item.requestItem.product?.origin ?? null,
+        isFree: item.requestItem.productId === null || item.requestItem.product?.origin === 'LIVRE',
+        quantityKg: fixed(effectiveQuantityKg(item), 3),
+        packaging: item.packaging,
+        fobPricePerKg: fixedOrNull(item.fobPricePerKg, 4),
+        cfrPricePerKg: fixedOrNull(item.cfrPricePerKg, 4),
+        change: change?.change ?? null,
+        previousQuantityKg: fixedOrNull(change?.previousQty, 3),
+        previousFobPricePerKg: fixedOrNull(change?.previousFob, 4),
+        previousCfrPricePerKg: fixedOrNull(change?.previousCfr, 4),
+      };
+    }),
+    revisionDiff:
+      diff && previous
+        ? {
+            previousQuoteId: previous.id,
+            previousRef: formatQuoteRef(row.request.processNumber, previous.revision),
+            counts: diff.counts,
+            removed: diff.removed.map((item) => ({
+              requestItemId: item.requestItemId,
+              name: item.name,
+              cas: item.cas,
+              quantityKg: fixed(item.qty, 3),
+              fobPricePerKg: fixedOrNull(item.fob, 4),
+              cfrPricePerKg: fixedOrNull(item.cfr, 4),
+            })),
+          }
+        : null,
     portal: { hasTokens: activeTokens > 0 },
     allowedActions: allowedQuoteActions(row.status, canWrite, row.request.status, accepted !== null, activeTokens > 0),
   };
@@ -198,14 +277,29 @@ export async function loadQuoteWithAccepted(db: QuoteDb, id: number) {
     select: acceptedSelect,
   });
 
-  return { row, accepted };
+  // So revisao (R2+) precisa da anterior (diff do detalhe); a R1 nao faz a consulta extra.
+  const previous =
+    row.revision > 1
+      ? await db.indentQuote.findUnique({
+          where: {
+            requestId_supplierId_revision: {
+              requestId: row.requestId,
+              supplierId: row.supplierId,
+              revision: row.revision - 1,
+            },
+          },
+          select: previousQuoteSelect,
+        })
+      : null;
+
+  return { row, accepted, previous };
 }
 
 /** Detalhe no formato unico da API (getById e resposta de toda acao). Usa o cliente recebido: dentro da trava, o `tx`. */
 export async function loadQuoteDetail(db: QuoteDb, id: number, canWrite: boolean) {
-  const { row, accepted } = await loadQuoteWithAccepted(db, id);
+  const { row, accepted, previous } = await loadQuoteWithAccepted(db, id);
 
-  return serializeDetail(row, accepted, canWrite);
+  return serializeDetail(row, accepted, canWrite, previous);
 }
 
 export class IndentQuoteService {

@@ -31,7 +31,7 @@ function lockSql(): string[] {
 }
 
 describe('/api/v1/indent/quotes - autenticacao e papeis', () => {
-  it('sem login retorna 401 nas 8 rotas', async () => {
+  it('sem login retorna 401 nas 9 rotas', async () => {
     const app = await getApp();
 
     for (const route of QUOTE_ROUTES) {
@@ -41,7 +41,7 @@ describe('/api/v1/indent/quotes - autenticacao e papeis', () => {
     }
   });
 
-  describe('comercial recebe 403 nas 8 rotas', () => {
+  describe('comercial recebe 403 nas 9 rotas', () => {
     it.each(QUOTE_ROUTES)('comercial: $method $path -> 403', async ({ method, path, body }) => {
       const cookie = await loginAs('comercial');
       const res = await call(method, path, cookie, body);
@@ -50,7 +50,7 @@ describe('/api/v1/indent/quotes - autenticacao e papeis', () => {
     });
   });
 
-  it('viewer le a lista e o detalhe (200) e nao age (403 nos 6 POSTs); o detalhe vem sem acoes', async () => {
+  it('viewer le a lista e o detalhe (200) e nao age (403 nos 7 POSTs/PUTs); o detalhe vem sem acoes', async () => {
     const cookie = await loginAs('viewer');
 
     for (const route of QUOTE_ROUTES) {
@@ -119,6 +119,22 @@ describe('/api/v1/indent/quotes - lista', () => {
     expect(prismaMock.indentQuote.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 501 }),
     );
+  });
+
+  it('o total da lista usa a quantidade EFETIVA da cotacao (a propria quando houver, senao a da solicitacao)', async () => {
+    const cookie = await loginAs('comprador');
+    prismaMock.indentQuote.findMany.mockResolvedValue([
+      quoteRow({
+        id: 101,
+        revision: 2,
+        items: [quoteItemRow(201, 21, { quantityKg: '10000.000', cfrPricePerKg: '0.8000' }), quoteItemRow(202, 22, { cfrPricePerKg: '1.0000' })],
+      }),
+    ]);
+
+    const res = await call('get', '/quotes', cookie);
+
+    // 10000 x 0,80 + 25000 x 1,00
+    expect(res.body.data[0].total).toBe('33000.00');
   });
 
   it('501 cotacoes -> 500 + truncated: true', async () => {
@@ -209,6 +225,89 @@ describe('/api/v1/indent/quotes/:id - detalhe', () => {
     expect(prismaMock.indentQuote.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({ where: { requestId: 11, status: 'ACEITA' } }),
     );
+  });
+
+  describe('revisao (R2+): quantidade por cotacao e diff contra a revisao anterior', () => {
+    const previousRevision = () =>
+      quoteRow({
+        id: 100,
+        status: 'REVISADA',
+        items: [
+          quoteItemRow(201, 21, { packaging: 'Tambor', fobPricePerKg: '0.7', cfrPricePerKg: '0.8' }),
+          quoteItemRow(202, 22, { packaging: 'Saco', fobPricePerKg: '1', cfrPricePerKg: '1.2' }),
+          quoteItemRow(204, 24, { packaging: 'Bag', fobPricePerKg: '2', cfrPricePerKg: '2.5' }),
+        ],
+      });
+    const revision2 = () =>
+      quoteRow({
+        id: 101,
+        status: 'RESPONDIDA',
+        revision: 2,
+        baseQuoteId: 100,
+        revisionReason: 'Cliente reduziu o volume',
+        items: [
+          quoteItemRow(211, 21, { cfrPricePerKg: '0.8000' }),
+          quoteItemRow(212, 22, { quantityKg: '10000.000', cfrPricePerKg: '1.0000' }),
+          quoteItemRow(213, 23),
+        ],
+      });
+
+    it('items[]: quantidade efetiva, change kept/changed/new, previous* da anterior, removidos, motivo e total pela efetiva', async () => {
+      const cookie = await loginAs('comprador');
+      prismaMock.indentQuote.findUnique.mockImplementation(async (args: { where: { id?: number } }) =>
+        args.where.id === undefined ? previousRevision() : revision2(),
+      );
+
+      const res = await call('get', '/quotes/101', cookie);
+
+      expect(res.status).toBe(200);
+      expect(prismaMock.indentQuote.findUnique).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { requestId_supplierId_revision: { requestId: 11, supplierId: 5, revision: 1 } } }),
+      );
+      expect(res.body.revisionReason).toBe('Cliente reduziu o volume');
+      // 25000 x 0,80 + 10000 x 1,00
+      expect(res.body.total).toBe('30000.00');
+      expect(res.body.items.map((item: Record<string, unknown>) => [item.requestItemId, item.quantityKg, item.change])).toEqual([
+        [21, '25000.000', 'kept'],
+        [22, '10000.000', 'changed'],
+        [23, '25000.000', 'new'],
+      ]);
+      expect(res.body.items[0]).toMatchObject({ previousQuantityKg: '25000.000', previousFobPricePerKg: '0.7000', previousCfrPricePerKg: '0.8000' });
+      expect(res.body.items[1]).toMatchObject({ previousQuantityKg: '25000.000', previousFobPricePerKg: '1.0000', previousCfrPricePerKg: '1.2000' });
+      expect(res.body.items[2]).toMatchObject({ previousQuantityKg: null, previousFobPricePerKg: null, previousCfrPricePerKg: null });
+      expect(res.body.revisionDiff).toEqual({
+        previousQuoteId: 100,
+        previousRef: expect.stringMatching(/^277\//),
+        counts: { kept: 1, changed: 1, new: 1, removed: 1 },
+        removed: [
+          { requestItemId: 24, name: 'Zinco', cas: '7440-66-6', quantityKg: '25000.000', fobPricePerKg: '2.0000', cfrPricePerKg: '2.5000' },
+        ],
+      });
+    });
+
+    it('R1: sem consulta da anterior, change e revisionDiff nulos e revisionReason nulo', async () => {
+      const cookie = await loginAs('comprador');
+
+      const res = await call('get', '/quotes/100', cookie);
+
+      expect(prismaMock.indentQuote.findUnique).toHaveBeenCalledTimes(1);
+      expect(res.body.revisionDiff).toBeNull();
+      expect(res.body.revisionReason).toBeNull();
+      expect(res.body.items.every((item: { change: unknown; previousQuantityKg: unknown }) => item.change === null && item.previousQuantityKg === null)).toBe(true);
+    });
+
+    it('R2 sem a anterior encontrada: revisionDiff e change nulos (sem quebrar)', async () => {
+      const cookie = await loginAs('comprador');
+      prismaMock.indentQuote.findUnique.mockImplementation(async (args: { where: { id?: number } }) =>
+        args.where.id === undefined ? null : revision2(),
+      );
+
+      const res = await call('get', '/quotes/101', cookie);
+
+      expect(res.status).toBe(200);
+      expect(res.body.revisionDiff).toBeNull();
+      expect(res.body.items[1]).toMatchObject({ quantityKg: '10000.000', change: null });
+    });
   });
 
   it('a propria cotacao ACEITA nao mostra aviso de aceite unico e nao tem acoes', async () => {

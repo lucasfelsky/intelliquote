@@ -262,7 +262,7 @@
       "QuoteRequestStatus",
       "SupplierStatus"
     ],
-    "migrations": 87
+    "migrations": 88
   },
   "emailTemplates": [
     "commercial_request_created@pt",
@@ -527,6 +527,7 @@
     "PUT /quote-requests/:id",
     "PUT /quote-requests/:quoteRequestId/purchase-orders/order",
     "PUT /quote-responses/:id",
+    "PUT /quotes/:id/items",
     "PUT /requests/:id/note-items",
     "PUT /requests/:id/reference",
     "PUT /supplier-contacts/:id",

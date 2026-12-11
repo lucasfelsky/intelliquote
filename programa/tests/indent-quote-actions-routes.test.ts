@@ -7,6 +7,7 @@ import '../src/app'; // carrega o app na coleta, fora do timeout do 1o teste (o 
 import { QUOTE_TRANSITIONS, type IndentQuoteAction } from '../src/utils/indentQuote';
 import {
   acceptedRow,
+  itemRow,
   auditActions,
   auditCall,
   call,
@@ -363,7 +364,7 @@ describe('/api/v1/indent/quotes/:id/revision - pedir revisao', () => {
         destination: 'Itajaí',
         baseQuoteId: 100,
         createdById: 7,
-        items: { create: [{ requestItemId: 21 }, { requestItemId: 22 }] },
+        items: { create: [{ requestItemId: 21, quantityKg: null }, { requestItemId: 22, quantityKg: null }] },
       }),
       select: { id: true },
     });
@@ -388,6 +389,29 @@ describe('/api/v1/indent/quotes/:id/revision - pedir revisao', () => {
     expect(tx.indentQuote.create.mock.calls[0]?.[0]).toMatchObject({ data: { revision: 3, baseQuoteId: 100 } });
     expect(tx.indentQuote.update).toHaveBeenCalledWith({ where: { id: 101 }, data: { status: 'REVISADA' } });
     expect(auditCall('indent_quote.revision_requested')).toMatchObject({ metadata: { revision: 3, newRef: expect.stringMatching(/^R3 - 277\//) } });
+  });
+
+  it('R3 herda a quantidade por cotacao da R2 (valor gravado ou null), sem preco nem embalagem', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentQuote.findUnique.mockResolvedValue(
+      respondedQuote({
+        id: 101,
+        revision: 2,
+        baseQuoteId: 100,
+        items: [
+          quoteItemRow(201, 21, { quantityKg: '30000.000', packaging: 'Tambor', fobPricePerKg: '0.7', cfrPricePerKg: '0.8' }),
+          quoteItemRow(202, 22),
+        ],
+      }),
+    );
+    tx.indentQuote.aggregate.mockResolvedValue({ _max: { revision: 2 } });
+
+    const res = await call('post', '/quotes/101/revision', cookie);
+
+    expect(res.status).toBe(201);
+    expect(tx.indentQuote.create.mock.calls[0]?.[0]).toMatchObject({
+      data: { items: { create: [{ requestItemId: 21, quantityKg: '30000.000' }, { requestItemId: 22, quantityKg: null }] } },
+    });
   });
 
   it('a excecao HERDA os 4 campos, mesmo se o cliente virou LIVRE', async () => {
@@ -483,5 +507,291 @@ describe('/api/v1/indent/quotes/:id - transicao invalida (409, nada gravado)', (
         expectNoQuoteWrites();
       }
     }
+  });
+});
+
+// ---- PUT /quotes/:id/items: edicao de itens da revisao (R2+) ----
+type ProductFixtures = { byId?: Array<{ id: number; isActive: boolean }>; byKey?: Array<{ id: number; nameKey: string }> };
+
+// `indentProduct.findMany` serve a validacao por id e a busca por nameKey (item livre): responde conforme o `where`.
+function mockProducts({ byId = [], byKey = [] }: ProductFixtures = {}) {
+  tx.indentProduct.findMany.mockImplementation(async (args: { where: { id?: unknown } }) => (args.where.id ? byId : byKey));
+}
+
+const reqItem = (id: number, productId: number | null, quantityKg = '25000') => ({ id, quantityKg, productId });
+
+/** R2 em RASCUNHO com os itens 21 (qtd da solicitacao), 22 (idem) e 23 (qtd propria de 5000 kg). */
+const draftR2 = (overrides: Record<string, unknown> = {}) =>
+  quoteRow({
+    id: 101,
+    revision: 2,
+    baseQuoteId: 100,
+    items: [quoteItemRow(201, 21), quoteItemRow(202, 22), quoteItemRow(203, 23, { quantityKg: '5000.000' })],
+    ...overrides,
+  });
+
+const putItems = (cookie: string, body: unknown) => call('put', '/quotes/101/items', cookie, body);
+
+describe('PUT /api/v1/indent/quotes/:id/items - editar itens da revisao', () => {
+  it('R2 RASCUNHO: altera qtd, volta ao valor da solicitacao (null), remove, adiciona livre e do catalogo; so toca a R2', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentQuote.findUnique.mockResolvedValue(draftR2());
+    tx.indentRequestItem.findMany.mockResolvedValue([reqItem(21, 2), reqItem(23, 3)]);
+    tx.indentQuoteItem.findMany.mockResolvedValue([{ requestItemId: 22 }]); // a R1 ainda aponta para o item 22
+    mockProducts({ byId: [{ id: 9, isActive: true }] });
+    tx.indentRequestItem.create.mockResolvedValueOnce({ id: 24 }).mockResolvedValueOnce({ id: 25 });
+    tx.indentQuoteItem.create.mockResolvedValueOnce({ id: 301 }).mockResolvedValueOnce({ id: 302 });
+
+    const res = await putItems(cookie, {
+      reason: '  Cliente reduziu o volume ',
+      items: [
+        { requestItemId: 21, quantityKg: 30000 },
+        { requestItemId: 23, quantityKg: 25000 },
+        { productId: 9, description: 'Zinco', quantityKg: 500 },
+        { description: 'Item ficticio X', quantityKg: 12.5 },
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.id).toBe(101);
+
+    expect(tx.indentQuoteItem.update).toHaveBeenCalledTimes(2);
+    const first = tx.indentQuoteItem.update.mock.calls[0]?.[0] as { where: { id: number }; data: { quantityKg: Prisma.Decimal } };
+    expect(first.where).toEqual({ id: 201 });
+    expect(first.data.quantityKg.toFixed(3)).toBe('30000.000');
+    expect(tx.indentQuoteItem.update.mock.calls[1]?.[0]).toEqual({ where: { id: 203 }, data: { quantityKg: null } });
+
+    // so a linha da R2 e apagada; o item da solicitacao fica (a R1 ainda o usa)
+    expect(tx.indentQuoteItem.deleteMany).toHaveBeenCalledWith({ where: { quoteId: 101, id: { in: [202] } } });
+    expect(tx.indentRequestItem.deleteMany).not.toHaveBeenCalled();
+    expect(tx.indentRequestItem.update).not.toHaveBeenCalled();
+
+    expect(tx.indentRequestItem.create).toHaveBeenCalledTimes(2);
+    expect(tx.indentRequestItem.create.mock.calls[0]?.[0]).toMatchObject({
+      data: { requestId: 11, productId: 9, description: 'Zinco', quantityKg: 500, confirmed: true, source: 'MANUAL', position: 2 },
+    });
+    expect(tx.indentRequestItem.create.mock.calls[1]?.[0]).toMatchObject({
+      data: { requestId: 11, productId: 31, description: 'Item ficticio X', quantityKg: 12.5, position: 3 },
+    });
+    expect(tx.indentQuoteItem.create.mock.calls.map((call) => call[0])).toEqual([
+      { data: { quoteId: 101, requestItemId: 24 }, select: { id: true } },
+      { data: { quoteId: 101, requestItemId: 25 }, select: { id: true } },
+    ]);
+
+    expect(tx.indentQuote.update).toHaveBeenCalledWith({ where: { id: 101 }, data: { revisionReason: 'Cliente reduziu o volume' } });
+    expect(auditActions()).toEqual(['indent_product.created_from_request', 'indent_quote.items_updated']);
+    expect(auditCall('indent_quote.items_updated')).toMatchObject({
+      entityType: 'indent_quote',
+      entityId: '101',
+      performedById: 7,
+      beforeData: {
+        items: [
+          { requestItemId: 21, quantityKg: '25000.000' },
+          { requestItemId: 22, quantityKg: '25000.000' },
+          { requestItemId: 23, quantityKg: '5000.000' },
+        ],
+        reason: null,
+      },
+      afterData: {
+        items: [
+          { requestItemId: 21, quantityKg: '30000.000' },
+          { requestItemId: 23, quantityKg: '25000.000' },
+          { requestItemId: 24, quantityKg: '500.000' },
+          { requestItemId: 25, quantityKg: '12.500' },
+        ],
+        reason: 'Cliente reduziu o volume',
+      },
+      metadata: {
+        counts: { kept: 0, changed: 2, new: 2, removed: 1 },
+        addedRequestItemIds: [24, 25],
+        deletedOrphanRequestItemIds: [],
+      },
+    });
+  });
+
+  it('item retirado que so existia nesta R2 (nenhuma outra cotacao aponta) e apagado da solicitacao e registrado no log', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentQuote.findUnique.mockResolvedValue(draftR2());
+    tx.indentRequestItem.findMany.mockResolvedValue([reqItem(21, 2), reqItem(22, 4)]);
+    tx.indentQuoteItem.findMany.mockResolvedValue([]); // nenhuma outra cotacao aponta para o item 23
+
+    const res = await putItems(cookie, { items: [{ requestItemId: 21, quantityKg: 25000 }, { requestItemId: 22, quantityKg: 25000 }] });
+
+    expect(res.status).toBe(200);
+    expect(tx.indentQuoteItem.deleteMany).toHaveBeenCalledWith({ where: { quoteId: 101, id: { in: [203] } } });
+    expect(tx.indentQuoteItem.findMany).toHaveBeenCalledWith({ where: { requestItemId: { in: [23] } }, select: { requestItemId: true } });
+    expect(tx.indentRequestItem.deleteMany).toHaveBeenCalledWith({ where: { requestId: 11, id: { in: [23] } } });
+    expect(auditCall('indent_quote.items_updated')).toMatchObject({ metadata: { deletedOrphanRequestItemIds: [23] } });
+  });
+
+  it('item da solicitacao que nao estava na R2 (restaurado) entra sem preco, com a quantidade por cotacao quando difere', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentQuote.findUnique.mockResolvedValue(draftR2({ items: [quoteItemRow(201, 21)] }));
+    tx.indentRequestItem.findMany.mockResolvedValue([reqItem(21, 2), reqItem(22, 4), reqItem(23, 3)]);
+
+    const res = await putItems(cookie, {
+      items: [{ requestItemId: 21, quantityKg: 25000 }, { requestItemId: 22, quantityKg: 25000 }, { requestItemId: 23, quantityKg: 100 }],
+    });
+
+    expect(res.status).toBe(200);
+    expect(tx.indentQuoteItem.create).toHaveBeenCalledTimes(2);
+    expect(tx.indentQuoteItem.create.mock.calls[0]?.[0]).toEqual({ data: { quoteId: 101, requestItemId: 22, quantityKg: null }, select: { id: true } });
+    const second = tx.indentQuoteItem.create.mock.calls[1]?.[0] as { data: { requestItemId: number; quantityKg: Prisma.Decimal } };
+    expect(second.data.requestItemId).toBe(23);
+    expect(second.data.quantityKg.toFixed(3)).toBe('100.000');
+    expect(tx.indentRequestItem.create).not.toHaveBeenCalled();
+    expect(auditCall('indent_quote.items_updated')).toMatchObject({ metadata: { counts: { kept: 1, changed: 0, new: 2, removed: 0 } } });
+  });
+
+  it('sem nenhuma mudanca: 200, sem escrita e sem AuditLog', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentQuote.findUnique.mockResolvedValue(draftR2({ items: [quoteItemRow(201, 21), quoteItemRow(202, 22)] }));
+    tx.indentRequestItem.findMany.mockResolvedValue([reqItem(21, 2), reqItem(22, 4)]);
+
+    const res = await putItems(cookie, { reason: '', items: [{ requestItemId: 21, quantityKg: 25000 }, { requestItemId: 22, quantityKg: 25000 }] });
+
+    expect(res.status).toBe(200);
+    expectNoQuoteWrites();
+  });
+
+  it('so o motivo mudou: grava o motivo e o log, sem tocar nos itens', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentQuote.findUnique.mockResolvedValue(draftR2({ items: [quoteItemRow(201, 21)], revisionReason: 'Motivo antigo' }));
+    tx.indentRequestItem.findMany.mockResolvedValue([reqItem(21, 2)]);
+
+    const res = await putItems(cookie, { reason: 'Motivo novo', items: [{ requestItemId: 21, quantityKg: 25000 }] });
+
+    expect(res.status).toBe(200);
+    expect(tx.indentQuote.update).toHaveBeenCalledWith({ where: { id: 101 }, data: { revisionReason: 'Motivo novo' } });
+    expect(tx.indentQuoteItem.update).not.toHaveBeenCalled();
+    expect(tx.indentQuoteItem.create).not.toHaveBeenCalled();
+    expect(tx.indentQuoteItem.deleteMany).not.toHaveBeenCalled();
+    expect(auditCall('indent_quote.items_updated')).toMatchObject({
+      beforeData: { reason: 'Motivo antigo' },
+      afterData: { reason: 'Motivo novo' },
+      metadata: { counts: { kept: 1, changed: 0, new: 0, removed: 0 } },
+    });
+  });
+
+  describe('validacao do corpo (Zod) - 400 com path, nada gravado', () => {
+    const ok = { requestItemId: 21, quantityKg: 10 };
+    const cases: Array<[string, unknown, string]> = [
+      ['lista vazia', { items: [] }, 'items'],
+      ['sem a lista', {}, 'items'],
+      ['51 itens', { items: Array.from({ length: 51 }, (_, i) => ({ requestItemId: i + 1, quantityKg: 1 })) }, 'items'],
+      ['requestItemId repetido', { items: [ok, { requestItemId: 21, quantityKg: 5 }] }, 'items.1.requestItemId'],
+      ['produto repetido entre itens novos', { items: [{ productId: 9, description: 'A', quantityKg: 1 }, { productId: 9, description: 'B', quantityKg: 1 }] }, 'items.1.productId'],
+      ['quantidade zero', { items: [{ requestItemId: 21, quantityKg: 0 }] }, 'items.0.quantityKg'],
+      ['quantidade negativa', { items: [ok, { requestItemId: 22, quantityKg: -1 }] }, 'items.1.quantityKg'],
+      ['quantidade com 4 casas', { items: [{ requestItemId: 21, quantityKg: 1.2345 }] }, 'items.0.quantityKg'],
+      ['quantidade acima de 1e9', { items: [{ requestItemId: 21, quantityKg: 1_000_000_001 }] }, 'items.0.quantityKg'],
+      ['quantidade como texto', { items: [{ requestItemId: 21, quantityKg: '10' }] }, 'items.0.quantityKg'],
+      ['requestItemId + description', { items: [{ requestItemId: 21, description: 'X', quantityKg: 1 }] }, 'items.0.description'],
+      ['requestItemId + productId', { items: [{ requestItemId: 21, productId: 9, quantityKg: 1 }] }, 'items.0.productId'],
+      ['item novo sem description', { items: [{ quantityKg: 1 }] }, 'items.0.description'],
+      ['campo extra no item', { items: [{ requestItemId: 21, quantityKg: 1, status: 'x' }] }, 'items.0'],
+      ['campo extra no corpo (status)', { status: 'ENVIADA', items: [ok] }, ''],
+      ['motivo com mais de 500 caracteres', { reason: 'x'.repeat(501), items: [ok] }, 'reason'],
+    ];
+
+    it.each(cases)('%s', async (_label, body, path) => {
+      const cookie = await loginAs('comprador');
+      tx.indentQuote.findUnique.mockResolvedValue(draftR2());
+
+      const res = await putItems(cookie, body);
+
+      expect(res.status).toBe(400);
+      expect(res.body.path).toBe(path);
+      expectNoQuoteWrites();
+    });
+  });
+
+  describe('regras de servico (depois da trava)', () => {
+    it('requestItemId de outra solicitacao -> 400 com a mensagem e o path da linha', async () => {
+      const cookie = await loginAs('comprador');
+      tx.indentQuote.findUnique.mockResolvedValue(draftR2());
+      tx.indentRequestItem.findMany.mockResolvedValue([reqItem(21, 2)]); // o 999 nao e desta solicitacao
+
+      const res = await putItems(cookie, { items: [{ requestItemId: 21, quantityKg: 1 }, { requestItemId: 999, quantityKg: 1 }] });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ message: 'Item inexistente nesta solicitação.', path: 'items.1.requestItemId' });
+      expect(tx.indentRequestItem.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { requestId: 11, id: { in: [21, 999] } } }));
+      expectNoQuoteWrites();
+    });
+
+    it('produto inexistente e produto inativo -> 400', async () => {
+      const cookie = await loginAs('comprador');
+      tx.indentQuote.findUnique.mockResolvedValue(draftR2());
+
+      mockProducts({ byId: [] });
+      const missing = await putItems(cookie, { items: [{ productId: 9, description: 'Zinco', quantityKg: 1 }] });
+      expect(missing.status).toBe(400);
+      expect(missing.body).toEqual({ message: 'Produto inexistente.', path: 'items.0.productId' });
+
+      mockProducts({ byId: [{ id: 9, isActive: false }] });
+      const inactive = await putItems(cookie, { items: [{ productId: 9, description: 'Zinco', quantityKg: 1 }] });
+      expect(inactive.status).toBe(400);
+      expect(inactive.body.message).toBe('Produto inativo no catálogo do Indent.');
+      expectNoQuoteWrites();
+    });
+
+    it('item novo cujo produto ja e o de outra linha da lista -> 400 "Item repetido na lista."', async () => {
+      const cookie = await loginAs('comprador');
+      tx.indentQuote.findUnique.mockResolvedValue(draftR2());
+      tx.indentRequestItem.findMany.mockResolvedValue([reqItem(21, 2)]);
+      mockProducts({ byKey: [{ id: 2, nameKey: 'zinco' }] });
+
+      const res = await putItems(cookie, { items: [{ requestItemId: 21, quantityKg: 1 }, { description: 'Zinco', quantityKg: 5 }] });
+
+      expect(res.status).toBe(400);
+      expect(res.body).toEqual({ message: 'Item repetido na lista.', path: 'items.1.description' });
+      expectNoQuoteWrites();
+    });
+
+    it('R1 em RASCUNHO -> 409 apontando para "Adicionar item livre"', async () => {
+      const cookie = await loginAs('comprador');
+      tx.indentQuote.findUnique.mockResolvedValue(quoteRow());
+
+      const res = await putItems(cookie, { items: [{ requestItemId: 21, quantityKg: 1 }] });
+
+      expect(res.status).toBe(409);
+      expect(res.body.message).toBe('A edição de itens vale só para revisões. Na cotação original, use "Adicionar item livre".');
+      expectNoQuoteWrites();
+    });
+
+    it.each(['ENVIADA', 'RESPONDIDA', 'REVISADA'])('R2 %s -> 409 com a mensagem da maquina de estados', async (status) => {
+      const cookie = await loginAs('comprador');
+      tx.indentQuote.findUnique.mockResolvedValue(draftR2({ status }));
+
+      const res = await putItems(cookie, { items: [{ requestItemId: 21, quantityKg: 1 }] });
+
+      expect(res.status).toBe(409);
+      expect(res.body.message).toMatch(/^Esta cotação está \w+ e não permite incluir itens\.$/);
+      expectNoQuoteWrites();
+    });
+
+    it('com cotacao aceita na solicitacao -> 409 (aceite unico)', async () => {
+      const cookie = await loginAs('comprador');
+      tx.indentQuote.findUnique.mockResolvedValue(draftR2());
+      tx.indentQuote.findFirst.mockResolvedValue(acceptedRow());
+
+      const res = await putItems(cookie, { items: [{ requestItemId: 21, quantityKg: 1 }] });
+
+      expect(res.status).toBe(409);
+      expect(res.body.message).toContain('já tem uma cotação aceita');
+      expectNoQuoteWrites();
+    });
+
+    it('solicitacao PERDIDA -> 409', async () => {
+      const cookie = await loginAs('comprador');
+      tx.indentQuote.findUnique.mockResolvedValue(draftR2({ request: { ...quoteRow().request, status: 'PERDIDA' } }));
+
+      const res = await putItems(cookie, { items: [{ requestItemId: 21, quantityKg: 1 }] });
+
+      expect(res.status).toBe(409);
+      expect(res.body.message).toContain('foi marcada como perdida');
+      expectNoQuoteWrites();
+    });
   });
 });

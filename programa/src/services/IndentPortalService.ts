@@ -18,7 +18,7 @@ import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
 import { HttpError } from '../utils/http';
 import { buildClientTerms, buildIndentExposureProfile, findClientLeak, hasForbiddenBuyerPhrase } from '../utils/indentExposure';
-import { formatQuoteRef } from '../utils/indentQuote';
+import { effectiveQuantityKg, formatQuoteRef } from '../utils/indentQuote';
 import { PortalHttpError } from '../utils/portalHttpError';
 import { addDaysToKey, dateKeyToDbDate, dbDateToKey, todayKeyInSaoPaulo } from '../utils/supplierDocumentDates';
 import { hashToken } from '../utils/tokens';
@@ -145,6 +145,7 @@ const viewSelect = {
     select: {
       id: true,
       requestItemId: true,
+      quantityKg: true,
       packaging: true,
       fobPricePerKg: true,
       cfrPricePerKg: true,
@@ -359,15 +360,26 @@ export class IndentPortalService {
           paymentTerms: true,
           validUntil: true,
           manufacturer: true,
-          items: { select: { requestItemId: true, packaging: true, fobPricePerKg: true, cfrPricePerKg: true } },
+          items: {
+            select: {
+              requestItemId: true,
+              quantityKg: true,
+              packaging: true,
+              fobPricePerKg: true,
+              cfrPricePerKg: true,
+              requestItem: { select: { quantityKg: true } },
+            },
+          },
         },
       });
 
       if (previous) {
         const byRequestItem = new Map(previous.items.map((item) => [item.requestItemId, item]));
+        // Pre-preenche so o item MANTIDO (mesmo item e mesma quantidade efetiva): alterado e novo vem vazios p/ o fornecedor reconfirmar.
         const matched = quote.items.flatMap((item) => {
           const old = byRequestItem.get(item.requestItemId);
-          return old ? [{ id: item.id, packaging: old.packaging, fobPricePerKg: old.fobPricePerKg, cfrPricePerKg: old.cfrPricePerKg }] : [];
+          const kept = old !== undefined && effectiveQuantityKg(old).equals(effectiveQuantityKg(item));
+          return old && kept ? [{ id: item.id, packaging: old.packaging, fobPricePerKg: old.fobPricePerKg, cfrPricePerKg: old.cfrPricePerKg }] : [];
         });
 
         previousOffer = {
@@ -429,7 +441,7 @@ export class IndentPortalService {
         quoteItemId: item.id,
         name: item.requestItem.product?.name ?? item.requestItem.description,
         cas: item.requestItem.product?.cas ?? null,
-        quantityKg: fixed(item.requestItem.quantityKg, 3),
+        quantityKg: fixed(effectiveQuantityKg(item), 3),
       })),
       previousOffer,
       response,

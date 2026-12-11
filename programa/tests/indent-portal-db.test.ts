@@ -22,7 +22,7 @@ describe('IQ Indent - portal do fornecedor (DB)', () => {
   const supplierIds: number[] = [];
   const requestIds: number[] = [];
 
-  async function api(method: 'get' | 'post', path: string, body?: object) {
+  async function api(method: 'get' | 'post' | 'put', path: string, body?: object) {
     const req = request(app)[method](`/api/v1/indent${path}`).set('Cookie', cookies);
     return method === 'get' ? req : req.send(body ?? {});
   }
@@ -347,5 +347,44 @@ describe('IQ Indent - portal do fornecedor (DB)', () => {
     expect(logs).not.toContain(token);
     expect(logs).not.toContain(createHash('sha256').update(token).digest('hex'));
     expect(logs).toContain('bad_format');
+  });
+
+  testDbSkip('R2 editada e enviada: o GET do portal mostra a quantidade efetiva e previousOffer so com o item mantido', async () => {
+    const created = await api('post', '/requests', {
+      clientId,
+      items: [
+        { productId, description: `Produto cadastrado ${runId}`, quantityKg: 25000 },
+        { description: `Item Y ${runId}`, quantityKg: 1000 },
+      ],
+    });
+    expect(created.status).toBe(201);
+    requestIds.push(created.body.id);
+    const generated = await api('post', `/requests/${created.body.id}/quotes`, { suppliers: [{ supplierId: supplierIds[0]! }] });
+    expect(generated.status).toBe(201);
+    const r1 = generated.body.quotes[0].id as number;
+    await manualRespond(r1);
+    const revision = await api('post', `/quotes/${r1}/revision`);
+    expect(revision.status).toBe(201);
+    const r2 = revision.body.id as number;
+    const [x, y] = (await prisma.indentRequestItem.findMany({ where: { requestId: created.body.id }, orderBy: { position: 'asc' } })).map((item) => item.id) as [number, number];
+
+    const put = await api('put', `/quotes/${r2}/items`, {
+      items: [
+        { requestItemId: x, quantityKg: 25000 }, // mantido
+        { requestItemId: y, quantityKg: 800 }, // alterado
+        { description: `Item novo ${runId}`, quantityKg: 10 }, // novo
+      ],
+    });
+    expect(put.status).toBe(200);
+
+    const token = await sendAndGetToken(r2);
+    const view = await pGet(token);
+
+    expect(view.status).toBe(200);
+    expect(view.body.state).toBe('revision');
+    expect(view.body.items.map((item: { quantityKg: string }) => item.quantityKg)).toEqual(['25000.000', '800.000', '10.000']);
+    const r2Ids = await itemIds(r2);
+    expect(view.body.items.map((item: { quoteItemId: number }) => item.quoteItemId)).toEqual(r2Ids);
+    expect(view.body.previousOffer.items).toEqual([{ quoteItemId: r2Ids[0], packaging: '25 kg bag', fobPricePerKg: '0.7000', cfrPricePerKg: '0.7950' }]);
   });
 });
