@@ -320,6 +320,25 @@ describe('POST /quotes/:id/send - envio', () => {
     expect(tx.indentSupplier.update).not.toHaveBeenCalled();
   });
 
+  it('revisao com quantidade por cotacao: o e-mail leva a quantidade EFETIVA de cada item (nao a da solicitacao)', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentQuote.findUnique.mockResolvedValue(
+      draftQuote({
+        revision: 2,
+        baseQuoteId: 99,
+        items: [quoteItemRow(201, 21, { quantityKg: '12500.500' }), quoteItemRow(202, 22, { quantityKg: '800.000' })],
+      }),
+    );
+
+    const res = await call('post', '/quotes/100/send', cookie, sendBody());
+
+    expect(res.status).toBe(200);
+    const html = String(sentMails()[0].html);
+    expect(html).toContain('12,500.5');
+    expect(html).toContain('800');
+    expect(html).not.toContain('25,000');
+  });
+
   it('revisao (R2): kind REVISION, assunto com "R2 - " e tokens anteriores da cadeia revogados (superseded)', async () => {
     const cookie = await loginAs('comprador');
     tx.indentQuote.findUnique.mockResolvedValue(draftQuote({ revision: 2, baseQuoteId: 99 }));

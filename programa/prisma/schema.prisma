@@ -1695,6 +1695,7 @@ model IndentQuote {
   paymentTerms           String?
   manufacturer           String?
   notes                  String?
+  revisionReason         String? // motivo (opcional) da edicao de itens da revisao R2+
   createdAt       DateTime          @default(now())
   updatedAt       DateTime          @updatedAt
   request         IndentRequest     @relation(fields: [requestId], references: [id], onDelete: Restrict)
@@ -1718,6 +1719,8 @@ model IndentQuoteItem {
   id            Int               @id @default(autoincrement())
   quoteId       Int
   requestItemId Int
+  // Revisao (R2+): quantidade POR COTACAO; null = usa IndentRequestItem.quantityKg. Leitura sempre via effectiveQuantityKg.
+  quantityKg    Decimal?          @db.Decimal(14, 3)
   packaging     String?
   fobPricePerKg Decimal?          @db.Decimal(14, 4)
   cfrPricePerKg Decimal?          @db.Decimal(14, 4)

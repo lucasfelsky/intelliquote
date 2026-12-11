@@ -50,11 +50,12 @@ indentRoutes.put('/requests/:id/reference', requireAuth, canWrite, IndentRequest
 indentRoutes.put('/requests/:id/note-items', requireAuth, canWrite, IndentRequestController.updateNoteItems);
 indentRoutes.get('/requests/:id', requireAuth, canRead, IndentRequestController.getById);
 
-// Cotacoes (PR 3). Leitura = equipe COMEX; as 6 acoes = admin/comprador/gestor (viewer le sem agir; comercial 403 em tudo). Sem DELETE.
+// Cotacoes (PR 3). Leitura = equipe COMEX; as acoes = admin/comprador/gestor (viewer le sem agir; comercial 403 em tudo). Sem DELETE.
 indentRoutes.get('/quotes', requireAuth, canRead, IndentQuoteController.list);
 indentRoutes.get('/quotes/:id', requireAuth, canRead, IndentQuoteController.getById);
 indentRoutes.post('/quotes/:id/mark-sent', requireAuth, canWrite, IndentQuoteController.markSent);
 indentRoutes.post('/quotes/:id/items', requireAuth, canWrite, IndentQuoteController.addFreeItem);
+indentRoutes.put('/quotes/:id/items', requireAuth, canWrite, IndentQuoteController.updateItems);
 indentRoutes.post('/quotes/:id/response', requireAuth, canWrite, IndentQuoteController.recordResponse);
 indentRoutes.post('/quotes/:id/accept', requireAuth, canWrite, IndentQuoteController.accept);
 indentRoutes.post('/quotes/:id/refuse', requireAuth, canWrite, IndentQuoteController.refuse);

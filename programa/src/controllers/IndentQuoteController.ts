@@ -7,6 +7,7 @@ import { HttpError, handleControllerError, parseId } from '../utils/http';
 import {
   indentQuoteEmptyBodySchema,
   indentQuoteFreeItemSchema,
+  indentQuoteItemsUpdateSchema,
   indentQuoteListQuerySchema,
   indentQuoteMarkSentSchema,
   indentQuoteResponseSchema,
@@ -40,7 +41,7 @@ function fail(res: Response, error: unknown): Response {
 
 type Action = (id: number, actor: IndentActor, role: string, body: unknown) => Promise<unknown>;
 
-// Boilerplate comum das 6 acoes: autenticacao, id e resposta (201 quando cria algo).
+// Boilerplate comum das acoes: autenticacao, id e resposta (201 quando cria algo).
 async function runAction(req: Request, res: Response, status: number, action: Action): Promise<Response> {
   try {
     const actor = actorOf(req);
@@ -94,6 +95,12 @@ export class IndentQuoteController {
   static addFreeItem(req: Request, res: Response): Promise<Response> {
     return runAction(req, res, 201, (id, actor, role, body) =>
       IndentQuoteWorkflowService.addFreeItem(id, indentQuoteFreeItemSchema.parse(body), actor, role),
+    );
+  }
+
+  static updateItems(req: Request, res: Response): Promise<Response> {
+    return runAction(req, res, 200, (id, actor, role, body) =>
+      IndentQuoteWorkflowService.updateItems(id, indentQuoteItemsUpdateSchema.parse(body), actor, role),
     );
   }
 

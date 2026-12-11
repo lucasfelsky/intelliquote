@@ -31,7 +31,7 @@ import {
   hasForbiddenBuyerPhrase,
   type IndentExposureProfile,
 } from '../utils/indentExposure';
-import { formatQuoteRef } from '../utils/indentQuote';
+import { effectiveQuantityKg, formatQuoteRef } from '../utils/indentQuote';
 import type { IndentSendInput } from '../validators/indentPortal';
 import { AuditLogService } from './AuditLogService';
 import { CompanyProfileService, readDispatchCc } from './CompanyProfileService';
@@ -273,7 +273,7 @@ function mailItems(quote: QuoteDetailRow) {
   return quote.items.map((item) => ({
     name: itemName(item),
     cas: item.requestItem.product?.cas ?? null,
-    quantityKg: new Prisma.Decimal(item.requestItem.quantityKg as Prisma.Decimal.Value).toFixed(3),
+    quantityKg: effectiveQuantityKg(item).toFixed(3),
   }));
 }
 

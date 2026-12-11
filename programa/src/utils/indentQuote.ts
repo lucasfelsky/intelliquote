@@ -122,3 +122,88 @@ export function parsePricePerKg(text: unknown): Prisma.Decimal | null {
   const value = new Prisma.Decimal(text);
   return value.greaterThan(0) ? value : null;
 }
+
+/** Quantidade POR COTACAO (revisao R2+): a da linha da cotacao quando houver, senao a do item da solicitacao. Sempre Decimal. */
+export function effectiveQuantityKg(item: {
+  quantityKg?: Prisma.Decimal | string | number | null;
+  requestItem: { quantityKg: Prisma.Decimal | string | number };
+}): Prisma.Decimal {
+  const own = item.quantityKg;
+  return new Prisma.Decimal(own === null || own === undefined ? item.requestItem.quantityKg : own);
+}
+
+/** O que gravar em `IndentQuoteItem.quantityKg`: `null` quando igual a quantidade da solicitacao (compara em Decimal exato). */
+export function storedQuantityKg(input: DecimalInput, requestQty: DecimalInput): Prisma.Decimal | null {
+  const value = new Prisma.Decimal(input);
+  return value.equals(new Prisma.Decimal(requestQty)) ? null : value;
+}
+
+export type RevisionChange = 'kept' | 'changed' | 'new';
+
+export interface RevisionCurrentItem {
+  requestItemId: number;
+  qty: Prisma.Decimal;
+}
+
+export interface RevisionPreviousItem {
+  requestItemId: number;
+  qty: Prisma.Decimal;
+  fob: Prisma.Decimal | null;
+  cfr: Prisma.Decimal | null;
+  packaging: string | null;
+  name: string;
+  cas: string | null;
+}
+
+export interface RevisionDiff {
+  byRequestItem: Map<
+    number,
+    { change: RevisionChange; previousQty: Prisma.Decimal | null; previousFob: Prisma.Decimal | null; previousCfr: Prisma.Decimal | null }
+  >;
+  removed: RevisionPreviousItem[];
+  counts: { kept: number; changed: number; new: number; removed: number };
+}
+
+/**
+ * Diff R(n) x R(n-1) por `requestItemId` e quantidade efetiva: `kept` (na anterior, mesma qtd), `changed` (na anterior, qtd
+ * diferente), `new` (fora da anterior) e `removed` (so na anterior). Ordem dos removidos = ordem da anterior.
+ * Sem anterior (`previous` null): nada e comparavel (mapa vazio, contagens zeradas).
+ */
+export function computeRevisionDiff(
+  current: RevisionCurrentItem[],
+  previous: RevisionPreviousItem[] | null,
+): RevisionDiff {
+  const byRequestItem: RevisionDiff['byRequestItem'] = new Map();
+  const counts = { kept: 0, changed: 0, new: 0, removed: 0 };
+
+  if (!previous) {
+    return { byRequestItem, removed: [], counts };
+  }
+
+  const previousById = new Map(previous.map((item) => [item.requestItemId, item]));
+  const currentIds = new Set(current.map((item) => item.requestItemId));
+
+  for (const item of current) {
+    const before = previousById.get(item.requestItemId);
+
+    if (!before) {
+      byRequestItem.set(item.requestItemId, { change: 'new', previousQty: null, previousFob: null, previousCfr: null });
+      counts.new += 1;
+      continue;
+    }
+
+    const change: RevisionChange = before.qty.equals(item.qty) ? 'kept' : 'changed';
+    byRequestItem.set(item.requestItemId, {
+      change,
+      previousQty: before.qty,
+      previousFob: before.fob,
+      previousCfr: before.cfr,
+    });
+    counts[change] += 1;
+  }
+
+  const removed = previous.filter((item) => !currentIds.has(item.requestItemId));
+  counts.removed = removed.length;
+
+  return { byRequestItem, removed, counts };
+}

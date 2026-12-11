@@ -19,7 +19,7 @@ describe('IQ Indent - cotacoes (DB)', () => {
   let productId = 0;
   const requestIds: number[] = [];
 
-  async function api(method: 'get' | 'post', path: string, body?: object) {
+  async function api(method: 'get' | 'post' | 'put', path: string, body?: object) {
     const req = request(app)[method](`/api/v1/indent${path}`).set('Cookie', cookies);
     return method === 'get' ? req : req.send(body ?? {});
   }
@@ -55,6 +55,31 @@ describe('IQ Indent - cotacoes (DB)', () => {
     });
     expect(res.status).toBe(200);
     return res;
+  }
+
+  // Solicitacao com 3 itens (X cadastrado 25000 kg, Y livre 1000 kg, Z livre 500 kg), cotacoes de A e B respondidas e a R2 (RASCUNHO) de A.
+  async function newRevisionScenario() {
+    const created = await api('post', '/requests', {
+      clientId,
+      items: [
+        { productId, description: `Produto cadastrado ${runId}`, quantityKg: 25000 },
+        { description: `Item Y ${runId}`, quantityKg: 1000 },
+        { description: `Item Z ${runId}`, quantityKg: 500 },
+      ],
+    });
+    expect(created.status).toBe(201);
+    requestIds.push(created.body.id);
+    const generated = await api('post', `/requests/${created.body.id}/quotes`, {
+      suppliers: [{ supplierId: supplierIds[0]! }, { supplierId: supplierIds[1]! }],
+    });
+    expect(generated.status).toBe(201);
+    const [quoteA, quoteB] = (generated.body.quotes as Array<{ id: number }>).map((quote) => quote.id) as [number, number];
+    await respond(quoteA);
+    await respond(quoteB);
+    const revision = await api('post', `/quotes/${quoteA}/revision`);
+    expect(revision.status).toBe(201);
+    const items = (await prisma.indentRequestItem.findMany({ where: { requestId: created.body.id }, orderBy: { position: 'asc' } })).map((item) => item.id) as [number, number, number];
+    return { requestId: created.body.id as number, quoteA, quoteB, r2: revision.body.id as number, items };
   }
 
   beforeAll(async () => {
@@ -266,5 +291,116 @@ describe('IQ Indent - cotacoes (DB)', () => {
     expect(await prisma.indentRequestItem.count({ where: { requestId } })).toBe(2);
     expect(await prisma.indentQuoteItem.count({ where: { quoteId: quoteIds[0]! } })).toBe(2);
     expect(await prisma.indentQuoteItem.count({ where: { quoteId: quoteIds[1]! } })).toBe(1);
+  });
+
+  testDbSkip('a migration criou IndentQuoteItem.quantityKg (Decimal 14,3 nullable) e IndentQuote.revisionReason (nullable)', async () => {
+    const columns = await prisma.$queryRaw<Array<{ table_name: string; column_name: string; numeric_scale: number | null; numeric_precision: number | null; is_nullable: string }>>`
+      SELECT table_name, column_name, numeric_scale, numeric_precision, is_nullable FROM information_schema.columns
+      WHERE (table_name = 'IndentQuoteItem' AND column_name = 'quantityKg') OR (table_name = 'IndentQuote' AND column_name = 'revisionReason')`;
+    const quantity = columns.find((c) => c.column_name === 'quantityKg');
+
+    expect(quantity).toMatchObject({ table_name: 'IndentQuoteItem', numeric_precision: 14, numeric_scale: 3, is_nullable: 'YES' });
+    expect(columns.find((c) => c.column_name === 'revisionReason')).toMatchObject({ table_name: 'IndentQuote', is_nullable: 'YES' });
+  });
+
+  testDbSkip('PUT na R2 (altera, remove, adiciona): a R1 e a cotacao do outro fornecedor ficam intactas e a quantidade da solicitacao nao muda', async () => {
+    const { requestId, quoteA, quoteB, r2, items } = await newRevisionScenario();
+    const [x, y, z] = items;
+    const beforeB = await api('get', `/quotes/${quoteB}`);
+    const beforeR1 = await api('get', `/quotes/${quoteA}`);
+
+    const res = await api('put', `/quotes/${r2}/items`, {
+      reason: 'Cliente reduziu o volume',
+      items: [
+        { requestItemId: x, quantityKg: 20000 }, // alterado
+        { requestItemId: z, quantityKg: 500 }, // mantido
+        { description: `Item novo ${runId}`, quantityKg: 12.5 }, // novo
+      ],
+    });
+
+    expect(res.status).toBe(200);
+    expect(res.body.revisionReason).toBe('Cliente reduziu o volume');
+    expect(res.body.items.map((item: { requestItemId: number; quantityKg: string; change: string }) => [item.quantityKg, item.change])).toEqual([
+      ['20000.000', 'changed'],
+      ['500.000', 'kept'],
+      ['12.500', 'new'],
+    ]);
+    expect(res.body.revisionDiff.counts).toEqual({ kept: 1, changed: 1, new: 1, removed: 1 });
+    expect(res.body.revisionDiff.removed.map((item: { requestItemId: number }) => item.requestItemId)).toEqual([y]);
+
+    // R2 no banco: valor so onde difere da solicitacao (null no mantido e no novo)
+    const r2Items = await prisma.indentQuoteItem.findMany({ where: { quoteId: r2 }, orderBy: { requestItemId: 'asc' } });
+    expect(r2Items.map((item) => [item.requestItemId === x ? 'x' : item.requestItemId === z ? 'z' : 'novo', item.quantityKg?.toFixed(3) ?? null])).toEqual([
+      ['x', '20000.000'],
+      ['z', null],
+      ['novo', null],
+    ]);
+    expect((await prisma.indentQuote.findUniqueOrThrow({ where: { id: r2 } })).revisionReason).toBe('Cliente reduziu o volume');
+
+    // R1 de A e cotacao de B: mesmos itens, precos e quantidades efetivas
+    const afterR1 = await api('get', `/quotes/${quoteA}`);
+    const afterB = await api('get', `/quotes/${quoteB}`);
+    expect(afterR1.body.items).toEqual(beforeR1.body.items);
+    expect(afterB.body.items).toEqual(beforeB.body.items);
+    expect(afterB.body.items.map((item: { quantityKg: string }) => item.quantityKg)).toEqual(['25000.000', '1000.000', '500.000']);
+    expect(await prisma.indentQuoteItem.count({ where: { quoteId: { in: [quoteA, quoteB] }, quantityKg: { not: null } } })).toBe(0);
+
+    // a solicitacao nao foi editada: X segue com 25000 e Y segue la (a R1 ainda o usa); so entrou o item novo
+    const requestItems = await prisma.indentRequestItem.findMany({ where: { requestId }, orderBy: { position: 'asc' } });
+    expect(requestItems.map((item) => item.quantityKg.toFixed(3))).toEqual(['25000.000', '1000.000', '500.000', '12.500']);
+    const audit = await prisma.auditLog.findMany({ where: { entityType: 'indent_quote', entityId: String(r2), action: 'indent_quote.items_updated' } });
+    expect(audit).toHaveLength(1);
+
+    // item novo retirado numa 2a edicao antes do envio some da solicitacao (orfao); Y e o restaurado voltam a poder entrar
+    const novoId = requestItems[3]!.id;
+    const back = await api('put', `/quotes/${r2}/items`, {
+      items: [
+        { requestItemId: x, quantityKg: 25000 },
+        { requestItemId: y, quantityKg: 300 },
+        { requestItemId: z, quantityKg: 500 },
+      ],
+    });
+    expect(back.status).toBe(200);
+    expect(back.body.revisionReason).toBeNull();
+    expect(back.body.revisionDiff.counts).toEqual({ kept: 2, changed: 1, new: 0, removed: 0 });
+    expect(await prisma.indentRequestItem.count({ where: { id: novoId } })).toBe(0);
+    expect((await prisma.indentQuoteItem.findFirstOrThrow({ where: { quoteId: r2, requestItemId: x } })).quantityKg).toBeNull();
+    expect((await prisma.indentQuoteItem.findFirstOrThrow({ where: { quoteId: r2, requestItemId: y } })).quantityKg?.toFixed(3)).toBe('300.000');
+  });
+
+  testDbSkip('2 PUT paralelos na mesma R2 -> ambos terminam sem deadlock e o estado final e um dos dois payloads INTEIRO', async () => {
+    const { r2, items } = await newRevisionScenario();
+    const [x, y, z] = items;
+    const payloadA = { items: [{ requestItemId: x, quantityKg: 1111 }, { requestItemId: y, quantityKg: 222 }] };
+    const payloadB = { items: [{ requestItemId: x, quantityKg: 3333 }, { requestItemId: z, quantityKg: 444 }] };
+
+    const results = await Promise.all([api('put', `/quotes/${r2}/items`, payloadA), api('put', `/quotes/${r2}/items`, payloadB)]);
+
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
+    const final = await api('get', `/quotes/${r2}`);
+    const state = (final.body.items as Array<{ requestItemId: number; quantityKg: string }>).map((item) => `${item.requestItemId}:${item.quantityKg}`);
+    const expectedA = [`${x}:1111.000`, `${y}:222.000`];
+    const expectedB = [`${x}:3333.000`, `${z}:444.000`];
+    expect([expectedA, expectedB]).toContainEqual(state);
+  });
+
+  testDbSkip('PUT x send em paralelo na mesma R2 -> sem deadlock; o send sempre 200 e, se ele venceu, o PUT e 409 e nada foi editado', async () => {
+    const { r2, items } = await newRevisionScenario();
+    const [x] = items;
+
+    const [put, send] = await Promise.all([
+      api('put', `/quotes/${r2}/items`, { items: [{ requestItemId: x, quantityKg: 777 }] }),
+      api('post', `/quotes/${r2}/send`, { recipients: ['a1@forn.test'], destinationPort: 'Santos', showClientName: false, saveToSupplier: false }),
+    ]);
+
+    expect(send.status).toBe(200);
+    expect([200, 409]).toContain(put.status);
+    expect((await prisma.indentQuote.findUniqueOrThrow({ where: { id: r2 } })).status).toBe('ENVIADA');
+    const quantities = (await prisma.indentQuoteItem.findMany({ where: { quoteId: r2 } })).length;
+    if (put.status === 409) {
+      expect(quantities).toBe(3); // o send venceu: a lista original segue inteira
+    } else {
+      expect(quantities).toBe(1); // o PUT venceu e o send enviou a lista editada
+    }
   });
 });

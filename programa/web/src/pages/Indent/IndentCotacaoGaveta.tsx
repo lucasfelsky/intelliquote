@@ -12,8 +12,10 @@ import {
   recordIndentQuoteResponse,
   refuseIndentQuote,
   requestIndentQuoteRevision,
+  updateIndentQuoteItems,
   type IndentQuoteDetail,
 } from '@/services/indentQuotes';
+import { listIndentProductOptions } from '@/services/indent';
 import type { IndentSendResponse } from '@/services/indentEnvio';
 import {
   QUOTE_STATUS,
@@ -30,6 +32,8 @@ import {
   todayKeyBr,
 } from './indentCotacao';
 import IndentCotacaoItens, { type FreeItemState, type PriceValues } from './IndentCotacaoItens';
+import IndentCotacaoRevisaoItens from './IndentCotacaoRevisaoItens';
+import { SEM_ERROS, criarRascunho, errosDoServidor, montarPayload, rascunhoSujo, type ErrosRevisao } from './indentRevisao';
 import { formatarDataHora, mensagemDoErro, parseQuantidadePtBr } from './indentFila';
 import IndentEnviarModal from './IndentEnviarModal';
 import IndentPortalSecao from './IndentPortalSecao';
@@ -52,6 +56,8 @@ type Acao = {
   mensagem: (dados: IndentQuoteDetail) => string;
   /** Aceite, recusa e revisao fecham a gaveta; marcar como enviada, registrar resposta e item livre a mantem aberta. */
   fecha: boolean;
+  /** Depois do sucesso (e do toast): ex. refazer o rascunho dos itens da revisao e abrir a janela de envio. */
+  aoSucesso?: (dados: IndentQuoteDetail) => void;
 };
 
 interface RespostaForm {
@@ -193,6 +199,8 @@ function GavetaFormulario({
   const hoje = todayKeyBr();
   const acoes = new Set(quote.allowedActions);
   const emResposta = acoes.has('response');
+  // Revisao (R2+) em rascunho: os itens viram o editor (quantidade por cotacao, remover, adicionar, motivo) no lugar da tabela de leitura.
+  const emRevisao = quote.revision > 1 && acoes.has('items');
 
   const [sentOn, setSentOn] = useState(hoje);
   const [resposta, setResposta] = useState<RespostaForm>({
@@ -212,6 +220,10 @@ function GavetaFormulario({
   const [erroTopo, setErroTopo] = useState<string | null>(null);
   const [focoErro, setFocoErro] = useState(0);
   const [livre, setLivre] = useState<FreeItemState>({ aberto: false, descricao: '', quantidade: '', erro: null });
+  const [rascunho, setRascunho] = useState(() => criarRascunho(quote));
+  const [errosRev, setErrosRev] = useState<ErrosRevisao>(SEM_ERROS);
+  const produtos = useQuery({ queryKey: ['indent', 'products', 'options'], queryFn: listIndentProductOptions, enabled: emRevisao });
+  const sujo = emRevisao && rascunhoSujo(rascunho, quote);
 
   // Foco inicial: o formulario so existe depois da consulta (o Modal ja procurou o data-autofocus no "Carregando") e remonta a cada acao
   // bem-sucedida (marcar como enviada, incluir item). Vai para o campo marcado com data-autofocus; sem ele, so se o foco se perdeu
@@ -252,6 +264,7 @@ function GavetaFormulario({
       }
       qc.setQueryData(['indent', 'quotes', quote.id], dados);
       mostrar('salvo', mensagem, '');
+      acao.aoSucesso?.(dados);
     },
     onError: (erro) => {
       if (erro instanceof ApiError) {
@@ -259,6 +272,11 @@ function GavetaFormulario({
         const mensagem = corpo && typeof corpo.message === 'string' ? corpo.message : erro.message;
         const caminho = corpo && typeof corpo.path === 'string' ? corpo.path : '';
 
+        if (erro.status === 400 && caminho && emRevisao && /^(items|reason)(\.|$)/.test(caminho)) {
+          setErrosRev(errosDoServidor(rascunho, caminho, mensagem));
+          setFocoErro((n) => n + 1);
+          return;
+        }
         if (erro.status === 400 && caminho) {
           if (caminho === 'description' || caminho === 'quantityKg') {
             setLivre((atual) => ({ ...atual, erro: { campo: caminho === 'description' ? 'descricao' : 'quantidade', mensagem } }));
@@ -283,10 +301,36 @@ function GavetaFormulario({
   function disparar(acao: Acao) {
     setErroTopo(null);
     setErros({});
+    setErrosRev(SEM_ERROS);
     mutacao.mutate(acao);
   }
 
+  // Salva a lista desejada da revisao (PUT atomico); `depois` roda so no sucesso (ex.: abrir a janela de envio com a lista ja gravada).
+  function salvarItens(depois?: () => void) {
+    const montagem = montarPayload(rascunho, produtos.data ?? []);
+    if (!montagem.payload) {
+      setErroTopo(null);
+      setErrosRev(montagem.erros);
+      setFocoErro((n) => n + 1);
+      return;
+    }
+    const payload = montagem.payload;
+    disparar({
+      executar: () => updateIndentQuoteItems(quote.id, payload),
+      mensagem: () => `Itens de ${quote.ref} atualizados`,
+      fecha: false,
+      aoSucesso: (dados) => {
+        setRascunho(criarRascunho(dados));
+        depois?.();
+      },
+    });
+  }
+
   function marcarEnviada() {
+    if (sujo) {
+      setErroTopo('Salve as alterações dos itens antes.');
+      return;
+    }
     disparar({
       executar: () => markIndentQuoteSent(quote.id, sentOn),
       mensagem: () => `Cotação ${quote.ref} marcada como enviada para ${fornecedor}`,
@@ -636,23 +680,37 @@ function GavetaFormulario({
         </fieldset>
       )}
 
-      <IndentCotacaoItens
-        quote={quote}
-        editable={emResposta}
-        canAddFree={acoes.has('items')}
-        values={valores}
-        onValue={(itemId, campo, valor) =>
-          setValores((atual) => ({ ...atual, [itemId]: { ...(atual[itemId] ?? { packaging: '', fob: '', cfr: '' }), [campo]: valor } }))
-        }
-        errors={erros}
-        totalTexto={totalEstimado === null ? '—' : formatMoney(totalEstimado, quote.currency)}
-        free={livre}
-        onFreeChange={(campo, valor) => setLivre((atual) => ({ ...atual, [campo]: valor }))}
-        onFreeOpen={() => setLivre({ aberto: true, descricao: '', quantidade: '', erro: null })}
-        onFreeCancel={() => setLivre({ aberto: false, descricao: '', quantidade: '', erro: null })}
-        onFreeSubmit={incluirItemLivre}
-        pendente={pendente}
-      />
+      {emRevisao ? (
+        <IndentCotacaoRevisaoItens
+          quote={quote}
+          rascunho={rascunho}
+          onChange={(novo) => {
+            setRascunho(novo);
+            if (errosRev !== SEM_ERROS) setErrosRev(SEM_ERROS);
+          }}
+          erros={errosRev}
+          produtos={produtos.data ?? []}
+          pendente={pendente}
+        />
+      ) : (
+        <IndentCotacaoItens
+          quote={quote}
+          editable={emResposta}
+          canAddFree={acoes.has('items')}
+          values={valores}
+          onValue={(itemId, campo, valor) =>
+            setValores((atual) => ({ ...atual, [itemId]: { ...(atual[itemId] ?? { packaging: '', fob: '', cfr: '' }), [campo]: valor } }))
+          }
+          errors={erros}
+          totalTexto={totalEstimado === null ? '—' : formatMoney(totalEstimado, quote.currency)}
+          free={livre}
+          onFreeChange={(campo, valor) => setLivre((atual) => ({ ...atual, [campo]: valor }))}
+          onFreeOpen={() => setLivre({ aberto: true, descricao: '', quantidade: '', erro: null })}
+          onFreeCancel={() => setLivre({ aberto: false, descricao: '', quantidade: '', erro: null })}
+          onFreeSubmit={incluirItemLivre}
+          pendente={pendente}
+        />
+      )}
 
       <div className="modal-actions">
         {acoes.has('mark-sent') && (
@@ -686,11 +744,18 @@ function GavetaFormulario({
               // aria-disabled (e nao disabled): o foco fica no botao. O foco explicito garante a origem do restoreFocus mesmo onde o clique nao foca (Safari).
               if (pendente) return;
               event.currentTarget.focus();
-              onEnviar();
+              // Revisao com mudanca nao salva: grava a lista e so entao abre a janela (o send-context e refeito pela invalidacao).
+              if (sujo) salvarItens(onEnviar);
+              else onEnviar();
             }}
           >
             <Icon name="send" size={16} />
-            Enviar ao fornecedor
+            {quote.revision > 1 ? 'Enviar revisão ao fornecedor' : 'Enviar ao fornecedor'}
+          </button>
+        )}
+        {sujo && (
+          <button type="button" className="ghost-button" aria-busy={pendente} disabled={pendente} onClick={() => salvarItens()}>
+            Salvar alterações
           </button>
         )}
         {emResposta && (
@@ -716,7 +781,7 @@ function GavetaFormulario({
             Aceitar e abrir processo
           </button>
         )}
-        {quote.allowedActions.length === 0 && (
+        {(quote.allowedActions.length === 0 || emRevisao) && (
           <button type="button" className="ghost-button" onClick={() => onClose()}>
             Fechar
           </button>

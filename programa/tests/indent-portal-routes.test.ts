@@ -312,8 +312,8 @@ describe('view (GET) por allowlist', () => {
       manufacturer: 'Acme Works',
       notes: 'nota interna da R1',
       items: [
-        { requestItemId: 22, packaging: '  50 KG   bag ', fobPricePerKg: '1.2', cfrPricePerKg: '1.35' },
-        { requestItemId: 21, packaging: 'Pallet 1t', fobPricePerKg: '0.7', cfrPricePerKg: '0.795' },
+        { requestItemId: 22, quantityKg: null, requestItem: { quantityKg: '25000' }, packaging: '  50 KG   bag ', fobPricePerKg: '1.2', cfrPricePerKg: '1.35' },
+        { requestItemId: 21, quantityKg: null, requestItem: { quantityKg: '25000' }, packaging: 'Pallet 1t', fobPricePerKg: '0.7', cfrPricePerKg: '0.795' },
       ],
     });
 
@@ -329,6 +329,87 @@ describe('view (GET) por allowlist', () => {
       { quoteItemId: 202, packaging: '50 kg bag', fobPricePerKg: '1.2000', cfrPricePerKg: '1.3500' },
     ]);
     expect(JSON.stringify(res.body)).not.toContain('nota interna');
+  });
+
+  describe('revisao com itens editados (quantidade por cotacao)', () => {
+    const previousRow = (items: Array<Record<string, unknown>>) => ({
+      currency: 'EUR',
+      productionLeadTimeDays: 25,
+      paymentTerms: 'T/T 60 days after B/L date',
+      validUntil: new Date('2026-12-30T00:00:00Z'),
+      manufacturer: 'Acme Works',
+      items,
+    });
+    const priced = (requestItemId: number, overrides: Record<string, unknown> = {}) => ({
+      requestItemId,
+      quantityKg: null,
+      requestItem: { quantityKg: '25000' },
+      packaging: '25 kg bag',
+      fobPricePerKg: '0.7',
+      cfrPricePerKg: '0.795',
+      ...overrides,
+    });
+
+    it('previousOffer.items traz SO o mantido: alterado, novo e removido ficam de fora (cabecalho segue pre-preenchido)', async () => {
+      prismaMock.indentQuote.findUnique.mockResolvedValue(
+        portalQuote({
+          revision: 2,
+          items: [
+            portalItem(201, 21, 'Zinco'),
+            portalItem(202, 22, 'Acido citrico', { quantityKg: '10000' }),
+            portalItem(203, 23, 'Ureia tecnica'),
+          ],
+        }),
+      );
+      prismaMock.indentQuote.findFirst.mockResolvedValue(previousRow([priced(21), priced(22), priced(24)]));
+
+      const res = await portal('get', url());
+
+      expect(res.status).toBe(200);
+      expect(res.body.previousOffer.items).toEqual([
+        { quoteItemId: 201, packaging: '25 kg bag', fobPricePerKg: '0.7000', cfrPricePerKg: '0.7950' },
+      ]);
+      expect(res.body.previousOffer.currency).toBe('EUR');
+      expect(res.body.previousOffer.paymentTerms).toBe('T/T 60 days after B/L date');
+    });
+
+    it('restaurado com quantidade igual a anterior conta como mantido, mesmo com representacao diferente (null x 25000.000)', async () => {
+      prismaMock.indentQuote.findUnique.mockResolvedValue(
+        portalQuote({ revision: 2, items: [portalItem(202, 22, 'Acido citrico', { quantityKg: '25000.000' })] }),
+      );
+      prismaMock.indentQuote.findFirst.mockResolvedValue(previousRow([priced(22, { fobPricePerKg: '1.2', cfrPricePerKg: '1.35' })]));
+
+      const res = await portal('get', url());
+
+      expect(res.body.previousOffer.items).toEqual([
+        { quoteItemId: 202, packaging: '25 kg bag', fobPricePerKg: '1.2000', cfrPricePerKg: '1.3500' },
+      ]);
+    });
+
+    it('quantidade da anterior ja era por cotacao: igual ao valor efetivo atual mantem, diferente tira', async () => {
+      prismaMock.indentQuote.findUnique.mockResolvedValue(
+        portalQuote({ revision: 2, items: [portalItem(201, 21, 'Zinco', { quantityKg: '8000' }), portalItem(202, 22, 'Acido citrico')] }),
+      );
+      prismaMock.indentQuote.findFirst.mockResolvedValue(
+        previousRow([priced(21, { quantityKg: '8000.000' }), priced(22, { quantityKg: '9000' })]),
+      );
+
+      const res = await portal('get', url());
+
+      expect(res.body.previousOffer.items.map((item: { quoteItemId: number }) => item.quoteItemId)).toEqual([201]);
+    });
+
+    it('view.items[].quantityKg e a efetiva da cotacao e as chaves de items[] seguem as mesmas (guarda de sigilo)', async () => {
+      prismaMock.indentQuote.findUnique.mockResolvedValue(
+        portalQuote({ revision: 2, items: [portalItem(201, 21, 'Zinco', { quantityKg: '12500.5' }), portalItem(202, 22, 'Acido citrico')] }),
+      );
+      prismaMock.indentQuote.findFirst.mockResolvedValue(null);
+
+      const res = await portal('get', url());
+
+      expect(res.body.items.map((item: { quantityKg: string }) => item.quantityKg)).toEqual(['12500.500', '25000.000']);
+      expect(Object.keys(res.body.items[0]).sort()).toEqual(['cas', 'name', 'quantityKg', 'quoteItemId']);
+    });
   });
 
   it('sent (resposta do portal): inclui a resposta e a observacao do fornecedor, e os anexos', async () => {

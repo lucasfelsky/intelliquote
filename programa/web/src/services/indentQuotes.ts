@@ -46,6 +46,31 @@ export interface IndentQuoteItem {
   packaging: string | null;
   fobPricePerKg: string | null;
   cfrPricePerKg: string | null;
+  /**
+   * Revisao (R2+): situacao do item contra a revisao imediatamente anterior e os valores dela. `quantityKg` ja e a EFETIVA
+   * (a da cotacao quando houver, senao a da solicitacao). Opcionais para tolerar fixtures antigas; null na R1.
+   */
+  change?: 'kept' | 'changed' | 'new' | null;
+  previousQuantityKg?: string | null;
+  previousFobPricePerKg?: string | null;
+  previousCfrPricePerKg?: string | null;
+}
+
+/** Item que estava na revisao anterior e nao esta nesta (candidato a "Restaurar"). */
+export interface IndentQuoteRemovedItem {
+  requestItemId: number;
+  name: string;
+  cas: string | null;
+  quantityKg: string;
+  fobPricePerKg: string | null;
+  cfrPricePerKg: string | null;
+}
+
+export interface IndentQuoteRevisionDiff {
+  previousQuoteId: number;
+  previousRef: string;
+  counts: { kept: number; changed: number; new: number; removed: number };
+  removed: IndentQuoteRemovedItem[];
 }
 
 export interface IndentQuoteDetail extends Omit<IndentQuoteRow, 'exception' | 'client'> {
@@ -68,6 +93,19 @@ export interface IndentQuoteDetail extends Omit<IndentQuoteRow, 'exception' | 'c
   allowedActions: IndentQuoteAction[];
   /** Envio por e-mail (PR 4): `hasTokens` = ha link do portal ATIVO. Opcional para tolerar fixtures antigas. */
   portal?: { hasTokens: boolean };
+  /** Motivo (opcional) da edicao de itens desta revisao. Opcionais abaixo: toleram fixtures antigas; `revisionDiff` e null na R1. */
+  revisionReason?: string | null;
+  revisionDiff?: IndentQuoteRevisionDiff | null;
+}
+
+/** Item da lista desejada do PUT: existente da solicitacao (`requestItemId`) ou novo (livre ou do catalogo via `productId`). */
+export type IndentQuoteItemsUpdateEntry =
+  | { requestItemId: number; quantityKg: number }
+  | { productId?: number; description: string; quantityKg: number };
+
+export interface IndentQuoteItemsUpdateInput {
+  reason: string | null;
+  items: IndentQuoteItemsUpdateEntry[];
 }
 
 export interface IndentQuoteResponseInput {
@@ -96,6 +134,11 @@ export function markIndentQuoteSent(id: number, sentOn: string): Promise<IndentQ
 
 export function addIndentQuoteFreeItem(id: number, input: { description: string; quantityKg: number }): Promise<IndentQuoteDetail> {
   return api.post<IndentQuoteDetail>(`${BASE}/${id}/items`, input);
+}
+
+/** Edicao atomica dos itens da revisao (R2+ em RASCUNHO): lista desejada COMPLETA. Devolve o detalhe atualizado. */
+export function updateIndentQuoteItems(id: number, input: IndentQuoteItemsUpdateInput): Promise<IndentQuoteDetail> {
+  return api.put<IndentQuoteDetail>(`${BASE}/${id}/items`, input as unknown as Record<string, unknown>);
 }
 
 export function recordIndentQuoteResponse(id: number, input: IndentQuoteResponseInput): Promise<IndentQuoteDetail> {

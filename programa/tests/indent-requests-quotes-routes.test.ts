@@ -24,6 +24,42 @@ import {
 
 beforeEach(resetRequestMocks);
 
+describe('GET /api/v1/indent/requests/:id - total das cotacoes pela quantidade efetiva', () => {
+  it('usa a quantidade da propria cotacao quando houver e a do item da solicitacao quando for null', async () => {
+    const quote = (id: number, items: Array<Record<string, unknown>>) => ({
+      id,
+      status: 'RESPONDIDA',
+      revision: id === 101 ? 2 : 1,
+      exceptionReason: null,
+      exceptionByName: null,
+      exceptionAt: null,
+      currency: 'USD',
+      supplier: { id: 5, name: 'Acme Chemicals' },
+      items,
+    });
+    prismaMock.indentRequest.findUnique.mockResolvedValue(
+      requestRow({
+        status: 'COTACAO',
+        quotes: [
+          quote(100, [{ cfrPricePerKg: '0.8000', quantityKg: null, requestItem: { quantityKg: '25000' } }]),
+          quote(101, [
+            { cfrPricePerKg: '0.8000', quantityKg: '10000.000', requestItem: { quantityKg: '25000' } },
+            { cfrPricePerKg: '1.0000', quantityKg: null, requestItem: { quantityKg: '500' } },
+          ]),
+        ],
+      }),
+    );
+    const cookie = await loginAs('viewer');
+
+    const res = await call('get', '/requests/11', cookie);
+
+    expect(res.status).toBe(200);
+    expect(res.body.quotes[0].total).toBe('20000.00');
+    // 10000 x 0,80 + 500 x 1,00
+    expect(res.body.quotes[1].total).toBe('8500.00');
+  });
+});
+
 describe('/api/v1/indent/requests - cobertura e restricao no seletor de fornecedores', () => {
   it('calcula cobertura, allowed, blockedReason, approvedByClient e ordena permitido > cobertura > nome', async () => {
     prismaMock.indentRequest.findUnique.mockResolvedValue(requestRow({ client: restrictedClient('APROVADOS', [5, 8]) }));

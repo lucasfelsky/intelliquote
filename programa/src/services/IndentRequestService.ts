@@ -4,7 +4,7 @@ import { cleanProposedName, normalizeItemNameKey } from '../utils/commercialItem
 import { buildPaginatedResponse, HttpError } from '../utils/http';
 import { formatProcessNumber } from '../utils/indentProcessNumber';
 import { businessDaysSince } from '../utils/indentQueue';
-import { computeQuoteTotal, formatQuoteRef } from '../utils/indentQuote';
+import { computeQuoteTotal, effectiveQuantityKg, formatQuoteRef } from '../utils/indentQuote';
 import { todayKeyInSaoPaulo } from '../utils/supplierDocumentDates';
 import type { NoteItemsInput } from '../validators/indentPipedrive';
 import type {
@@ -65,7 +65,7 @@ const detailInclude = {
       exceptionAt: true,
       currency: true,
       supplier: { select: { id: true, name: true } },
-      items: { select: { cfrPricePerKg: true, requestItem: { select: { quantityKg: true } } } },
+      items: { select: { cfrPricePerKg: true, quantityKg: true, requestItem: { select: { quantityKg: true } } } },
     },
   },
 } satisfies Prisma.IndentRequestInclude;
@@ -161,7 +161,7 @@ function serializeDetail(row: DetailRow, now: Date, slaBusinessDays: number) {
       revision: quote.revision,
       currency: quote.currency,
       total: computeQuoteTotal(
-        quote.items.map((item) => ({ quantityKg: item.requestItem.quantityKg, cfrPricePerKg: item.cfrPricePerKg })),
+        quote.items.map((item) => ({ quantityKg: effectiveQuantityKg(item), cfrPricePerKg: item.cfrPricePerKg })),
       ),
       supplier: { id: quote.supplier.id, name: quote.supplier.name },
       exception: quote.exceptionReason

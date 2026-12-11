@@ -137,6 +137,67 @@ export const indentQuoteFreeItemSchema = z.strictObject(
   FORBIDDEN_FIELD,
 );
 
+// Edicao de itens da revisao (R2+, RASCUNHO): lista DESEJADA completa. `requestItemId` = item ja existente da solicitacao
+// (mantido, alterado ou restaurado); sem ele = item novo (livre ou do catalogo via `productId`).
+const itemsUpdateEntrySchema = z
+  .strictObject(
+    {
+      requestItemId: z.number('Item inválido.').int('Item inválido.').positive('Item inválido.').optional(),
+      productId: z.number('Produto inválido.').int('Produto inválido.').positive('Produto inválido.').optional(),
+      description: indentRequestItemSchema.shape.description.optional(),
+      quantityKg: indentRequestItemSchema.shape.quantityKg,
+    },
+    FORBIDDEN_FIELD,
+  )
+  .superRefine((entry, ctx) => {
+    if (entry.requestItemId !== undefined) {
+      if (entry.description !== undefined) {
+        ctx.addIssue({ code: 'custom', path: ['description'], message: FORBIDDEN_FIELD });
+      }
+      if (entry.productId !== undefined) {
+        ctx.addIssue({ code: 'custom', path: ['productId'], message: FORBIDDEN_FIELD });
+      }
+    } else if (entry.description === undefined) {
+      ctx.addIssue({ code: 'custom', path: ['description'], message: 'Informe o produto.' });
+    }
+  });
+
+export const indentQuoteItemsUpdateSchema = z
+  .strictObject(
+    {
+      reason: z
+        .string('Motivo inválido.')
+        .trim()
+        .max(500, 'O motivo deve ter no máximo 500 caracteres.')
+        .nullable()
+        .optional()
+        .transform((value) => (value ? value : null)),
+      items: z
+        .array(itemsUpdateEntrySchema, 'Mantenha ao menos um item.')
+        .min(1, 'Mantenha ao menos um item.')
+        .max(50, 'Informe no máximo 50 itens.'),
+    },
+    FORBIDDEN_FIELD,
+  )
+  .superRefine((value, ctx) => {
+    const seenItems = new Set<number>();
+    const seenProducts = new Set<number>();
+
+    value.items.forEach((item, index) => {
+      if (item.requestItemId !== undefined) {
+        if (seenItems.has(item.requestItemId)) {
+          ctx.addIssue({ code: 'custom', path: ['items', index, 'requestItemId'], message: 'Item repetido na lista.' });
+        }
+        seenItems.add(item.requestItemId);
+      } else if (item.productId !== undefined) {
+        if (seenProducts.has(item.productId)) {
+          ctx.addIssue({ code: 'custom', path: ['items', index, 'productId'], message: 'Item repetido na lista.' });
+        }
+        seenProducts.add(item.productId);
+      }
+    });
+  });
+
 // Aceitar, recusar e pedir revisao nao recebem corpo.
 export const indentQuoteEmptyBodySchema = z.strictObject({}, FORBIDDEN_FIELD);
 
@@ -144,3 +205,4 @@ export type IndentQuoteListQuery = z.infer<typeof indentQuoteListQuerySchema>;
 export type IndentQuoteMarkSentInput = z.infer<typeof indentQuoteMarkSentSchema>;
 export type IndentQuoteResponseInput = z.infer<typeof indentQuoteResponseSchema>;
 export type IndentQuoteFreeItemInput = z.infer<typeof indentQuoteFreeItemSchema>;
+export type IndentQuoteItemsUpdateInput = z.infer<typeof indentQuoteItemsUpdateSchema>;
