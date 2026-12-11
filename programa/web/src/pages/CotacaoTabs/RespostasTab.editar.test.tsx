@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { RespostasTab } from './RespostasTab';
 import { priceHistoryQueryKey } from '@/services/priceHistory';
+import { FEEDBACK_VENCEDORA_DESMARCADA } from './respostaVencedoraEdicao';
 
 let mockRole = 'admin';
 vi.mock('@/auth/AuthProvider', () => ({
@@ -21,7 +22,8 @@ vi.mock('@/services/creditSupport', () => ({
 vi.mock('@/services/creditPartners', () => ({
   listCreditPartners: vi.fn(async () => []),
 }));
-vi.mock('@/components/useConfirm', () => ({ useConfirm: () => async () => true }));
+const { confirmMock } = vi.hoisted(() => ({ confirmMock: vi.fn(async (_options?: unknown) => true) }));
+vi.mock('@/components/useConfirm', () => ({ useConfirm: () => confirmMock }));
 vi.mock('@/api/client', () => ({
   api: { get: vi.fn(), post: vi.fn(), put: vi.fn(), delete: vi.fn() },
   ApiError: class ApiError extends Error {},
@@ -132,6 +134,8 @@ describe('RespostasTab - editar resposta', () => {
     vi.mocked(createQuoteResponse).mockReset();
     vi.mocked(updateQuoteResponse).mockReset();
     vi.mocked(api.get).mockReset();
+    confirmMock.mockReset();
+    confirmMock.mockResolvedValue(true);
     mockRole = 'admin';
     vi.mocked(listQuoteResponses).mockResolvedValue([response]);
     vi.mocked(api.get).mockResolvedValue([{ id: 7, name: 'ACME Ltda', status: 'active', country: 'BR' }]);
@@ -261,6 +265,101 @@ describe('RespostasTab - editar resposta', () => {
     expect(payload).not.toHaveProperty('quoteRequestId');
   });
 
+  describe('editar a proposta vencedora', () => {
+    const winner: QuoteResponse = { ...response, isWinner: true };
+
+    async function abrirEdicaoDaVencedora(resposta: QuoteResponse = winner) {
+      vi.mocked(listQuoteResponses).mockResolvedValue([resposta]);
+      const utils = renderTab();
+      await utils.findByText('ACME Ltda');
+      abrirAcao('Editar');
+      return { ...utils, dialogA: getDialogA(utils.container) };
+    }
+
+    it('preco alterado: pede confirmacao (1x, texto exato) e depois salva', async () => {
+      vi.mocked(updateQuoteResponse).mockResolvedValue(winner);
+      const { dialogA } = await abrirEdicaoDaVencedora();
+
+      fireEvent.change(dialogA.querySelector('#rf-price') as HTMLInputElement, { target: { value: '123.45' } });
+      fireEvent.submit(dialogA.querySelector('form') as HTMLFormElement);
+
+      await waitFor(() => expect(updateQuoteResponse).toHaveBeenCalledTimes(1));
+      expect(confirmMock).toHaveBeenCalledTimes(1);
+      expect(confirmMock).toHaveBeenCalledWith({
+        title: 'Editar a proposta vencedora',
+        message:
+          'Ao salvar, esta resposta deixa de ser a vencedora e você precisará decidir de novo na aba Comparação.',
+        confirmText: 'Salvar mesmo assim',
+        cancelText: 'Voltar',
+      });
+    });
+
+    it('cancelar a confirmacao nao salva e o modal continua aberto', async () => {
+      confirmMock.mockResolvedValue(false);
+      const { dialogA } = await abrirEdicaoDaVencedora();
+
+      const price = dialogA.querySelector('#rf-price') as HTMLInputElement;
+      fireEvent.change(price, { target: { value: '123.45' } });
+      fireEvent.submit(dialogA.querySelector('form') as HTMLFormElement);
+
+      await waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(1));
+      expect(updateQuoteResponse).not.toHaveBeenCalled();
+      expect(dialogA.open).toBe(true);
+      expect(price.value).toBe('123.45');
+    });
+
+    it('sem mudanca de condicao: salva direto, sem confirmacao', async () => {
+      vi.mocked(updateQuoteResponse).mockResolvedValue(winner);
+      const { dialogA } = await abrirEdicaoDaVencedora();
+
+      fireEvent.submit(dialogA.querySelector('form') as HTMLFormElement);
+
+      await waitFor(() => expect(updateQuoteResponse).toHaveBeenCalledTimes(1));
+      expect(confirmMock).not.toHaveBeenCalled();
+    });
+
+    it('so lead time e observacao alterados: salva direto, sem confirmacao', async () => {
+      vi.mocked(updateQuoteResponse).mockResolvedValue(winner);
+      const { dialogA } = await abrirEdicaoDaVencedora();
+
+      fireEvent.change(dialogA.querySelector('#rf-leadtime') as HTMLInputElement, { target: { value: '45' } });
+      fireEvent.submit(dialogA.querySelector('form') as HTMLFormElement);
+
+      await waitFor(() => expect(updateQuoteResponse).toHaveBeenCalledTimes(1));
+      expect(confirmMock).not.toHaveBeenCalled();
+    });
+
+    it('resposta nao vencedora com preco alterado: sem confirmacao', async () => {
+      vi.mocked(updateQuoteResponse).mockResolvedValue(response);
+      const { dialogA } = await abrirEdicaoDaVencedora(response);
+
+      fireEvent.change(dialogA.querySelector('#rf-price') as HTMLInputElement, { target: { value: '123.45' } });
+      fireEvent.submit(dialogA.querySelector('form') as HTMLFormElement);
+
+      await waitFor(() => expect(updateQuoteResponse).toHaveBeenCalledTimes(1));
+      expect(confirmMock).not.toHaveBeenCalled();
+    });
+
+    it('PUT devolve isWinner:false para vencedora: mostra o feedback de decidir de novo', async () => {
+      vi.mocked(updateQuoteResponse).mockResolvedValue({ ...winner, isWinner: false });
+      const { dialogA, findByText } = await abrirEdicaoDaVencedora();
+
+      fireEvent.change(dialogA.querySelector('#rf-price') as HTMLInputElement, { target: { value: '123.45' } });
+      fireEvent.submit(dialogA.querySelector('form') as HTMLFormElement);
+
+      await findByText(FEEDBACK_VENCEDORA_DESMARCADA);
+    });
+
+    it('PUT mantem isWinner:true: feedback padrao', async () => {
+      vi.mocked(updateQuoteResponse).mockResolvedValue(winner);
+      const { dialogA, findByText } = await abrirEdicaoDaVencedora();
+
+      fireEvent.submit(dialogA.querySelector('form') as HTMLFormElement);
+
+      await findByText('Proposta atualizada com sucesso.');
+    });
+  });
+
   describe('avisos', () => {
     it('resposta do portal mostra o aviso do portal', async () => {
       vi.mocked(listQuoteResponses).mockResolvedValue([{ ...response, source: 'portal' }]);
@@ -279,6 +378,7 @@ describe('RespostasTab - editar resposta', () => {
       abrirAcao('Editar');
       const dialogA = getDialogA(container);
       expect(dialogA.textContent).toContain('Esta é a proposta vencedora.');
+      expect(dialogA.textContent).toContain('ela deixa de ser a vencedora e será preciso decidir de novo na aba Comparação.');
       expect(dialogA.textContent).not.toContain('Resposta recebida pelo portal.');
     });
 

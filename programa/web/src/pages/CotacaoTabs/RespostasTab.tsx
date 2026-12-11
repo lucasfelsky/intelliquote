@@ -1,4 +1,9 @@
 import { useConfirm } from '@/components/useConfirm';
+import {
+  CONFIRMACAO_EDITAR_VENCEDORA,
+  edicaoMudaCondicoes,
+  FEEDBACK_VENCEDORA_DESMARCADA,
+} from './respostaVencedoraEdicao';
 import { Fragment, useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError } from '@/api/client';
@@ -208,10 +213,16 @@ export function RespostasTab({
   });
 
   const updateMut = useMutation({
-    mutationFn: (vars: { id: number; payload: QuoteResponseUpdatePayload }) =>
+    mutationFn: (vars: { id: number; payload: QuoteResponseUpdatePayload; wasWinner?: boolean }) =>
       updateQuoteResponse(vars.id, vars.payload),
-    onSuccess: async (_data, vars) => {
-      setFeedback({ kind: 'ok', text: 'Proposta atualizada com sucesso.' });
+    onSuccess: async (data, vars) => {
+      setFeedback({
+        kind: 'ok',
+        text:
+          vars.wasWinner && data.isWinner === false
+            ? FEEDBACK_VENCEDORA_DESMARCADA
+            : 'Proposta atualizada com sucesso.',
+      });
       await Promise.all([
         qc.invalidateQueries({ queryKey: ['quote-responses'] }),
         qc.invalidateQueries({ queryKey: ['comparison-preview', quoteRequestId] }),
@@ -537,14 +548,18 @@ export function RespostasTab({
     return base;
   }
 
-  function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
     if (editTarget) {
       const updatePayload = buildUpdatePayload(editTarget);
       if (!updatePayload) return;
+      // Vencedora com mudanca de condicao comercial: confirma antes (cancelar nao salva).
+      if (editTarget.isWinner && edicaoMudaCondicoes(editTarget, updatePayload)) {
+        if (!(await confirm(CONFIRMACAO_EDITAR_VENCEDORA))) return;
+      }
       setSubmitting(true);
-      updateMut.mutate({ id: editTarget.id, payload: updatePayload });
+      updateMut.mutate({ id: editTarget.id, payload: updatePayload, wasWinner: editTarget.isWinner });
       return;
     }
     const payload = buildPayload();
@@ -794,7 +809,7 @@ export function RespostasTab({
             )}
             {editTarget?.isWinner && (
               <p className="alert alert--warning">
-                Esta é a proposta vencedora. Ao alterar preço, moeda ou incoterm, refaça a comparação antes de aprovar ou enviar a Ordem de Compra.
+                Esta é a proposta vencedora. Se você mudar preço, moeda, câmbio, frete, seguro, impostos, incoterm ou prazo de pagamento, ela deixa de ser a vencedora e será preciso decidir de novo na aba Comparação.
               </p>
             )}
             <div className="resposta-campo">

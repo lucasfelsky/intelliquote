@@ -20,6 +20,7 @@ import {
   clearCreditWinners,
   clearStaleCreditWinners,
   CREDIT_OFFER_CHANGED_MESSAGE,
+  didResponseTermsChange,
   isManualWinnerActive,
   loadCreditAlternatives,
   loadCreditCandidateForAward,
@@ -401,6 +402,10 @@ export class QuoteResponseController {
         : Number(existingQuoteResponse.offeredPrice);
 
       let itemsToUpdate: any[] | undefined = undefined;
+      // Itens anteriores (so' para detectar mudanca de condicao da vencedora).
+      let previousItemsForTerms:
+        | Array<{ quoteRequestItemId: number; unitPrice: Prisma.Decimal; quantity: number; isUnavailable: boolean }>
+        | undefined = undefined;
 
       if (payload.items) {
         if (payload.items.length > 0) {
@@ -413,12 +418,16 @@ export class QuoteResponseController {
             where: { quoteResponseId: id, deletedAt: null },
             select: {
               quoteRequestItemId: true,
+              unitPrice: true,
+              quantity: true,
+              isUnavailable: true,
               incotermPrices: true,
               originPort: true,
               isDangerousGood: true,
               targetPrice: true,
             },
           });
+          previousItemsForTerms = previousItems;
           const previousMap = new Map(
             currencyChanged
               ? []
@@ -483,6 +492,12 @@ export class QuoteResponseController {
           finalOfferedPrice = total;
         } else {
           itemsToUpdate = [];
+          if (existingQuoteResponse.isWinner) {
+            previousItemsForTerms = await prisma.quoteResponseItem.findMany({
+              where: { quoteResponseId: id, deletedAt: null },
+              select: { quoteRequestItemId: true, unitPrice: true, quantity: true, isUnavailable: true },
+            });
+          }
         }
       }
 
@@ -536,6 +551,28 @@ export class QuoteResponseController {
             : Number(existingQuoteResponse.cofins),
       });
 
+      // Vencedora editada com mudanca de condicao comercial deixa de ser vencedora (decisao 2026-12-11).
+      const termsChanged =
+        existingQuoteResponse.isWinner === true &&
+        didResponseTermsChange(
+          { ...existingQuoteResponse, items: previousItemsForTerms },
+          {
+            offeredPrice: finalOfferedPrice,
+            currency: nextCurrency,
+            exchangeRate: landedCost.exchangeRate,
+            freightCost: landedCost.freightCost,
+            insuranceCost: landedCost.insuranceCost,
+            otherFees: landedCost.otherFees,
+            importDuty: landedCost.importDutyRate,
+            ipi: landedCost.ipiRate,
+            pis: landedCost.pisRate,
+            cofins: landedCost.cofinsRate,
+            offeredIncoterm: nextIncoterm,
+            paymentTermsDays: payload.paymentTermsDays ?? existingQuoteResponse.paymentTermsDays,
+            items: itemsToUpdate,
+          },
+        );
+
       // Transacao: o snapshot de preco (historico) e gravado junto com a resposta.
       const quoteResponse = await prisma.$transaction(async (tx) => {
         const saved = await tx.quoteResponse.update({
@@ -561,7 +598,7 @@ export class QuoteResponseController {
             submittedAt: payload.submittedAt,
             version: shouldIncrementVersion(payload) ? { increment: 1 } : undefined,
             // Proposta com item indisponivel sai do ranking e nao pode ser vencedora (como no sync do portal).
-            isWinner: itemsToUpdate?.some((item) => item.isUnavailable) ? false : undefined,
+            isWinner: itemsToUpdate?.some((item) => item.isUnavailable) || termsChanged ? false : undefined,
             items: itemsToUpdate !== undefined ? { updateMany: { where: { deletedAt: null }, data: { deletedAt: new Date() } }, create: itemsToUpdate } : undefined,
           },
         });
@@ -592,6 +629,7 @@ export class QuoteResponseController {
           quoteRequestId: existingQuoteResponse.quoteRequestId,
           supplierId: existingQuoteResponse.supplierId,
           ...(clearedCreditWinnerIds.length > 0 ? { clearedCreditWinnerIds } : {}),
+          ...(termsChanged ? { winnerCleared: true } : {}),
         },
       });
 
