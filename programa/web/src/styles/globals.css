@@ -5130,7 +5130,59 @@ dialog.modal-dialog[open] {
   color: var(--rf-on-action);
 }
 
-/* F12-C (P-ACOES, so em tela, ate 1439; a 1440 a tabela cabe e nada muda): a coluna de acoes (Responder, Historico, Credit Support, Apagar) fica fixa a direita, o fornecedor
+/* Menu "Acoes" da linha (RespostaAcoesMenu): botao unico na coluna e menu em portal no body (position: fixed, coordenadas por ref no componente), itens de 44, sem animacao */
+.respostas-tab__acoes-botao { gap: 6px; }
+.respostas-tab__acoes-botao[aria-expanded="true"] { background: var(--rf-action-hover-bg); }
+.respostas-tab__menu {
+  position: fixed;
+  z-index: 300;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 240px;
+  max-width: calc(100vw - 16px);
+  padding: 6px;
+  border: 1px solid var(--rf-border);
+  border-radius: var(--rf-radius-alert);
+  background: var(--rf-surface);
+  box-shadow: var(--rf-shadow-modal);
+}
+.respostas-tab__menu-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: var(--rf-radius-control);
+  background: transparent;
+  color: var(--rf-ink);
+  font-family: var(--rf-font-sans);
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+.respostas-tab__menu-item:hover:not([aria-disabled="true"]) { background: var(--rf-action-hover-bg); }
+.respostas-tab__menu-item:focus-visible {
+  outline: 2px solid var(--rf-action);
+  outline-offset: -2px;
+  background: var(--rf-action-hover-bg);
+}
+.respostas-tab__menu-item[aria-disabled="true"] {
+  color: var(--rf-disabled-fg);
+  cursor: not-allowed;
+}
+.respostas-tab__menu-item--perigo { color: var(--rf-tone-danger-fg); }
+.respostas-tab__menu-item--perigo:hover:not([aria-disabled="true"]) { background: var(--rf-tone-danger-bg); }
+.respostas-tab__menu-item--perigo[aria-disabled="true"] { color: var(--rf-disabled-fg); }
+.respostas-tab__menu-divisor {
+  height: 1px;
+  margin: 6px 4px;
+  background: var(--rf-border);
+}
+
+/* F12-C (P-ACOES, so em tela, ate 1439; a 1440 a tabela cabe e nada muda): a coluna de acoes (botao Acoes) fica fixa a direita, o fornecedor
    encolhe e o nome quebra (antes: reticencias sem title). Sem scroll-padding (ver a tela F6). A regra de 640 abaixo (fornecedor em 292) segue vencendo ate 640 pela ordem. */
 @media screen and (max-width: 1439px) {
   .respostas-tab__tabela .respostas-tab__fornecedor {

@@ -74,6 +74,8 @@ const items = [
 
 const completa = { ...base, isWinner: true, source: 'portal' as const, notes: 'Preço válido por 15 dias.', items };
 
+const ROTULO_ACOES = 'Ações da resposta de [Fornecedor Demo 01]';
+
 function renderTab() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -134,7 +136,7 @@ describe('RespostasTab: visual (Suite COMEX, F7)', () => {
   it('"Nova resposta" tem icone; o incoterm usa o chip estatico; a tabela fica no .table-wrapper com as acoes em row-actions--nowrap', async () => {
     const { findByRole, container } = renderTab();
     const novo = await findByRole('button', { name: 'Nova resposta' });
-    await findByRole('button', { name: 'Apagar' });
+    await findByRole('button', { name: ROTULO_ACOES });
     expect(novo.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     const wrapper = container.querySelector('.table-wrapper.respostas-tab__tabela');
     expect(wrapper?.querySelector('table.table')).not.toBeNull();
@@ -147,21 +149,25 @@ describe('RespostasTab: visual (Suite COMEX, F7)', () => {
     const { findByRole } = renderTab();
     const h2 = await findByRole('heading', { name: 'Respostas da Cotação' });
     expect(h2.hasAttribute('style')).toBe(false);
-    const apagar = await findByRole('button', { name: 'Apagar' });
-    expect(apagar.classList.contains('danger-button')).toBe(true);
+    fireEvent.click(await findByRole('button', { name: ROTULO_ACOES }));
+    const apagar = await findByRole('menuitem', { name: 'Apagar' });
+    expect(apagar.classList.contains('respostas-tab__menu-item--perigo')).toBe(true);
+    expect(apagar.previousElementSibling?.getAttribute('role')).toBe('separator');
     expect(apagar.hasAttribute('style')).toBe(false);
   });
 
   it('feedback com papel: sucesso em role=status e erro em role=alert', async () => {
     const { findByRole } = renderTab();
     vi.mocked(deleteQuoteResponse).mockResolvedValueOnce(undefined as never);
-    fireEvent.click(await findByRole('button', { name: 'Apagar' }));
+    fireEvent.click(await findByRole('button', { name: ROTULO_ACOES }));
+    fireEvent.click(await findByRole('menuitem', { name: 'Apagar' }));
     const status = await findByRole('status');
     expect(status.textContent).toBe('Proposta apagada.');
     expect(status.classList.contains('alert--success')).toBe(true);
 
     vi.mocked(deleteQuoteResponse).mockRejectedValueOnce(new Error('falha'));
-    fireEvent.click(await findByRole('button', { name: 'Apagar' }));
+    fireEvent.click(await findByRole('button', { name: ROTULO_ACOES }));
+    fireEvent.click(await findByRole('menuitem', { name: 'Apagar' }));
     const alerta = await findByRole('alert');
     expect(alerta.textContent).toBe('Erro ao apagar.');
     expect(alerta.classList.contains('alert--error')).toBe(true);
@@ -179,7 +185,8 @@ describe('RespostasTab: visual (Suite COMEX, F7)', () => {
     expect(Array.from(container.querySelectorAll('.resposta-form__grupo > legend')).map((l) => l.textContent)).toEqual(['Custos', 'Impostos']);
     expect(container.querySelector('#rf-freight')?.closest('.resposta-form__grupo')).not.toBeNull();
 
-    fireEvent.click(await findByRole('button', { name: 'Responder' }));
+    fireEvent.click(await findByRole('button', { name: ROTULO_ACOES }));
+    fireEvent.click(await findByRole('menuitem', { name: 'Responder' }));
     await findByText('Preview do e-mail');
     await waitFor(() => expect(container.querySelector('iframe[title="preview-reply-email"]')).not.toBeNull());
     expect(container.querySelectorAll('[style]')).toHaveLength(0);

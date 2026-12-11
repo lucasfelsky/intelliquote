@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, fireEvent, waitFor, within } from '@testing-library/react';
+import { render, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { RespostasTab } from './RespostasTab';
@@ -102,6 +102,15 @@ function getDialogs(container: HTMLElement): [HTMLDialogElement, HTMLDialogEleme
   const dialogs = Array.from(container.querySelectorAll('dialog')) as HTMLDialogElement[];
   if (dialogs.length !== 3) throw new Error(`esperado 3 dialogs, achei ${dialogs.length}`);
   return [dialogs[0]!, dialogs[1]!, dialogs[2]!]; // ordem do JSX: [0] = formulário, [1] = responder, [2] = itens
+}
+
+// As acoes da linha vivem no menu "Acoes" (portal no body): abre o menu da resposta e clica no item.
+function abrirMenu(nome = 'ACME Ltda') {
+  fireEvent.click(screen.getByRole('button', { name: `Ações da resposta de ${nome}` }));
+}
+function abrirAcao(item: string, nome = 'ACME Ltda') {
+  abrirMenu(nome);
+  fireEvent.click(screen.getByRole('menuitem', { name: item }));
 }
 
 describe('RespostasTab', () => {
@@ -301,9 +310,9 @@ describe('RespostasTab', () => {
   });
 
   it('7. "Responder" abre o modal B: título dinâmico + wide + dispara o preview', async () => {
-    const { container, findByText, getByRole } = renderTab();
+    const { container, findByText } = renderTab();
     await findByText('ACME Ltda');
-    fireEvent.click(getByRole('button', { name: 'Responder' }));
+    abrirAcao('Responder');
     const [, dialogB] = getDialogs(container);
     expect(dialogB.open).toBe(true);
     const heading = dialogB.querySelector('.modal-header h2');
@@ -320,29 +329,29 @@ describe('RespostasTab', () => {
 
   it('8. fallback do nome quando supplier é undefined', async () => {
     vi.mocked(listQuoteResponses).mockResolvedValue([{ ...response, supplier: undefined }]);
-    const { container, findByText, getByRole } = renderTab();
+    const { container, findByText } = renderTab();
     await findByText('Fornecedor #7');
-    fireEvent.click(getByRole('button', { name: 'Responder' }));
+    abrirAcao('Responder', 'Fornecedor #7');
     const [, dialogB] = getDialogs(container);
     const heading = dialogB.querySelector('.modal-header h2');
     expect(heading?.textContent).toBe('Responder Fornecedor #7');
   });
 
   it('9. guard de null do modal B: children só existem depois de abrir', async () => {
-    const { container, findByText, getByRole } = renderTab();
+    const { container, findByText } = renderTab();
     await findByText('ACME Ltda');
     const [, dialogBClosed] = getDialogs(container);
     expect(dialogBClosed.querySelector('#replySubject')).toBeNull();
-    fireEvent.click(getByRole('button', { name: 'Responder' }));
+    abrirAcao('Responder');
     const [, dialogBOpen] = getDialogs(container);
     expect(dialogBOpen.querySelector('#replySubject')).not.toBeNull();
   });
 
   it('10. query gated + botão × do componente compartilhado', async () => {
-    const { container, findByText, getByRole } = renderTab();
+    const { container, findByText } = renderTab();
     await findByText('ACME Ltda');
     expect(getTargetPriceHistory).not.toHaveBeenCalled();
-    fireEvent.click(getByRole('button', { name: 'Responder' }));
+    abrirAcao('Responder');
     await waitFor(() => expect(getTargetPriceHistory).toHaveBeenCalledWith(42));
     const [, dialogB] = getDialogs(container);
     fireEvent.click(within(dialogB).getByLabelText('Fechar'));
@@ -359,9 +368,9 @@ describe('RespostasTab', () => {
 
   it('12. modal Responder com resposta multi-item usa campo por item (nao o campo unico) e dispara preview com itemTargets', async () => {
     vi.mocked(listQuoteResponses).mockResolvedValue([multiItemResponse]);
-    const { container, findByText, getByRole } = renderTab();
+    const { container, findByText } = renderTab();
     await findByText('ACME Ltda');
-    fireEvent.click(getByRole('button', { name: 'Responder' }));
+    abrirAcao('Responder');
     const [, dialogB] = getDialogs(container);
     expect(dialogB.open).toBe(true);
 
@@ -387,9 +396,9 @@ describe('RespostasTab', () => {
   it('13. Enviar e-mail em resposta multi-item manda itemTargets preenchidos (nao targetPrice agregado)', async () => {
     vi.mocked(listQuoteResponses).mockResolvedValue([multiItemResponse]);
     vi.mocked(replyToQuoteResponse).mockResolvedValue({ status: 'sent', to: 'x@acme.com', cc: [] });
-    const { container, findByText, getByRole } = renderTab();
+    const { container, findByText } = renderTab();
     await findByText('ACME Ltda');
-    fireEvent.click(getByRole('button', { name: 'Responder' }));
+    abrirAcao('Responder');
     const [, dialogB] = getDialogs(container);
 
     fireEvent.change(within(dialogB).getByLabelText('Resina Epóxi'), { target: { value: '8.5' } });
@@ -414,9 +423,9 @@ describe('RespostasTab', () => {
     async function abrirResponder(r: typeof response) {
       vi.mocked(listQuoteResponses).mockResolvedValue([r]);
       vi.mocked(replyToQuoteResponse).mockResolvedValue({ status: 'sent', to: 'x@acme.com', cc: [] });
-      const { container, findByText, getByRole } = renderTab();
+      const { container, findByText } = renderTab();
       await findByText('ACME Ltda');
-      fireEvent.click(getByRole('button', { name: 'Responder' }));
+      abrirAcao('Responder');
       const [, dialogB] = getDialogs(container);
       await waitFor(() => expect((dialogB.querySelector('#replySubject') as HTMLInputElement).value).toBe('s'));
       return dialogB;
@@ -537,9 +546,9 @@ describe('RespostasTab', () => {
       vi.mocked(previewQuoteResponseReply).mockResolvedValue({
         to: 'x@acme.com', cc: [], subject: DISPATCH_SUBJECT, html: '<p>oi</p>', text: 'oi',
       });
-      const { container, findByText, getByRole } = renderTab();
+      const { container, findByText } = renderTab();
       await findByText('ACME Ltda');
-      fireEvent.click(getByRole('button', { name: 'Responder' }));
+      abrirAcao('Responder');
       const [, dialogB] = getDialogs(container);
 
       // Sem calculo local: o primeiro preview vai com assunto vazio.
@@ -561,9 +570,9 @@ describe('RespostasTab', () => {
         to: 'x@acme.com', cc: [], subject: DISPATCH_SUBJECT, html: '<p>oi</p>', text: 'oi',
       });
       vi.mocked(replyToQuoteResponse).mockResolvedValue({ status: 'sent', to: 'x@acme.com', cc: [] });
-      const { container, findByText, getByRole } = renderTab();
+      const { container, findByText } = renderTab();
       await findByText('ACME Ltda');
-      fireEvent.click(getByRole('button', { name: 'Responder' }));
+      abrirAcao('Responder');
       const [, dialogB] = getDialogs(container);
       const subjectInput = dialogB.querySelector('#replySubject') as HTMLInputElement;
       await waitFor(() => expect(subjectInput.value).toBe(DISPATCH_SUBJECT));
@@ -602,9 +611,9 @@ describe('RespostasTab', () => {
           ],
         },
       ]);
-      const { container, findByText, getByRole } = renderTab();
+      const { container, findByText } = renderTab();
       await findByText('ACME Ltda');
-      fireEvent.click(getByRole('button', { name: 'Responder' }));
+      abrirAcao('Responder');
       const [, dialogB] = getDialogs(container);
 
       expect(dialogB.querySelector('#replyTargetPrice')).not.toBeNull();
@@ -613,9 +622,9 @@ describe('RespostasTab', () => {
     });
 
     it('proposta sem itens (legada) mantem o rotulo generico', async () => {
-      const { container, findByText, getByRole } = renderTab();
+      const { container, findByText } = renderTab();
       await findByText('ACME Ltda');
-      fireEvent.click(getByRole('button', { name: 'Responder' }));
+      abrirAcao('Responder');
       const [, dialogB] = getDialogs(container);
       expect(within(dialogB).getByText('Preço-alvo (opcional)')).toBeTruthy();
     });
@@ -703,32 +712,35 @@ describe('RespostasTab', () => {
   describe('Credit Support (botao + modal condicional)', () => {
     it('CS-a. admin + cotacao aberta: botao "Credit Support" na linha da resposta (habilitado com item disponivel)', async () => {
       vi.mocked(listQuoteResponses).mockResolvedValue([multiItemResponse]);
-      const { findByText, getByRole, container } = renderTab();
+      const { findByText, container } = renderTab();
       await findByText('ACME Ltda');
-      const button = getByRole('button', { name: 'Credit Support' }) as HTMLButtonElement;
-      expect(button.disabled).toBe(false);
+      abrirMenu();
+      const button = screen.getByRole('menuitem', { name: 'Credit Support' });
+      expect(button.getAttribute('aria-disabled')).not.toBe('true');
       // Fechado: apenas os 3 dialogs de sempre (modal novo nao montado).
       expect(container.querySelectorAll('dialog').length).toBe(3);
     });
 
-    it('CS-b. cotacao fechada: botao ausente', async () => {
-      const { findByText, queryByRole } = renderTab('closed');
+    it('CS-b. cotacao fechada: item ausente do menu', async () => {
+      const { findByText } = renderTab('closed');
       await findByText('ACME Ltda');
-      expect(queryByRole('button', { name: 'Credit Support' })).toBeNull();
+      abrirMenu();
+      expect(screen.queryByRole('menuitem', { name: 'Credit Support' })).toBeNull();
     });
 
-    it('CS-c. viewer: botao ausente', async () => {
+    it('CS-c. viewer: item ausente do menu', async () => {
       mockRole = 'viewer';
-      const { findByText, queryByRole } = renderTab();
+      const { findByText } = renderTab();
       await findByText('ACME Ltda');
-      expect(queryByRole('button', { name: 'Credit Support' })).toBeNull();
+      abrirMenu();
+      expect(screen.queryByRole('menuitem', { name: 'Credit Support' })).toBeNull();
     });
 
     it('CS-d. clicar abre o modal (4o dialog apenas enquanto aberto) com o titulo do fornecedor', async () => {
       vi.mocked(listQuoteResponses).mockResolvedValue([multiItemResponse]);
-      const { findByText, findByRole, getByRole, container } = renderTab();
+      const { findByText, findByRole, container } = renderTab();
       await findByText('ACME Ltda');
-      fireEvent.click(getByRole('button', { name: 'Credit Support' }));
+      abrirAcao('Credit Support');
       expect(await findByRole('heading', { name: 'Credit Support — ACME Ltda' })).toBeTruthy();
       const dialogs = container.querySelectorAll('dialog');
       expect(dialogs.length).toBe(4);
@@ -750,10 +762,11 @@ describe('RespostasTab', () => {
           ],
         },
       ]);
-      const { findByText, getByRole } = renderTab();
+      const { findByText } = renderTab();
       await findByText('ACME Ltda');
-      const button = getByRole('button', { name: 'Credit Support' }) as HTMLButtonElement;
-      expect(button.disabled).toBe(true);
+      abrirMenu();
+      const button = screen.getByRole('menuitem', { name: 'Credit Support' });
+      expect(button.getAttribute('aria-disabled')).toBe('true');
       expect(button.title).toBe('Resposta sem itens disponíveis');
     });
   });
@@ -836,9 +849,9 @@ describe('RespostasTab - item temporariamente indisponivel', () => {
       { ...response, id: 46, items: unavailableItems(false) },
     ]);
     vi.mocked(replyToQuoteResponse).mockResolvedValue({ status: 'sent', to: 'x@acme.com', cc: [] });
-    const { container, findByText, getByRole } = renderTab();
+    const { container, findByText } = renderTab();
     await findByText('ACME Ltda');
-    fireEvent.click(getByRole('button', { name: 'Responder' }));
+    abrirAcao('Responder');
     const [, dialogB] = getDialogs(container);
 
     const unavailableInput = dialogB.querySelector('#replyItemTarget-702') as HTMLInputElement;
@@ -976,18 +989,19 @@ describe('RespostasTab - botao "Historico" (modal de historico de precos, montad
 
   it('H-a. viewer + cotacao fechada: botao "Histórico" presente (leitura, todos os papeis)', async () => {
     mockRole = 'viewer';
-    const { findByText, getByRole, queryByRole } = renderTab('closed');
+    const { findByText } = renderTab('closed');
     await findByText('ACME Ltda');
-    const button = getByRole('button', { name: 'Histórico' }) as HTMLButtonElement;
-    expect(button.disabled).toBe(false);
+    abrirMenu();
+    const button = screen.getByRole('menuitem', { name: 'Histórico' });
+    expect(button.getAttribute('aria-disabled')).not.toBe('true');
     expect(button.title).toBe('Histórico de preços desta resposta');
-    expect(queryByRole('button', { name: 'Credit Support' })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Credit Support' })).toBeNull();
   });
 
   it('H-b. clicar monta o 4o dialog com o titulo do fornecedor; fechar volta a 3', async () => {
-    const { findByText, findByRole, getByRole, container } = renderTab();
+    const { findByText, findByRole, container } = renderTab();
     await findByText('ACME Ltda');
-    fireEvent.click(getByRole('button', { name: 'Histórico' }));
+    abrirAcao('Histórico');
     expect(await findByRole('heading', { name: 'Histórico de preços — ACME Ltda' })).toBeTruthy();
     const dialogs = container.querySelectorAll('dialog');
     expect(dialogs.length).toBe(4);

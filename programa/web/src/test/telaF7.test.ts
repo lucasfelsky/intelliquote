@@ -393,6 +393,56 @@ describe('F7: receitas dos boards (valores exatos)', () => {
   });
 });
 
+describe('F7: menu Ações da resposta', () => {
+  it('menu em portal: position fixed acima da tabela (300), 240 de largura, superficie com contorno, raio e sombra de modal', () => {
+    expect(naRegiao('.respostas-tab__menu')).toEqual({
+      position: 'fixed',
+      'z-index': '300',
+      'box-sizing': 'border-box',
+      display: 'flex',
+      'flex-direction': 'column',
+      width: '240px',
+      'max-width': 'calc(100vw - 16px)',
+      padding: '6px',
+      border: '1px solid var(--rf-border)',
+      'border-radius': 'var(--rf-radius-alert)',
+      background: 'var(--rf-surface)',
+      'box-shadow': 'var(--rf-shadow-modal)',
+    });
+    expect(naRegiao('.respostas-tab__acoes-botao')).toEqual({ gap: '6px' });
+    expect(naRegiao('.respostas-tab__acoes-botao[aria-expanded="true"]')).toEqual({ background: 'var(--rf-action-hover-bg)' });
+  });
+
+  it('item: alvo de 44, 14/600 em --rf-ink, foco com anel de 2 px em --rf-action, desabilitado em --rf-disabled-fg (aria-disabled)', () => {
+    expect(naRegiao('.respostas-tab__menu-item')).toMatchObject({
+      display: 'flex',
+      width: '100%',
+      'min-height': '44px',
+      padding: '0 12px',
+      border: '0',
+      'border-radius': 'var(--rf-radius-control)',
+      background: 'transparent',
+      color: 'var(--rf-ink)',
+      'font-size': '14px',
+      'font-weight': '600',
+    });
+    expect(naRegiao('.respostas-tab__menu-item:hover:not([aria-disabled="true"])')).toEqual({ background: 'var(--rf-action-hover-bg)' });
+    expect(naRegiao('.respostas-tab__menu-item:focus-visible')).toEqual({
+      outline: '2px solid var(--rf-action)',
+      'outline-offset': '-2px',
+      background: 'var(--rf-action-hover-bg)',
+    });
+    expect(naRegiao('.respostas-tab__menu-item[aria-disabled="true"]')).toEqual({ color: 'var(--rf-disabled-fg)', cursor: 'not-allowed' });
+  });
+
+  it('Apagar: vermelho (--rf-tone-danger-fg) depois de um divisor de 1 px; desabilitado volta ao cinza', () => {
+    expect(naRegiao('.respostas-tab__menu-item--perigo')).toEqual({ color: 'var(--rf-tone-danger-fg)' });
+    expect(naRegiao('.respostas-tab__menu-item--perigo:hover:not([aria-disabled="true"])')).toEqual({ background: 'var(--rf-tone-danger-bg)' });
+    expect(naRegiao('.respostas-tab__menu-item--perigo[aria-disabled="true"]')).toEqual({ color: 'var(--rf-disabled-fg)' });
+    expect(naRegiao('.respostas-tab__menu-divisor')).toEqual({ height: '1px', margin: '6px 4px', background: 'var(--rf-border)' });
+  });
+});
+
 describe('F7: fixture de tokens', () => {
   it('a fixture .f7 (se existir) so tem pares claro/escuro, nenhuma constante, e todos estao no CSS', () => {
     const f7 = fixtureUniao().filter((t) => t.arquivo === 'suiteComexTokens.f7.json');
@@ -433,6 +483,9 @@ const PARES: ReadonlyArray<Par> = [
   [rf('tone-neutral-fg'), rf('tone-neutral-bg'), TEXT], // difere da geral, Principal, Expirado
   [rf('tone-success-fg'), rf('tone-success-bg'), UI], // trofeu
   [rf('input-border'), rf('surface'), UI], // borda dos campos (D3)
+  [rf('ink'), rf('action-hover-bg'), TEXT], // item do menu Ações em hover/foco
+  [rf('tone-danger-fg'), rf('surface'), TEXT], // Apagar no menu Ações
+  [rf('action'), rf('surface'), UI], // anel de foco do item do menu Ações
 ];
 
 describe('F7: contraste nos 2 temas (alpha composto sobre --rf-surface)', () => {
@@ -486,6 +539,7 @@ describe('F7: P-ACOES na aba Respostas (F12-C)', () => {
 // ---------- TSX da fase ----------
 const ARQUIVOS = [
   'pages/CotacaoTabs/RespostasTab.tsx',
+  'pages/CotacaoTabs/RespostaAcoesMenu.tsx',
   'pages/CotacaoTabs/CreditSupportPanel.tsx',
   'pages/CotacaoTabs/CreditSupportModal.tsx',
   'pages/CotacaoTabs/PriceHistoryModal.tsx',
