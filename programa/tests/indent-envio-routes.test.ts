@@ -823,7 +823,8 @@ describe('anexos da Compras e confirmacao', () => {
     const ok = await call('post', '/quotes/100/send', cookie, sendBody({ attachments, attachmentsConfirmed: true }));
     expect(ok.status).toBe(200);
     const mail = sentMails()[0];
-    expect(mail.attachments).toHaveLength(1);
+    expect(mail.attachments.filter((a: { cid?: string }) => !a.cid)).toHaveLength(1);
+    expect(mail.attachments.filter((a: { cid?: string }) => a.cid)).toHaveLength(1);
     expect(mail.attachments[0].filename).toBe('Specsheet.pdf');
     expect(mail.attachments[0].contentType).toBe('application/pdf');
     expect(Buffer.isBuffer(mail.attachments[0].content)).toBe(true);

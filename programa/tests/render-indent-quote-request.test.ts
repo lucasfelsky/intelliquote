@@ -79,7 +79,9 @@ describe('renderIndentQuoteRequest', () => {
     );
 
     expect(html).not.toContain('<script');
-    expect(html).not.toContain('<img');
+    expect(html.match(/<img\b[^>]*>/gi)).toHaveLength(1);
+    expect(html).toContain('src="cid:sq-logo-color@intelliquote"');
+    expect(html).not.toContain('<img src=x');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt; &quot;acid&quot;');
     expect(html).toContain('Santos &quot;&lt;script&gt;');
     expect(html).toContain('&lt;img src=x onerror=alert(3)&gt;<br>Second &quot;line&quot;');
@@ -126,20 +128,21 @@ describe('renderIndentQuoteRequest', () => {
   });
 
   it('bloco de mensagem so aparece quando ha mensagem', () => {
-    expect(renderIndentQuoteRequest(vars()).html).not.toContain('Message from SQ Quimica');
-    expect(renderIndentQuoteRequest(vars({ message: '   ' })).html).not.toContain('Message from SQ Quimica');
-    expect(renderIndentQuoteRequest(vars({ message: 'Please improve CFR.' })).html).toContain('Message from SQ Quimica');
+    expect(renderIndentQuoteRequest(vars()).html).not.toContain('Message from SQ Química');
+    expect(renderIndentQuoteRequest(vars({ message: '   ' })).html).not.toContain('Message from SQ Química');
+    expect(renderIndentQuoteRequest(vars({ message: 'Please improve CFR.' })).html).toContain('Message from SQ Química');
   });
 
   it('R1 e R2: titulo, rotulo do numero e referencia', () => {
     const r1 = renderIndentQuoteRequest(vars());
     const r2 = renderIndentQuoteRequest(vars({ revision: 2 }));
 
-    expect(r1.html).toContain('Quotation request');
-    expect(r1.html).toContain('Request no.');
+    // "Quotation request" / "Price update requested" so existem no preheader oculto (o h1 agora e NEW INQUIRY | ...): assertivas explicitas.
+    expect(r1.html).toContain('Quotation request 275/26 ·');
+    expect(r1.html).toContain('Request <span>275/26</span>');
     expect(r1.html).toContain('>275/26<');
-    expect(r2.html).toContain('Price update requested');
-    expect(r2.html).toContain('Revision of request');
+    expect(r2.html).toContain('Price update requested R2 - 275/26 ·');
+    expect(r2.html).toContain('Revision <span>R2 - 275/26</span>');
     expect(r2.html).toContain('R2 - 275/26');
     expect(r2.text).toContain('R2 - 275/26');
   });
@@ -147,7 +150,7 @@ describe('renderIndentQuoteRequest', () => {
   it('mostra porto, incoterm, itens, validade em fuso de Sao Paulo e o botao', () => {
     const { html, text } = renderIndentQuoteRequest(vars());
 
-    expect(html).toContain('Requested by');
+    expect(html).not.toContain('Requested by');
     expect(html).toContain('Destination port');
     expect(html).toContain('>Santos<');
     expect(html).toContain('CFR');
@@ -155,9 +158,10 @@ describe('renderIndentQuoteRequest', () => {
     expect(html).toContain('77-92-9');
     expect(html).toContain('25,000');
     expect(html).toContain('Open quotation form');
-    expect(html).toContain('This link is personal and expires on Nov 30, 2026.');
-    expect(html).toContain('#004153');
+    expect(html).toContain('Personal link, valid until <b>Nov 30, 2026</b>. Please do not share it.');
+    expect(html).toContain('#144155');
     expect(html).toContain('#F5A524');
+    expect(html).not.toContain('#004153');
     expect(text).toContain('Citric acid anhydrous (CAS 77-92-9): 25,000 kg');
     expect(text).toContain('https://portal.example.test/portal/indent?token=abc_DEF-123&v=1');
   });
@@ -180,7 +184,11 @@ describe('renderIndentQuoteRequest', () => {
     const file = fs.readFileSync(path.join(__dirname, '..', 'src', 'mailer', 'templates', 'indent-quote-request.en.html'), 'utf-8');
 
     expect(file).not.toMatch(FORBIDDEN);
-    expect(file).not.toMatch(/<script|<img|<link|url\(/i);
+    expect(file).not.toMatch(/<script|<link|url\(/i);
+    for (const img of file.match(/<img\b[^>]*>/gi) ?? []) {
+      expect(img).toMatch(/<img\b[^>]*\bsrc="cid:[A-Za-z0-9._@-]+"[^>]*>/);
+    }
+    expect(file).not.toMatch(/src="(?:https?:|data:)/i);
   });
 });
 
@@ -189,5 +197,260 @@ describe('buildIndentPortalLink', () => {
     const link = buildIndentPortalLink('a+b/c');
 
     expect(link).toMatch(/\/portal\/indent\?token=a%2Bb%2Fc&v=\d+$/);
+  });
+});
+
+const TEMPLATE_FILE_PATH = path.join(__dirname, '..', 'src', 'mailer', 'templates', 'indent-quote-request.en.html');
+const LOGO_TAG = 'src="cid:sq-logo-color@intelliquote"';
+
+describe('renderIndentQuoteRequest: remake do e-mail (Proposta B)', () => {
+  it('logo colorido: exatamente 1 <img>, por CID, com alt acentuado (mesmo com mensagem maliciosa)', () => {
+    const plain = renderIndentQuoteRequest(vars()).html;
+    const hostile = renderIndentQuoteRequest(vars({ message: '<img src=x onerror=alert(1)>' })).html;
+
+    for (const html of [plain, hostile]) {
+      const imgs = html.match(/<img\b[^>]*>/gi) ?? [];
+
+      expect(imgs).toHaveLength(1);
+      expect(imgs[0]).toContain(LOGO_TAG);
+      expect(imgs[0]).toContain('alt="SQ Química"');
+      expect(html).not.toContain('cid:sq-logo@intelliquote');
+    }
+  });
+
+  it('arquivo do template: sem proibidas, script, link, url(), imagem so por CID, sem "SQ Quimica"; End customer so dentro do IF', () => {
+    const file = fs.readFileSync(TEMPLATE_FILE_PATH, 'utf-8');
+
+    expect(file).not.toMatch(FORBIDDEN);
+    expect(file).not.toMatch(/<script|<link|url\(/i);
+    for (const img of file.match(/<img\b[^>]*>/gi) ?? []) {
+      expect(img).toMatch(/<img\b[^>]*\bsrc="cid:[A-Za-z0-9._@-]+"[^>]*>/);
+    }
+    expect(file).not.toMatch(/src="(?:https?:|data:)/i);
+    expect(file).not.toContain('SQ Quimica');
+
+    const inside = /<!--IF:endCustomer-->([\s\S]*?)<!--ENDIF:endCustomer-->/.exec(file);
+    const outside = file.replace(/<!--IF:endCustomer-->[\s\S]*?<!--ENDIF:endCustomer-->/g, '');
+
+    expect(inside?.[1]).toContain('End customer');
+    expect(outside).not.toContain('End customer');
+  });
+
+  it('titulo (h1): NEW INQUIRY | fornecedor x CUSTOMER sem cliente; com cliente, o nome dele; R2 igual', () => {
+    const none = renderIndentQuoteRequest(vars({ supplierName: 'Aurora Fine Chemicals Co., Ltd.' }));
+    const withClient = renderIndentQuoteRequest(vars({ supplierName: 'Aurora Fine Chemicals Co., Ltd.', endCustomer: 'Cliente Exemplo Ltda' }));
+    const r2 = renderIndentQuoteRequest(vars({ supplierName: 'Aurora Fine Chemicals Co., Ltd.', revision: 2 }));
+
+    expect(none.html).toMatch(/<h1\b[^>]*>NEW INQUIRY \| Aurora Fine Chemicals Co\., Ltd\. x CUSTOMER<\/h1>/);
+    expect(none.text.split('\n')[0]).toBe('NEW INQUIRY | Aurora Fine Chemicals Co., Ltd. x CUSTOMER');
+    expect(withClient.html).toMatch(/<h1\b[^>]*>NEW INQUIRY \| Aurora Fine Chemicals Co\., Ltd\. x Cliente Exemplo Ltda<\/h1>/);
+    expect(withClient.text.split('\n')[0]).toBe('NEW INQUIRY | Aurora Fine Chemicals Co., Ltd. x Cliente Exemplo Ltda');
+    expect(r2.html).toMatch(/<h1\b[^>]*>NEW INQUIRY \| Aurora Fine Chemicals Co\., Ltd\. x CUSTOMER<\/h1>/);
+    expect(r2.html).toContain('Revision <span>R2 - 275/26</span>');
+    expect(r2.html).not.toContain('Please quote');
+  });
+
+  it('titulo sem supplierName cai para SQ QUÍMICA; nunca usa o cliente quando endCustomer e null (sem vazamento)', () => {
+    for (const supplierName of [undefined, '', '   ']) {
+      expect(renderIndentQuoteRequest(vars({ supplierName })).html).toContain('>NEW INQUIRY | SQ QUÍMICA x CUSTOMER</h1>');
+    }
+
+    const secret = 'Cliente Secreto Ltda';
+    const { html, text } = renderIndentQuoteRequest(vars({ supplierName: 'Acme Chemicals', endCustomer: null }));
+
+    expect(html).not.toContain(secret);
+    expect(text).not.toContain(secret);
+    expect(html).not.toContain('End customer');
+  });
+
+  it('titulo escapa o fornecedor e o cliente no HTML; texto sai literal em linha unica', () => {
+    const { html, text } = renderIndentQuoteRequest(
+      vars({ supplierName: '<script>alert(1)</script>\r\nAcme', endCustomer: 'A&B "Ltda"' }),
+    );
+
+    expect(html).not.toContain('<script');
+    expect(html).toContain('NEW INQUIRY | &lt;script&gt;alert(1)&lt;/script&gt; Acme x A&amp;B &quot;Ltda&quot;');
+    expect(text.split('\n')[0]).toBe('NEW INQUIRY | <script>alert(1)</script> Acme x A&B "Ltda"');
+  });
+
+  it('titulo trunca nomes longos em 80 caracteres com reticencias', () => {
+    const { html, text } = renderIndentQuoteRequest(vars({ supplierName: 'F'.repeat(200), endCustomer: 'C'.repeat(200) }));
+    const [, supplier, customer] = /^NEW INQUIRY \| (.+) x (.+)$/.exec(text.split('\n')[0]) ?? [];
+
+    expect(supplier).toHaveLength(80);
+    expect(supplier.endsWith('…')).toBe(true);
+    expect(customer).toHaveLength(80);
+    expect(customer.endsWith('…')).toBe(true);
+    expect(html).not.toContain('F'.repeat(81));
+  });
+
+  it('cabecalho: selo Indent amarelo (1x), etiqueta com o numero em elemento proprio e filete amarelo no topo', () => {
+    const { html } = renderIndentQuoteRequest(vars());
+
+    expect(html.match(/>Indent</g)).toHaveLength(1);
+    expect(html).toMatch(/background:#F5A524;color:#0B2430;[^"]*">Indent</);
+    expect(html).toContain('bgcolor="#F5A524"');
+    expect(html).toContain('Request <span>275/26</span>');
+    expect(html).not.toMatch(/color:#F5A524/);
+  });
+
+  it('Attached: ausente com undefined, [] e so espacos; presente (escapado) com nomes', () => {
+    for (const attachmentNames of [undefined, [], ['  ']]) {
+      const { html, text } = renderIndentQuoteRequest(vars({ attachmentNames }));
+
+      expect(html).not.toContain('Attached:');
+      expect(text).not.toContain('Attached:');
+    }
+
+    const { html, text } = renderIndentQuoteRequest(vars({ attachmentNames: ['a.pdf', 'b<x>.pdf'] }));
+
+    expect(html).toContain('<b>Attached:</b> a.pdf, b&lt;x&gt;.pdf');
+    expect(html).not.toContain('b<x>.pdf');
+    expect(text).toContain('Attached: a.pdf, b<x>.pdf');
+  });
+
+  it('Total quantity: soma em kg, sem erro de ponto flutuante, e some se algum valor nao for numero', () => {
+    const base = renderIndentQuoteRequest(vars());
+
+    expect(base.html).toContain('Total quantity');
+    expect(base.html).toContain('35,000 kg');
+    expect(base.text).toContain('Total quantity: 35,000 kg');
+
+    const floats = renderIndentQuoteRequest(
+      vars({
+        items: [
+          { name: 'A', cas: null, quantityKg: '0.100' },
+          { name: 'B', cas: null, quantityKg: '0.200' },
+        ],
+      }),
+    );
+
+    expect(floats.text).toContain('Total quantity: 0.3 kg');
+    expect(floats.html).not.toContain('0.30000000000000004');
+
+    const broken = renderIndentQuoteRequest(vars({ items: [{ name: 'A', cas: null, quantityKg: 'abc' }] }));
+
+    expect(broken.html).not.toContain('Total quantity');
+    expect(broken.text).not.toContain('Total quantity');
+  });
+
+  it('preheader: R1 com porto e contagem, singular, R2 e porto escapado', () => {
+    const r1 = renderIndentQuoteRequest(vars()).html;
+    const hidden = /<div style="display:none[^>]*>([^<]*)<\/div>/.exec(r1);
+
+    expect(hidden?.[1]).toContain('Quotation request 275/26 · CFR Santos · 2 items. Open the secure form to quote.');
+
+    const one = renderIndentQuoteRequest(vars({ items: [{ name: 'A', cas: null, quantityKg: '1' }] })).html;
+    const r2 = renderIndentQuoteRequest(vars({ revision: 2 })).html;
+    const hostile = renderIndentQuoteRequest(vars({ destinationPort: '<script>x</script>, Brazil' })).html;
+
+    expect(one).toContain('· 1 item. Open the secure form to quote.');
+    expect(r2).toContain('Price update requested R2 - 275/26');
+    expect(hostile).not.toContain('<script');
+    expect(hostile).toContain('CFR &lt;script&gt;x&lt;/script&gt; ·');
+  });
+
+  it('paragrafo de abertura: R1 literal do mock B; R2 pede a revisao dos precos com a referencia em negrito so no HTML', () => {
+    const r1 = renderIndentQuoteRequest(vars());
+    const r2 = renderIndentQuoteRequest(vars({ revision: 2 }));
+
+    expect(r1.html).toContain('SQ Química requests your best offer for the items below, in US$ or EUR per kg, FOB and CFR.');
+    expect(r2.html).toContain(
+      'Thank you for your offer. Please review your prices for request <b>R2 - 275/26</b>. Your previous offer is already filled in on the form: change only what is different.',
+    );
+    expect(r2.text).toContain(
+      'Thank you for your offer. Please review your prices for request R2 - 275/26. Your previous offer is already filled in on the form: change only what is different.',
+    );
+    expect(r2.text).not.toMatch(/<[a-z!/]/i);
+  });
+
+  it('cabecalho: a pilula nao quebra (nowrap) e as celulas empilham no mobile (stk + pl)', () => {
+    for (const html of [renderIndentQuoteRequest(vars()).html, renderIndentQuoteRequest(vars({ revision: 2 })).html]) {
+      expect(html).toMatch(/<span class="bgs acc" style="[^"]*white-space:nowrap;[^"]*">(Request|Revision) <span>/);
+      expect(html).toMatch(/<td class="stk" valign="middle"><table[^>]*><tr><td bgcolor="#FFFFFF"/);
+      expect(html).toMatch(/<td class="stk pl" valign="middle" align="right">/);
+      expect(html).toContain('.pl{padding-top:12px!important;text-align:left!important}');
+    }
+  });
+
+  it('link de reserva leva a classe mu (cor legivel no modo escuro)', () => {
+    expect(renderIndentQuoteRequest(vars()).html).toContain('<span class="mu" style="word-break:break-all;color:#4A5C64;">');
+  });
+
+  it('lista numerada: circulo, nome, CAS so se houver, quantidade com kg; sem travessao', () => {
+    const { html } = renderIndentQuoteRequest(vars());
+    const stpp = html.slice(html.indexOf('Sodium tripolyphosphate (STPP)'), html.indexOf('Sodium tripolyphosphate (STPP)') + 400);
+
+    expect(html).toContain('>1</span>');
+    expect(html).toContain('>2</span>');
+    expect(html).toContain('CAS 77-92-9');
+    expect(html).toContain('25,000 kg');
+    expect(stpp).not.toContain('CAS ');
+    expect(html).not.toContain('&ndash;');
+  });
+
+  it('quadro de termos em linhas rotulo/valor e passos do formulario', () => {
+    const { html } = renderIndentQuoteRequest(vars());
+
+    expect(html).toContain('What the form asks');
+    expect(html).toContain('Choose the packaging for each item');
+    expect(html).toContain('Enter the FOB and CFR price per kg');
+    expect(html).toContain('Add production lead time and payment terms');
+    expect(html).toContain('Add offer validity (and the manufacturer, if you are a trading company)');
+    expect(html).not.toContain('{{termsCellWidth}}');
+  });
+
+  it('modo escuro, mobile e largura fluida', () => {
+    const { html } = renderIndentQuoteRequest(vars());
+
+    expect(html).toContain('<meta name="color-scheme" content="light dark">');
+    expect(html).toContain('@media (prefers-color-scheme:dark)');
+    expect(html).toContain('@media (max-width:480px)');
+    expect(html).toContain('max-width:600px');
+    expect(html).not.toMatch(/width:\d+px;max-width:100%/);
+  });
+
+  it('marca: SQ Química e Química é Vida!, amarelo do Indent e navy, sem a cor antiga', () => {
+    const { html, text } = renderIndentQuoteRequest(vars());
+
+    for (const out of [html, text]) {
+      expect(out).toContain('SQ Química');
+      expect(out).toContain('Química é Vida!');
+      expect(out).not.toContain('SQ Quimica');
+    }
+    expect(html).toContain('#F5A524');
+    expect(html).toContain('#144155');
+    expect(html).not.toContain('#004153');
+    expect(text).not.toContain('Requested by');
+  });
+
+  it('ordem dos blocos; a mensagem fica entre o botao e os itens', () => {
+    const { html } = renderIndentQuoteRequest(vars({ message: 'Please improve CFR.', attachmentNames: ['a.pdf'] }));
+    const marks = [
+      'NEW INQUIRY',
+      'Open quotation form',
+      'Message from SQ Química',
+      'Items to quote',
+      'Incoterm',
+      'What the form asks',
+      'Button not working?',
+      'Química é Vida!',
+    ].map((m) => html.indexOf(m));
+
+    expect(marks.every((index) => index > -1)).toBe(true);
+    expect([...marks].sort((a, b) => a - b)).toEqual(marks);
+  });
+
+  it('texto simples sem tags; proibidas nunca casam (inclusive com anexos)', () => {
+    const base = renderIndentQuoteRequest(vars());
+
+    expect(base.text).not.toMatch(/<[a-z!/]/i);
+
+    for (const input of [vars(), vars({ attachmentNames: ['a.pdf'] }), vars({ revision: 2, message: 'Please improve.', endCustomer: 'Vale Verde Fertilizantes Ltda' })]) {
+      const { html, text } = renderIndentQuoteRequest(input);
+
+      expect(html).not.toMatch(FORBIDDEN);
+      expect(text).not.toMatch(FORBIDDEN);
+    }
   });
 });

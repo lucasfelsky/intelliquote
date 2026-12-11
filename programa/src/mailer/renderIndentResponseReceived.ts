@@ -29,6 +29,63 @@ export interface IndentResponseReceivedVars {
   version: number;
   afterAcceptance: boolean;
   quoteUrl: string;
+  // Contexto OPCIONAL (aviso a Compras). Ausente/vazio = a linha some. Sem preco e sem token: so nomes, destino, remetente e datas.
+  productNames?: string[]; // na ordem da cotacao
+  destination?: string | null;
+  incoterm?: string | null; // vai entre parenteses depois do destino
+  sentByName?: string | null;
+  sentAt?: Date | null; // IndentQuote.sentAt
+  receivedAt?: Date | null; // IndentPortalResponse.submittedAt
+}
+
+const TIME_ZONE = 'America/Sao_Paulo';
+
+function validDate(date: unknown): date is Date {
+  return date instanceof Date && !Number.isNaN(date.getTime());
+}
+
+function formatDateBr(date: Date): string {
+  return new Intl.DateTimeFormat('pt-BR', { timeZone: TIME_ZONE, day: '2-digit', month: '2-digit', year: 'numeric' }).format(date);
+}
+
+// dd/mm/aaaa, HHhMM no fuso de Sao Paulo (nunca UTC).
+function formatDateTimeBr(date: Date): string {
+  const parts = new Intl.DateTimeFormat('pt-BR', { timeZone: TIME_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(date);
+  const hour = parts.find((part) => part.type === 'hour')?.value ?? '00';
+  const minute = parts.find((part) => part.type === 'minute')?.value ?? '00';
+
+  return `${formatDateBr(date)}, ${hour}h${minute}`;
+}
+
+function productsLine(names: string[] | undefined): string | null {
+  const clean = (names ?? []).map((name) => singleLine(name)).filter((name) => name !== '');
+
+  if (clean.length === 0) return null;
+  if (clean.length === 1) return clean[0];
+
+  const others = clean.length - 1;
+
+  return `${clean[0]} e mais ${others} ${others === 1 ? 'item' : 'itens'}`;
+}
+
+function destinationLine(destination: string | null | undefined, incoterm: string | null | undefined): string | null {
+  const place = singleLine(destination ?? '');
+  if (place === '') return null;
+
+  const term = singleLine(incoterm ?? '');
+
+  return term === '' ? place : `${place} (${term})`;
+}
+
+function sentByLine(name: string | null | undefined, sentAt: Date | null | undefined): string | null {
+  const who = singleLine(name ?? '');
+  const when = validDate(sentAt) ? formatDateBr(sentAt) : null;
+
+  if (who !== '' && when !== null) return `${who}, em ${when}`;
+  if (who !== '') return who;
+  if (when !== null) return `Equipe Indent, em ${when}`;
+
+  return null;
 }
 
 // Assunto sem CR/LF/TAB (anti injecao de cabecalho): o nome do fornecedor vem do cadastro.
@@ -44,9 +101,15 @@ export function buildIndentResponseSubject(vars: Pick<IndentResponseReceivedVars
   return singleLine(`[IQ Indent] Resposta de ${vars.supplierName} na cotação ${vars.ref}${version}${late}`);
 }
 
-// Passada unica: um valor que contenha `{{x}}` nao e reprocessado.
+// Passada unica nos valores: um valor que contenha `{{x}}` nao e reprocessado. Os blocos IF podem aninhar (ex.: `context` com uma linha por IF);
+// por isso os blocos sao resolvidos em rodadas, SEMPRE antes de qualquer valor entrar no HTML.
 function applyTemplate(template: string, optional: Record<string, boolean>, values: Record<string, string>): string {
-  const withBlocks = template.replace(/<!--IF:(\w+)-->([\s\S]*?)<!--ENDIF:\1-->/g, (_match, key: string, body: string) => (optional[key] ? body : ''));
+  const blocks = /<!--IF:(\w+)-->([\s\S]*?)<!--ENDIF:\1-->/g;
+  let withBlocks = template;
+
+  for (let round = 0; round < 5 && withBlocks.includes('<!--IF:'); round += 1) {
+    withBlocks = withBlocks.replace(blocks, (_match, key: string, body: string) => (optional[key] ? body : ''));
+  }
 
   return withBlocks.replace(/\{\{(\w+)\}\}/g, (_match, key: string) => values[key] ?? '');
 }
@@ -56,21 +119,47 @@ export function renderIndentResponseReceived(vars: IndentResponseReceivedVars): 
   const versionLabel = vars.version > 1 ? `versão ${vars.version}` : '';
   const supplierName = singleLine(vars.supplierName);
 
+  const products = productsLine(vars.productNames);
+  const destination = destinationLine(vars.destination, vars.incoterm);
+  const sentBy = sentByLine(vars.sentByName, vars.sentAt);
+  const receivedAt = validDate(vars.receivedAt) ? formatDateTimeBr(vars.receivedAt) : null;
+  const context = products !== null || destination !== null || sentBy !== null || receivedAt !== null;
+
   const html = applyTemplate(
     fs.readFileSync(TEMPLATE_PATH, 'utf-8'),
-    { versionLabel: versionLabel !== '', afterAcceptance: vars.afterAcceptance },
+    {
+      versionLabel: versionLabel !== '',
+      afterAcceptance: vars.afterAcceptance,
+      context,
+      products: products !== null,
+      destination: destination !== null,
+      sentBy: sentBy !== null,
+      receivedAt: receivedAt !== null,
+    },
     {
       subject: escapeHtml(subject),
       supplierName: escapeHtml(supplierName),
       ref: escapeHtml(vars.ref),
       versionLabel: escapeHtml(versionLabel),
       quoteUrl: escapeHtml(vars.quoteUrl),
+      products: escapeHtml(products ?? ''),
+      destination: escapeHtml(destination ?? ''),
+      sentBy: escapeHtml(sentBy ?? ''),
+      receivedAt: escapeHtml(receivedAt ?? ''),
     },
   );
 
   const lines = [
     `${supplierName} respondeu pelo portal a cotação ${vars.ref} do Indent${versionLabel ? ` (${versionLabel})` : ''}.`,
   ];
+
+  if (context) {
+    lines.push('');
+    if (products !== null) lines.push(`Produtos: ${products}`);
+    if (destination !== null) lines.push(`Destino: ${destination}`);
+    if (sentBy !== null) lines.push(`Enviada por: ${sentBy}`);
+    if (receivedAt !== null) lines.push(`Resposta recebida: ${receivedAt}`);
+  }
 
   if (vars.afterAcceptance) {
     lines.push('', 'Esta solicitação já tem outra cotação aceita. A resposta foi registrada, mas não altera o aceite.');

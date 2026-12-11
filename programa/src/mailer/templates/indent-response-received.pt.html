@@ -1,48 +1,73 @@
-<!doctype html>
+<!DOCTYPE html>
 <html lang="pt-BR" xmlns="http://www.w3.org/1999/xhtml">
-  <head>
-    <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="x-apple-disable-message-reformatting" />
-    <title>{{subject}}</title>
-  </head>
-  <body style="margin:0;padding:0;background-color:#F4F8F7;-webkit-text-size-adjust:100%;">
-    <div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#F4F8F7;">
-      {{supplierName}} respondeu a cotação {{ref}} pelo portal.
-    </div>
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#F4F8F7" style="background-color:#F4F8F7;">
-      <tr>
-        <td align="center" style="padding:24px 12px;">
-          <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:600px;max-width:100%;">
-            <tr>
-              <td bgcolor="#ffffff" style="background-color:#ffffff;border-radius:14px;padding:28px 32px;border:1px solid #E3ECE9;">
-                <h1 style="margin:0 0 6px;font-family:Arial,sans-serif;font-size:20px;line-height:26px;color:#1F2933;">
-                  Resposta do fornecedor<!--IF:versionLabel--> <span style="font-size:13px;color:#0B7A66;font-weight:bold;">({{versionLabel}})</span><!--ENDIF:versionLabel-->
-                </h1>
-                <p style="margin:0 0 18px;font-family:Arial,sans-serif;font-size:14px;line-height:21px;color:#4A5560;">
-                  <strong style="color:#1F2933;">{{supplierName}}</strong> respondeu pelo portal a cotação
-                  <strong style="color:#1F2933;">{{ref}}</strong> do Indent.
-                </p>
-                <!--IF:afterAcceptance-->
-                <p style="margin:0 0 18px;font-family:Arial,sans-serif;font-size:13px;line-height:19px;color:#8A5A00;">
-                  Esta solicitação já tem outra cotação aceita. A resposta foi registrada, mas não altera o aceite.
-                </p>
-                <!--ENDIF:afterAcceptance-->
-                <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:6px;">
-                  <tr>
-                    <td bgcolor="#0B7A66" style="background-color:#0B7A66;border-radius:8px;">
-                      <a href="{{quoteUrl}}" target="_blank" style="display:inline-block;padding:12px 22px;font-family:Arial,sans-serif;font-size:14px;font-weight:bold;color:#ffffff;text-decoration:none;">Ver cotação no IntelliQuote</a>
-                    </td>
-                  </tr>
-                </table>
-                <p style="margin:22px 0 0;font-family:Arial,sans-serif;font-size:12px;line-height:18px;color:#9AA4AD;">
-                  Você recebeu este aviso porque enviou a cotação {{ref}} ao fornecedor pelo Indent.
-                </p>
-              </td>
-            </tr>
-          </table>
-        </td>
-      </tr>
-    </table>
-  </body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
+<title>{{subject}}</title>
+<style>
+a{text-decoration:none}
+@media (max-width:480px){
+ .px{padding-left:20px!important;padding-right:20px!important}
+ .stk{display:block!important;width:100%!important;padding-left:0!important;padding-right:0!important}
+ .full{width:100%!important}
+ .btna{display:block!important;text-align:center!important}
+ .hm{display:none!important}
+ .pl{padding-top:12px!important;text-align:left!important}
+ .h1{font-size:24px!important;line-height:30px!important}
+}
+@media (prefers-color-scheme:dark){
+ .bgp{background:#0E171C!important}
+ .bgc{background:#14222A!important}
+ .bgs{background:#1B2D36!important}
+ .tx{color:#E6EEF0!important}
+ .mu{color:#A9BBC2!important}
+ .bd{border-color:#2A3E48!important}
+ .acc{color:#3DD6B8!important}
+ .band{background:#0F3140!important}
+ .btn{background:#00AE91!important}
+ .btna{color:#06222B!important}
+ .warnbox{background:#2A2A22!important;border-color:#8A6B2E!important}
+}
+</style>
+</head>
+<body class="bgp" style="margin:0;padding:0;background:#F4F7F7;">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#F4F7F7;">{{supplierName}} respondeu a cotação {{ref}} pelo portal.&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bgp" bgcolor="#F4F7F7" style="background:#F4F7F7;"><tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" class="bgc bd" bgcolor="#FFFFFF" style="width:100%;max-width:600px;background:#FFFFFF;border:1px solid #D5E0E2;border-radius:8px;font-family:Aptos,Arial,Helvetica,sans-serif;color:#35464D;">
+<tr><td height="4" style="height:4px;line-height:4px;font-size:0;background:#F5A524;border-radius:8px 8px 0 0;" bgcolor="#F5A524">&nbsp;</td></tr>
+
+<!-- Logo na ficha branca e etiqueta -->
+<tr><td class="px" style="padding:22px 32px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="stk" valign="middle"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-left:-10px;"><tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:6px 10px;border-radius:6px;"><img src="cid:sq-logo-color@intelliquote" width="96" height="39" alt="SQ Química" style="display:block;border:0;height:auto;width:96px;font:bold 16px/20px Aptos,Arial,Helvetica,sans-serif;color:#144155;"></td><td valign="middle" style="padding-left:10px;"><span style="display:inline-block;background:#F5A524;color:#0B2430;font:bold 12px/16px Aptos,Arial,Helvetica,sans-serif;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:4px;">Indent</span></td></tr></table></td><td class="stk pl" valign="middle" align="right"><span class="bgs acc" style="display:inline-block;padding:6px 12px;background:#E8F5F1;border-radius:999px;font:bold 13px/18px Aptos,Arial,Helvetica,sans-serif;color:#007A66;white-space:nowrap;">Resposta recebida<!--IF:versionLabel--> · {{versionLabel}}<!--ENDIF:versionLabel--></span></td></tr></table></td></tr>
+
+<!-- Titulo -->
+<tr><td class="px" style="padding:22px 32px 0;"><h1 class="h1 tx" style="margin:0 0 8px;font:bold 24px/30px Aptos,Arial,Helvetica,sans-serif;color:#144155;">{{supplierName}} respondeu à cotação {{ref}}</h1><p class="tx" style="margin:0;font:16px/24px Aptos,Arial,Helvetica,sans-serif;color:#35464D;">A resposta chegou pelo portal do fornecedor e está registrada no IntelliQuote.</p></td></tr>
+<!--IF:afterAcceptance-->
+<tr><td class="px" style="padding:16px 32px 0;"><div class="warnbox" style="padding:12px 16px;background:#F5EDE0;border:1px solid #CB9861;border-radius:6px;font:14px/21px Aptos,Arial,Helvetica,sans-serif;color:#35464D;"><b class="tx" style="color:#35464D;">Atenção:</b> <span class="tx" style="color:#35464D;">esta solicitação já tem outra cotação aceita. A resposta foi registrada, mas não altera o aceite.</span></div></td></tr>
+<!--ENDIF:afterAcceptance-->
+<!--IF:context-->
+<tr><td class="px" style="padding:20px 32px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<!--IF:products-->
+<tr><td class="mu bd" valign="top" style="padding:9px 12px 9px 0;border-bottom:1px solid #D5E0E2;font:14px/20px Aptos,Arial,Helvetica,sans-serif;color:#4A5C64;width:34%;">Produtos</td><td class="tx bd" valign="top" style="padding:9px 0;border-bottom:1px solid #D5E0E2;font:15px/21px Aptos,Arial,Helvetica,sans-serif;color:#144155;"><b>{{products}}</b></td></tr>
+<!--ENDIF:products-->
+<!--IF:destination-->
+<tr><td class="mu bd" valign="top" style="padding:9px 12px 9px 0;border-bottom:1px solid #D5E0E2;font:14px/20px Aptos,Arial,Helvetica,sans-serif;color:#4A5C64;width:34%;">Destino</td><td class="tx bd" valign="top" style="padding:9px 0;border-bottom:1px solid #D5E0E2;font:15px/21px Aptos,Arial,Helvetica,sans-serif;color:#144155;"><b>{{destination}}</b></td></tr>
+<!--ENDIF:destination-->
+<!--IF:sentBy-->
+<tr><td class="mu bd" valign="top" style="padding:9px 12px 9px 0;border-bottom:1px solid #D5E0E2;font:14px/20px Aptos,Arial,Helvetica,sans-serif;color:#4A5C64;width:34%;">Enviada por</td><td class="tx bd" valign="top" style="padding:9px 0;border-bottom:1px solid #D5E0E2;font:15px/21px Aptos,Arial,Helvetica,sans-serif;color:#144155;"><b>{{sentBy}}</b></td></tr>
+<!--ENDIF:sentBy-->
+<!--IF:receivedAt-->
+<tr><td class="mu bd" valign="top" style="padding:9px 12px 9px 0;border-bottom:1px solid #D5E0E2;font:14px/20px Aptos,Arial,Helvetica,sans-serif;color:#4A5C64;width:34%;">Resposta recebida</td><td class="tx bd" valign="top" style="padding:9px 0;border-bottom:1px solid #D5E0E2;font:15px/21px Aptos,Arial,Helvetica,sans-serif;color:#144155;"><b>{{receivedAt}}</b></td></tr>
+<!--ENDIF:receivedAt-->
+</table></td></tr>
+<!--ENDIF:context-->
+
+<!-- Botao -->
+<tr><td class="px" style="padding:22px 32px 0;"><table role="presentation" class="full" cellpadding="0" cellspacing="0" border="0"><tr><td class="btn" bgcolor="#144155" style="background:#144155;border-radius:6px;"><a class="btna" href="{{quoteUrl}}" style="display:inline-block;padding:16px 32px;font:bold 16px/20px Aptos,Arial,Helvetica,sans-serif;color:#FFFFFF;text-decoration:none;">Ver cotação no IntelliQuote &rarr;</a></td></tr></table></td></tr>
+<tr><td class="px mu" style="padding:22px 32px 24px;font:13px/19px Aptos,Arial,Helvetica,sans-serif;color:#4A5C64;">Você recebeu este aviso porque enviou a cotação {{ref}} ao fornecedor pelo Indent.</td></tr>
+</table>
+</td></tr></table>
+</body>
 </html>
