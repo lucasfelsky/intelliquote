@@ -170,6 +170,7 @@ export class SupplierController {
           status: payload.status as SupplierStatus | undefined,
           country: payload.country,
           notes: payload.notes,
+          documentsNotes: payload.documentsNotes,
           paymentTermsDays: payload.paymentTermsDays,
           acceptedIncoterms: payload.acceptedIncoterms as Incoterm[] | undefined,
           tags: payload.tags,

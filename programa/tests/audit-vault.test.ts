@@ -69,7 +69,7 @@ describe('audit-vault (IntelliQuote)', () => {
   it('reporta as familias de check no happy path', () => {
     const result = runScript();
     expect(result.stdout).toMatch(/prisma models = 81/);
-    expect(result.stdout).toMatch(/prisma migrations = 86/);
+    expect(result.stdout).toMatch(/prisma migrations = 87/);
     expect(result.stdout).toMatch(/email templates \(chave@locale\) = 13/);
     expect(result.stdout).toMatch(/backend routes = 255/);
     expect(result.stdout).toMatch(/web pages = 19/);
@@ -117,7 +117,7 @@ describe('audit-vault (IntelliQuote)', () => {
 
       const result = runScript();
       expect(isFailure(result)).toBe(true);
-      expect(result.stderr).toMatch(/prisma migrations: esperado 21, obtido 86/);
+      expect(result.stderr).toMatch(/prisma migrations: esperado 21, obtido 87/);
     });
 
     // Vault documentava 2 de 5 templates. O locale importa:

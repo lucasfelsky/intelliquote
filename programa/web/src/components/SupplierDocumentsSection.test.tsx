@@ -48,11 +48,11 @@ function mockList(rows: ReturnType<typeof doc>[]) {
   vi.mocked(api.get).mockImplementation((async () => rows) as typeof api.get);
 }
 
-function renderSection() {
+function renderSection(documentsNotes: string | null = null) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={qc}>
-      <SupplierDocumentsSection supplierId={10} supplierName="ACME Ltda" />
+      <SupplierDocumentsSection supplierId={10} supplierName="ACME Ltda" documentsNotes={documentsNotes} />
     </QueryClientProvider>,
   );
 }
@@ -405,5 +405,255 @@ describe('SupplierDocumentsSection', () => {
 
     await waitFor(() => expect(confirmMock).toHaveBeenCalledTimes(1));
     expect(api.del).not.toHaveBeenCalled();
+  });
+
+  describe('Observações da documentação', () => {
+    const EDIT_NAME = 'Editar observações da documentação';
+
+    function textarea(): HTMLTextAreaElement {
+      return screen.getByRole('textbox', { name: 'Observações da documentação' }) as HTMLTextAreaElement;
+    }
+
+    it('sem observação mostra o estado vazio e o botão "Adicionar"', async () => {
+      mockList([]);
+      renderSection();
+
+      expect(await screen.findByText('Nenhuma observação sobre a documentação.')).toBeTruthy();
+      expect(screen.getByRole('button', { name: EDIT_NAME }).textContent).toBe('Adicionar');
+    });
+
+    it('viewer e gestor leem o texto e não veem o botão de editar', async () => {
+      mockList([]);
+      for (const role of ['viewer', 'gestor']) {
+        mockRole = role;
+        const { unmount } = renderSection('Pedido COA em 10/12');
+        expect(await screen.findByText('Pedido COA em 10/12')).toBeTruthy();
+        expect(screen.queryByRole('button', { name: EDIT_NAME })).toBeNull();
+        unmount();
+      }
+    });
+
+    it('viewer sem observação vê o vazio e nenhum botão', async () => {
+      mockRole = 'viewer';
+      mockList([]);
+      renderSection();
+
+      expect(await screen.findByText('Nenhuma observação sobre a documentação.')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: EDIT_NAME })).toBeNull();
+    });
+
+    it('comprador vê o botão e o "Editar" do documento continua único', async () => {
+      mockList([doc(1, 'Licenca', 'ok', 90)]);
+      renderSection('Pedido COA em 10/12');
+
+      expect(await screen.findByText('Licenca')).toBeTruthy();
+      expect(screen.getByRole('button', { name: EDIT_NAME }).textContent).toBe('Editar');
+      expect(screen.getAllByRole('button', { name: 'Editar' })).toHaveLength(1);
+    });
+
+    it('editar, digitar e salvar chama api.put só com { documentsNotes } e mostra o texto salvo', async () => {
+      mockList([]);
+      vi.mocked(api.put).mockResolvedValue({ id: 10, documentsNotes: 'Pedido COA em 10/12' });
+      renderSection();
+
+      fireEvent.click(await screen.findByRole('button', { name: EDIT_NAME }));
+      expect(screen.getByText('0/2000')).toBeTruthy();
+      expect(
+        screen.getByText('Uso interno: o que já foi pedido, a quem e quando. Não aparece para o fornecedor.'),
+      ).toBeTruthy();
+      fireEvent.change(textarea(), { target: { value: 'Pedido COA em 10/12' } });
+      expect(screen.getByText('19/2000')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+      await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+      expect(api.put).toHaveBeenCalledWith('/api/v1/suppliers/10', {
+        documentsNotes: 'Pedido COA em 10/12',
+      });
+      expect(await screen.findByText('Pedido COA em 10/12')).toBeTruthy();
+      expect(screen.queryByRole('textbox', { name: 'Observações da documentação' })).toBeNull();
+      expect(screen.getByRole('button', { name: EDIT_NAME }).textContent).toBe('Editar');
+    });
+
+    it('Cancelar descarta o rascunho, não chama api.put e volta ao texto original', async () => {
+      mockList([]);
+      renderSection('Texto original');
+
+      fireEvent.click(await screen.findByRole('button', { name: EDIT_NAME }));
+      fireEvent.change(textarea(), { target: { value: 'Rascunho descartado' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+      expect(api.put).not.toHaveBeenCalled();
+      expect(screen.getByText('Texto original')).toBeTruthy();
+      expect(screen.queryByText('Rascunho descartado')).toBeNull();
+    });
+
+    it('texto só com espaços envia { documentsNotes: null } e volta ao estado vazio', async () => {
+      mockList([]);
+      vi.mocked(api.put).mockResolvedValue({ id: 10, documentsNotes: null });
+      renderSection('Texto antigo');
+
+      fireEvent.click(await screen.findByRole('button', { name: EDIT_NAME }));
+      fireEvent.change(textarea(), { target: { value: '   ' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+      await waitFor(() => expect(api.put).toHaveBeenCalledTimes(1));
+      expect(api.put).toHaveBeenCalledWith('/api/v1/suppliers/10', { documentsNotes: null });
+      expect(await screen.findByText('Nenhuma observação sobre a documentação.')).toBeTruthy();
+    });
+
+    it('sem mudança, Salvar não chama api.put e sai da edição', async () => {
+      mockList([]);
+      renderSection('Texto igual');
+
+      fireEvent.click(await screen.findByRole('button', { name: EDIT_NAME }));
+      fireEvent.change(textarea(), { target: { value: '  Texto igual  ' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+      expect(api.put).not.toHaveBeenCalled();
+      expect(screen.queryByRole('textbox', { name: 'Observações da documentação' })).toBeNull();
+      expect(screen.getByText('Texto igual')).toBeTruthy();
+    });
+
+    it('erro no PUT mostra o alerta e mantém o rascunho no textarea', async () => {
+      mockList([]);
+      vi.mocked(api.put).mockRejectedValue(new Error('falha de rede'));
+      renderSection('Texto antigo');
+
+      fireEvent.click(await screen.findByRole('button', { name: EDIT_NAME }));
+      fireEvent.change(textarea(), { target: { value: 'Rascunho novo' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+      const alert = await screen.findByRole('alert');
+      expect(alert.textContent).toContain('Não foi possível salvar as observações');
+      expect(alert.textContent).toContain('falha de rede');
+      expect(textarea().value).toBe('Rascunho novo');
+    });
+
+    it('preserva as quebras de linha na leitura e o textarea limita a 2000', async () => {
+      mockList([]);
+      const { container } = renderSection('Linha 1\nLinha 2');
+
+      await screen.findByRole('button', { name: EDIT_NAME });
+      const text = container.querySelector('p.documentos-observacoes__texto');
+      expect(text?.textContent).toBe('Linha 1\nLinha 2');
+
+      fireEvent.click(screen.getByRole('button', { name: EDIT_NAME }));
+      expect(textarea().maxLength).toBe(2000);
+    });
+
+    it('texto de 2000 caracteres sem espaço renderiza inteiro', async () => {
+      mockList([]);
+      const long = 'a'.repeat(2000);
+      const { container } = renderSection(long);
+
+      await screen.findByRole('button', { name: EDIT_NAME });
+      expect(container.querySelector('p.documentos-observacoes__texto')?.textContent).toHaveLength(2000);
+    });
+
+    it('texto com HTML renderiza como texto literal (sem elementos img/b)', async () => {
+      mockList([]);
+      const html = '<img src=x onerror=alert(1)><b>x</b>';
+      const { container } = renderSection(html);
+
+      await screen.findByRole('button', { name: EDIT_NAME });
+      const text = container.querySelector('p.documentos-observacoes__texto');
+      expect(text?.textContent).toBe(html);
+      expect(text?.querySelector('img, b')).toBeNull();
+      expect(container.querySelector('.documentos-observacoes img, .documentos-observacoes b')).toBeNull();
+    });
+
+    it('o textarea aponta aria-describedby para o contador e a dica', async () => {
+      mockList([]);
+      renderSection();
+
+      fireEvent.click(await screen.findByRole('button', { name: EDIT_NAME }));
+      const ids = (textarea().getAttribute('aria-describedby') ?? '').split(' ');
+      expect(ids).toEqual(['sd-documents-notes-10-counter', 'sd-documents-notes-10-hint']);
+      expect(document.getElementById(ids[0] ?? '')?.textContent).toBe('0/2000');
+      expect(document.getElementById(ids[1] ?? '')?.textContent).toContain('Uso interno');
+    });
+
+    it('enquanto salva, o textarea e o Cancelar ficam desabilitados e o Salvar mostra "Salvando…"', async () => {
+      mockList([]);
+      vi.mocked(api.put).mockImplementation((() => new Promise(() => {})) as typeof api.put);
+      renderSection('Texto antigo');
+
+      fireEvent.click(await screen.findByRole('button', { name: EDIT_NAME }));
+      fireEvent.change(textarea(), { target: { value: 'Texto novo' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+      const saving = await screen.findByRole('button', { name: 'Salvando…' });
+      expect((saving as HTMLButtonElement).disabled).toBe(true);
+      expect((screen.getByRole('button', { name: 'Cancelar' }) as HTMLButtonElement).disabled).toBe(true);
+      expect(textarea().disabled).toBe(true);
+    });
+
+    describe('foco e teclado', () => {
+      it('ao abrir a edição o foco vai para o textarea, com o cursor no fim', async () => {
+        mockList([]);
+        renderSection('Texto original');
+
+        fireEvent.click(await screen.findByRole('button', { name: EDIT_NAME }));
+
+        expect(document.activeElement).toBe(textarea());
+        expect(textarea().selectionStart).toBe('Texto original'.length);
+        expect(textarea().selectionEnd).toBe('Texto original'.length);
+      });
+
+      it('Esc no textarea cancela a edição, descarta o rascunho e devolve o foco ao botão', async () => {
+        mockList([]);
+        renderSection('Texto original');
+
+        fireEvent.click(await screen.findByRole('button', { name: EDIT_NAME }));
+        fireEvent.change(textarea(), { target: { value: 'Rascunho descartado' } });
+        fireEvent.keyDown(textarea(), { key: 'Escape' });
+
+        expect(api.put).not.toHaveBeenCalled();
+        expect(screen.queryByRole('textbox', { name: 'Observações da documentação' })).toBeNull();
+        expect(screen.getByText('Texto original')).toBeTruthy();
+        expect(screen.queryByText('Rascunho descartado')).toBeNull();
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: EDIT_NAME }));
+      });
+
+      it('Cancelar devolve o foco ao botão Editar', async () => {
+        mockList([]);
+        renderSection('Texto original');
+
+        fireEvent.click(await screen.findByRole('button', { name: EDIT_NAME }));
+        fireEvent.click(screen.getByRole('button', { name: 'Cancelar' }));
+
+        expect(document.activeElement).toBe(screen.getByRole('button', { name: EDIT_NAME }));
+      });
+
+      it('depois de Salvar com sucesso o foco volta ao botão Editar', async () => {
+        mockList([]);
+        vi.mocked(api.put).mockResolvedValue({ id: 10, documentsNotes: 'Novo texto' });
+        renderSection();
+
+        fireEvent.click(await screen.findByRole('button', { name: EDIT_NAME }));
+        fireEvent.change(textarea(), { target: { value: 'Novo texto' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+        await screen.findByText('Novo texto');
+        await waitFor(() =>
+          expect(document.activeElement).toBe(screen.getByRole('button', { name: EDIT_NAME })),
+        );
+        expect(screen.getByRole('button', { name: EDIT_NAME }).textContent).toBe('Editar');
+      });
+
+      it('erro ao salvar mantém a edição e devolve o foco ao textarea', async () => {
+        mockList([]);
+        vi.mocked(api.put).mockRejectedValue(new Error('falha de rede'));
+        renderSection('Texto antigo');
+
+        fireEvent.click(await screen.findByRole('button', { name: EDIT_NAME }));
+        fireEvent.change(textarea(), { target: { value: 'Rascunho novo' } });
+        fireEvent.click(screen.getByRole('button', { name: 'Salvar' }));
+
+        await screen.findByRole('alert');
+        await waitFor(() => expect(document.activeElement).toBe(textarea()));
+        expect(textarea().value).toBe('Rascunho novo');
+      });
+    });
   });
 });

@@ -102,6 +102,18 @@ export function deleteSupplierDocument(id: number): Promise<{ ok: boolean }> {
   return api.del<{ ok: boolean }>(`${BASE}/${id}`);
 }
 
+/**
+ * Observacoes internas sobre a documentacao do fornecedor (Supplier.documentsNotes).
+ * PUT parcial em /suppliers/:id: envia SO essa chave (o backend nao apaga campo ausente).
+ * null = apaga a observacao.
+ */
+export function updateSupplierDocumentsNotes(
+  supplierId: number,
+  documentsNotes: string | null,
+): Promise<unknown> {
+  return api.put<unknown>(`/api/v1/suppliers/${supplierId}`, { documentsNotes });
+}
+
 /** Qualquer forma diferente de `{ bySupplier: {...} }` vira mapa vazio. */
 export function normalizeSummary(data: unknown): Record<string, SupplierDocumentSummaryEntry> {
   if (!data || typeof data !== 'object' || Array.isArray(data)) return {};

@@ -666,4 +666,29 @@ describe('Fornecedores — documentos com vencimento', () => {
     await findByText('ACME Ltda');
     expect(queryByLabelText('Ocultar contatos')).toBeNull();
   });
+
+  it('t. modal Editar fornecedor: o PUT nao leva documentsNotes, mesmo com a lista trazendo o campo', async () => {
+    mockApi({ bySupplier: {} }, [{ ...suppliers[0], documentsNotes: 'x' }]);
+    vi.mocked(api.put).mockReset();
+    vi.mocked(api.put).mockResolvedValue({});
+    const { container, findByText, getByRole } = renderPage();
+    await findByText('ACME Ltda');
+
+    fireEvent.click(getByRole('button', { name: 'Editar' }));
+    const dialog = dialogAt(container, 1);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Salvar alterações' }));
+
+    await waitFor(() => expect(api.put).toHaveBeenCalled());
+    const payload = vi.mocked(api.put).mock.calls[0]?.[1] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('documentsNotes');
+  });
+
+  it('u. linha expandida mostra a observacao da documentacao na secao Documentos', async () => {
+    mockApi({ bySupplier: {} }, [{ ...suppliers[0], documentsNotes: 'obs teste' }]);
+    window.history.pushState({}, '', '/fornecedores?supplier=10');
+    const { findByText } = renderPage();
+
+    expect(await findByText('Observações da documentação')).toBeTruthy();
+    expect(await findByText('obs teste')).toBeTruthy();
+  });
 });

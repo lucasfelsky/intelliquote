@@ -39,6 +39,7 @@ interface Supplier {
   status: 'active' | 'inactive' | 'blocked';
   country?: string | null;
   notes?: string | null;
+  documentsNotes?: string | null;
   acceptedIncoterms: string[];
   paymentTermsDays?: number | null;
   tags: string[];
@@ -112,6 +113,7 @@ function normalize(supplier: unknown): Supplier {
     status: (obj.status as Supplier['status']) ?? 'active',
     country: (obj.country as string | null) ?? null,
     notes: (obj.notes as string | null) ?? null,
+    documentsNotes: (obj.documentsNotes as string | null) ?? null,
     acceptedIncoterms: asStringArray(obj.acceptedIncoterms),
     paymentTermsDays: typeof obj.paymentTermsDays === 'number' ? obj.paymentTermsDays : null,
     tags: asStringArray(obj.tags),
@@ -790,7 +792,7 @@ export default function Fornecedores() {
                                     </div>
                                   )}
                             </section>
-                                  <SupplierDocumentsSection supplierId={s.id} supplierName={s.name} />
+                                  <SupplierDocumentsSection supplierId={s.id} supplierName={s.name} documentsNotes={s.documentsNotes ?? null} />
                           </div>
                                 </td>
                               </tr>
