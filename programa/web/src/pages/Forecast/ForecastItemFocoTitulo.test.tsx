@@ -184,7 +184,7 @@ describe('Forecast - foco ao voltar para a grade', () => {
   it('aba Painel: o foco retorna ao link do item de origem, o title volta ao do painel e filtro/busca/ocultas ficam', async () => {
     renderRota('/forecast?quinzena=7');
     await escolherStatus('Demanda ≤ 0 1');
-    fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: 'FONTE 2' } });
+    fireEvent.change(screen.getByLabelText('Buscar produto, código, fonte ou grupo'), { target: { value: 'FONTE 2' } });
     fireEvent.click(chaveDoFiltro('Colunas ocultas da planilha'));
     fireEvent.click(await linkDoItem('PRODUTO B'));
     await tituloDoItem('PRODUTO B');
@@ -194,7 +194,7 @@ describe('Forecast - foco ao voltar para a grade', () => {
     expect(document.activeElement).toBe(link);
     expect(document.title).toBe(TITULO_PAINEL);
     expect(statusDoFiltro('Demanda ≤ 0 1').checked).toBe(true);
-    expect((screen.getByLabelText('Buscar produto, código ou fonte') as HTMLInputElement).value).toBe('FONTE 2');
+    expect((screen.getByLabelText('Buscar produto, código, fonte ou grupo') as HTMLInputElement).value).toBe('FONTE 2');
     expect(chaveDoFiltro('Colunas ocultas da planilha').getAttribute('aria-checked')).toBe('true');
   });
 

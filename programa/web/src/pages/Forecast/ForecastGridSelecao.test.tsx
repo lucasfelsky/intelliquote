@@ -81,9 +81,9 @@ describe('ForecastGrid: linha selecionada e barrinha de somas', () => {
     expect(chips.map((c) => c.firstElementChild?.tagName)).toEqual(['svg', 'svg', 'svg', 'svg']);
     expect(chips.map((c) => (c.textContent ?? '').replace(/[\d.]+$/, ''))).toEqual(['Estoque', 'Chegadas', 'Estoque + chegadas', 'Programações']);
     const numeros = Array.from(barra.querySelectorAll('b'));
-    expect(numeros.map((b) => b.textContent)).toEqual(['1.000', '600', '1.600', '35']);
+    expect(numeros.map((b) => b.textContent)).toEqual(['1.000', '300', '1.300', '35']);
     expect(numeros[0]?.getAttribute('title')).toBe('Estoque total (coluna TOTAL)');
-    expect(numeros[1]?.getAttribute('title')).toBe('out/26: 100 · nov/26: 0 · dez/26: 200 · jan/27: 0 · fev/27: 300');
+    expect(numeros[1]?.getAttribute('title')).toBe('out/26: 100 · nov/26: 0 · dez/26: 200 · jan/27: 0');
     expect(numeros[2]?.hasAttribute('title')).toBe(false);
     expect(numeros[3]?.getAttribute('title')).toBe('out/26: 10 · nov/26: 20 · dez/26: 0 · jan/27: 5');
     expect(barra.querySelector('.fc-resumo__chip--soma')).not.toBeNull();
@@ -96,7 +96,7 @@ describe('ForecastGrid: linha selecionada e barrinha de somas', () => {
     const soma = () => container.querySelectorAll('tr.fc-resumo b')[2]?.textContent;
     expect(soma()).toBe('0');
     await act(() => new Promise<void>((r) => setTimeout(r, 700)));
-    expect(soma()).toBe('1.600');
+    expect(soma()).toBe('1.300');
   });
 
   it('sem `selecao` (normal e compacta): nenhum .sel, aria-current, .fc-resumo nem .fc-resumo-par (tela normal inalterada)', () => {

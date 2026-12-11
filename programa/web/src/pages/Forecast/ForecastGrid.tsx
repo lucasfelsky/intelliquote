@@ -6,6 +6,7 @@ import { descreverDivergencia, GRUPOS, motivoSemSugestao, seloPendenteTexto, STA
 import { Icon } from '@/components/icons';
 import { semVendaHa6Meses } from './forecastSemVenda';
 import { LARGURA_N_COMPACTA, larguraItemCompacta, LINHAS_ANIMADAS } from './forecastTelaCheia';
+import { celulasDoTotal, textoItensDoGrupo } from './forecastTotalGrupo';
 import ForecastResumoLinha from './ForecastResumoLinha';
 import { useDeslizarSelecao } from './useDeslizarSelecao';
 import { ESTILO_SCROLL_JANELADO, useJanelaDeLinhas } from './useJanelaDeLinhas';
@@ -34,10 +35,21 @@ interface RowProps {
   ordem: number;
   /** Tela cheia: a linha selecionada (`sel` + `aria-current`). Boolean por linha: trocar a selecao re-renderiza so 2 `Row`. */
   selecionada: boolean;
+  /** Compacta: largura medida (px) do Nº; ausente = os 30 px do CSS. Numero estavel: o memo da `Row` segue valendo. */
+  larguraN?: number;
 }
 
-const Row = memo(function Row({ linha, colunas, inicios, divergencias, buscaDoItem, statusClasse, statusRotulo, densidade, ordem, selecionada }: RowProps) {
+/** Largura medida do Nº na grade compacta: inline (o CSS fixa 30 px sem variavel nem `!important`; o inline vence). */
+function estiloDoN(larguraN: number | undefined): CSSProperties | undefined {
+  return larguraN === undefined ? undefined : { width: larguraN, minWidth: larguraN, maxWidth: larguraN };
+}
+function estiloDoItem(larguraN: number | undefined): CSSProperties | undefined {
+  return larguraN === undefined ? undefined : { left: larguraN };
+}
+
+const Row = memo(function Row({ linha, colunas, inicios, divergencias, buscaDoItem, statusClasse, statusRotulo, densidade, ordem, selecionada, larguraN }: RowProps) {
   const compacta = densidade === 'compacta';
+  const medidoN = compacta ? larguraN : undefined;
   // FZ4: linha sem cadastro nao tem produto/fonte: "Cotacao nao enviada" sugeriria uma acao impossivel, entao o status some (o selo explica).
   // Na grade compacta a fonte ja tem a sua coluna: o subtitulo traz so o status.
   const fonteEStatus = [compacta ? '' : linha.fonte, linha.pendenteCadastro ? '' : statusRotulo].filter(Boolean).join(' · ');
@@ -52,8 +64,10 @@ const Row = memo(function Row({ linha, colunas, inicios, divergencias, buscaDoIt
       aria-current={selecionada ? 'true' : undefined}
       data-linha={linha.linha}
     >
-      <td className="fc-cell fc-fixa fc-fixa--n">{compacta ? <span className="fctc-cel">{linha.n ?? ''}</span> : (linha.n ?? '')}</td>
-      <td className={`fc-cell fc-fixa fc-fixa--item fc-status--${statusClasse}`}>
+      <td className="fc-cell fc-fixa fc-fixa--n" style={estiloDoN(medidoN)}>
+        {compacta ? <span className="fctc-cel">{linha.n ?? ''}</span> : (linha.n ?? '')}
+      </td>
+      <td className={`fc-cell fc-fixa fc-fixa--item fc-status--${statusClasse}`} style={estiloDoItem(medidoN)}>
         <Link
           className="fc-item"
           to={{ pathname: `/forecast/item/${linha.linha}`, search: buscaDoItem }}
@@ -157,6 +171,10 @@ interface Props {
   focarLinha?: number | null;
   /** Tela cheia: linha selecionada, barrinha de somas e clique que seleciona. */
   selecao?: SelecaoDaGrade;
+  /** Busca por grupo: linha de TOTAL fixa no rodape da area rolavel (`tfoot`), somando as `linhas` dadas (as do grupo, ja filtradas). Nulo/ausente ou lista vazia = sem total. */
+  totalDoGrupo?: { nome: string; linhas: readonly ForecastLinha[] } | null;
+  /** Compacta: largura medida (px) da coluna Nº (ausente = 30). */
+  larguraN?: number;
 }
 
 export default function ForecastGrid({
@@ -176,8 +194,16 @@ export default function ForecastGrid({
   animarLinhas = false,
   focarLinha = null,
   selecao,
+  totalDoGrupo = null,
+  larguraN,
 }: Props) {
   const compacta = densidade === 'compacta';
+  const medidoN = compacta ? larguraN : undefined;
+  const temTotal = totalDoGrupo !== null && totalDoGrupo.linhas.length > 0;
+  const celulasDoRodape = useMemo(
+    () => (temTotal && totalDoGrupo ? celulasDoTotal(colunas, totalDoGrupo.linhas) : []),
+    [temTotal, totalDoGrupo, colunas],
+  );
   // Janela virtual: so as linhas perto da area visivel existem no DOM (as demais viram `<tr>` espacadoras). Sem medida, tudo montado.
   const rolagem = useRef<HTMLDivElement>(null);
   const aoMontarRolagem = useCallback(
@@ -233,11 +259,11 @@ export default function ForecastGrid({
     <table
       className="fc-grid"
       style={compacta ? { width: escala < 1 && larguraTabela ? larguraTabela : '100%' } : undefined}
-      aria-rowcount={linhas.length + 2}
+      aria-rowcount={linhas.length + 2 + (temTotal ? 1 : 0)}
     >
       <caption className="sr-only">{legenda}</caption>
       <colgroup>
-        {compacta ? <col style={{ width: LARGURA_N_COMPACTA }} /> : <col style={{ width: 44 }} />}
+        {compacta ? <col style={{ width: larguraN ?? LARGURA_N_COMPACTA }} /> : <col style={{ width: 44 }} />}
         {compacta ? <col style={{ width: larguraItem }} /> : <col style={{ width: 240 }} />}
         {colunas.map((c) => (
           // Compacta: a coluna flexivel (OBS.) fica sem width e absorve o que sobra da largura da tabela.
@@ -246,10 +272,10 @@ export default function ForecastGrid({
       </colgroup>
       <thead>
         <tr className="fc-faixas" aria-rowindex={1}>
-          <th className="fc-fixa fc-fixa--n" scope="col" rowSpan={2}>
+          <th className="fc-fixa fc-fixa--n" scope="col" rowSpan={2} style={estiloDoN(medidoN)}>
             Nº
           </th>
-          <th className="fc-fixa fc-fixa--item" scope="col" rowSpan={2}>
+          <th className="fc-fixa fc-fixa--item" scope="col" rowSpan={2} style={estiloDoItem(medidoN)}>
             ITENS
           </th>
           {faixas.map((faixa, i) => (
@@ -329,6 +355,7 @@ export default function ForecastGrid({
                   densidade={densidade}
                   ordem={ordem}
                   selecionada={selecao !== undefined && linha.linha === linhaSelecionada}
+                  larguraN={medidoN}
                 />,
               );
               if (selecao && linha.linha === linhaSelecionada) {
@@ -347,13 +374,33 @@ export default function ForecastGrid({
           })
         )}
       </tbody>
+      {temTotal && totalDoGrupo && (
+        // Fora do `tbody`: nao entra na zebra, no clique que seleciona, na medicao da janela nem na cascata. Nao e `.fc-row`: nunca e selecionavel.
+        <tfoot>
+          <tr className="fc-total-grupo" aria-rowindex={linhas.length + 3} aria-label={`Total do grupo ${totalDoGrupo.nome}`}>
+            <td className="fc-cell fc-fixa fc-fixa--n" style={estiloDoN(medidoN)} />
+            <td className="fc-cell fc-fixa fc-fixa--item" style={estiloDoItem(medidoN)} title={`TOTAL · ${totalDoGrupo.nome}`}>
+              <span className="fc-total-grupo__rotulo">TOTAL · {totalDoGrupo.nome}</span>
+              <span className="fc-total-grupo__sub">{textoItensDoGrupo(totalDoGrupo.linhas.length)}</span>
+            </td>
+            {colunas.map((c, i) => (
+              <td
+                key={c.id}
+                className={['fc-cell', inicios[i] ? 'fc-cell--divisa' : '', c.esquerda ? 'fc-cell--esq' : ''].filter(Boolean).join(' ')}
+              >
+                {celulasDoRodape[i] ?? ''}
+              </td>
+            ))}
+          </tr>
+        </tfoot>
+      )}
     </table>
   );
 
   return (
     <div
       ref={aoMontarRolagem}
-      className="fc-scroll"
+      className={temTotal ? 'fc-scroll fc-scroll--com-total' : 'fc-scroll'}
       tabIndex={0}
       role="region"
       aria-label={rotuloRegiao}

@@ -25,6 +25,7 @@ import ForecastGrid, { chaveDaDivergencia } from './Forecast/ForecastGrid';
 import ForecastExcluirQuinzenaModal from './Forecast/ForecastExcluirQuinzenaModal';
 import ForecastAvisos, { ProvedorAvisos, useAviso } from './Forecast/ForecastAvisos';
 import ForecastExportarMacro from './Forecast/ForecastExportarMacro';
+import ForecastEtiquetaGrupo from './Forecast/ForecastEtiquetaGrupo';
 import ForecastFiltroSemVenda from './Forecast/ForecastFiltroSemVenda';
 import ForecastFiltrosMenu from './Forecast/ForecastFiltrosMenu';
 import ForecastNotasIcone, { ProvedorNotas } from './Forecast/ForecastNotas';
@@ -32,6 +33,7 @@ import ForecastTelaCheia, { pedirFullscreen, type EstadoTelaCheia } from './Fore
 import { ForecastToast, useToastForecast } from './Forecast/ForecastToast';
 import { useMediaQuery } from './Forecast/useMediaQuery';
 import { LINHAS_INICIAIS_PAGINA } from './Forecast/forecastTelaCheia';
+import { casaBuscaOuGrupo, grupoDaBusca, textoDaEtiqueta } from './Forecast/forecastGrupoBusca';
 import { useMontagemEmLotes } from './Forecast/useMontagemEmLotes';
 import { InfoPopover } from '@/components/InfoPopover';
 import ForecastFontesModal from './Forecast/ForecastFontesModal';
@@ -49,7 +51,6 @@ import ForecastRelatorioCompras from './Forecast/ForecastRelatorioCompras';
 import { statusDoPainelPorLinha } from './Forecast/forecastTrackingRegras';
 import { useTituloDaPagina } from './Forecast/useTituloDaPagina';
 import {
-  casaBusca,
   colunasDoPainel,
   contarPorFiltro,
   dataBr,
@@ -258,19 +259,23 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
     return mapa;
   }, [detail.conferencia]);
 
+  // Busca por grupo: o termo que casa com o nome de exatamente UM grupo (entre TODAS as linhas, nao so as visiveis) mostra so os itens dele.
+  const grupoAtivo = useMemo(() => grupoDaBusca(detail.linhas, termo), [detail.linhas, termo]);
   const visiveis = useMemo(() => {
     const teste = FILTROS.find((f) => f.id === filtro)?.teste ?? (() => true);
-    return base.filter((l) => teste(l, statusDe(l)) && casaBusca(l, termo) && (!filtroAnaliseAtivo || temAnalise(l)));
-  }, [base, filtro, termo, statusDe, filtroAnaliseAtivo, temAnalise]);
+    return base.filter((l) => teste(l, statusDe(l)) && casaBuscaOuGrupo(l, termo, grupoAtivo) && (!filtroAnaliseAtivo || temAnalise(l)));
+  }, [base, filtro, termo, grupoAtivo, statusDe, filtroAnaliseAtivo, temAnalise]);
+  // Linha de TOTAL: soma as linhas COMPLETAS do grupo ja filtradas (a grade da pagina monta em lotes).
+  const totalDoGrupo = useMemo(() => (grupoAtivo ? { nome: grupoAtivo.nome, linhas: visiveis } : null), [grupoAtivo, visiveis]);
 
   // Itens ocultos pelo filtro de sem venda que casariam com o chip e a busca atuais (explica o estado vazio).
   const ocultosQueCasariam = useMemo(() => {
     if (mostrarSemVenda || visiveis.length > 0) return 0;
     const teste = FILTROS.find((f) => f.id === filtro)?.teste ?? (() => true);
     return detail.linhas.filter(
-      (l) => ocultavelPorSemVenda(l) && teste(l, statusDe(l)) && casaBusca(l, termo) && (!filtroAnaliseAtivo || temAnalise(l)),
+      (l) => ocultavelPorSemVenda(l) && teste(l, statusDe(l)) && casaBuscaOuGrupo(l, termo, grupoAtivo) && (!filtroAnaliseAtivo || temAnalise(l)),
     ).length;
-  }, [detail.linhas, mostrarSemVenda, visiveis.length, filtro, termo, statusDe, filtroAnaliseAtivo, temAnalise]);
+  }, [detail.linhas, mostrarSemVenda, visiveis.length, filtro, termo, grupoAtivo, statusDe, filtroAnaliseAtivo, temAnalise]);
 
   let mensagemVazia: string | undefined;
   if (base.length === 0 && detail.linhas.length > 0) {
@@ -295,6 +300,7 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
     botaoTelaCheia.current?.focus();
   }, []);
   const gradeNormalVisivel = !(telaCheia && estadoTelaCheia === 'aberta');
+  const legendaDaGrade = `Forecast da quinzena ${detail.label}: ${visiveis.length} de ${detail.linhas.length} produtos${grupoAtivo ? ` · grupo ${grupoAtivo.nome}` : ''}`;
   // Ao sair da tela cheia a grade da pagina volta com as primeiras linhas e completa em lotes depois do circulo (remontar as ~400 de uma vez travava a saida).
   // `estadoTelaCheia` fica em 'saindo' depois que o overlay desmonta (o onEstado nao roda mais), entao `contido` segue true ate a proxima abertura:
   // sem problema, porque o limite ja chegou a Infinity quando o hook completou a lista (ou no beforeprint); a proxima abertura poe 'entrando' (contido false).
@@ -320,7 +326,7 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
           {buscaVisivel && (
             <div className={buscaCompacta ? 'fc-busca fc-busca--compacta' : 'fc-busca'}>
               <label className="sr-only" htmlFor={idCampoBusca}>
-                Buscar produto, código ou fonte
+                Buscar produto, código, fonte ou grupo
               </label>
               <Icon name="search" size={16} />
               <input
@@ -328,7 +334,7 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
                 id={idCampoBusca}
                 className="input"
                 type="search"
-                placeholder="Produto, código ou fonte"
+                placeholder="Produto, código, fonte ou grupo"
                 value={busca}
                 onChange={(e) => setBusca(e.target.value)}
                 onKeyDown={(e) => {
@@ -346,7 +352,7 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
               ref={lupa}
               type="button"
               className={busca ? 'fc-busca__lupa fc-busca__lupa--ativa' : 'fc-busca__lupa'}
-              aria-label="Buscar produto, código ou fonte"
+              aria-label="Buscar produto, código, fonte ou grupo"
               aria-expanded={buscaAberta}
               aria-controls={buscaAberta ? idCampoBusca : undefined}
               data-testid="fc-busca-lupa"
@@ -356,6 +362,7 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
               <Icon name="search" size={20} />
             </button>
           )}
+          {grupoAtivo && <ForecastEtiquetaGrupo nome={grupoAtivo.nome} n={visiveis.length} />}
           <ForecastFiltrosMenu
             filtro={filtro}
             contagem={contagem}
@@ -390,9 +397,11 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
               ))}
             </ul>
           </InfoPopover>
-          <span className="fc-legenda__total">
-            {visiveis.length} de {detail.linhas.length} produtos
-          </span>
+          {!grupoAtivo && (
+            <span className="fc-legenda__total">
+              {visiveis.length} de {detail.linhas.length} produtos
+            </span>
+          )}
           <button
             ref={botaoTelaCheia}
             type="button"
@@ -405,6 +414,10 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
             <span className="fctc-abrir__txt">Tela cheia</span>
           </button>
         </div>
+        {/* Anuncio da busca por grupo (sempre montado, vazio sem grupo); com a tela cheia aberta quem anuncia e o overlay (aria-modal). */}
+        <p className="sr-only" aria-live="polite">
+          {gradeNormalVisivel && grupoAtivo ? textoDaEtiqueta(grupoAtivo.nome, visiveis.length) : ''}
+        </p>
         {decisoes.isLoading && (
           <p className="fcad-aviso" role="status">
             Carregando as quantidades decididas…
@@ -436,9 +449,10 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
             linhas={linhasDaGrade}
             divergencias={divergencias}
             buscaDoItem={buscaDoItem}
-            legenda={`Forecast da quinzena ${detail.label}: ${visiveis.length} de ${detail.linhas.length} produtos`}
+            legenda={legendaDaGrade}
             mensagemVazia={mensagemVazia}
             statusPorLinha={statusPorLinha}
+            totalDoGrupo={totalDoGrupo}
             focarLinha={
               origemInicial && origemInicial.quinzena === detail.id && visiveis.some((l) => l.linha === origemInicial.linha)
                 ? origemInicial.linha
@@ -454,9 +468,10 @@ function Painel({ detail, mostrarSemVenda, onMostrarSemVenda, ocultaveis, origem
           linhas={visiveis}
           divergencias={divergencias}
           buscaDoItem={buscaDoItem}
-          legenda={`Forecast da quinzena ${detail.label}: ${visiveis.length} de ${detail.linhas.length} produtos`}
+          legenda={legendaDaGrade}
           mensagemVazia={mensagemVazia}
           statusPorLinha={statusPorLinha}
+          grupo={grupoAtivo}
           filtro={filtro}
           contagem={contagem}
           onFiltro={setFiltro}

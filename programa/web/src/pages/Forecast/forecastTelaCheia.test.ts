@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import type { ForecastMonths } from '@/services/forecast';
 import { colunasDoPainel } from './forecastPainel';
 import {
+  aplicarLarguras,
   colunasCompactas,
+  colunasDaTelaCheia,
   escalaDaGrade,
   larguraItemCompacta,
   larguraMinimaDaGrade,
@@ -136,6 +138,50 @@ describe('larguraMinimaDaGrade', () => {
   });
 });
 
+describe('larguraMinimaDaGrade com Nº medido', () => {
+  it('larguraN substitui os 30 px do Nº: 36 = valor anterior + 6', () => {
+    const colunas = compactas();
+    const base = larguraMinimaDaGrade(colunas, { largo: false });
+    expect(larguraMinimaDaGrade(colunas, { largo: false, larguraN: 36 })).toBe(base + 6);
+    expect(larguraMinimaDaGrade(colunas, { largo: false, larguraN: 30 })).toBe(base);
+  });
+});
+
+describe('colunasDaTelaCheia', () => {
+  it('tira FONTE, PREÇO FIXO e o 5º mês de chegada (Z); mantém V..Y e o resto', () => {
+    const ids = colunasDaTelaCheia(compactas()).map((c) => c.id);
+    expect(ids).not.toContain('fonte');
+    expect(ids).not.toContain('precoFixo');
+    expect(ids).not.toContain('Z');
+    expect(ids).toEqual(expect.arrayContaining(['V', 'W', 'X', 'Y', 'AC', 'AF', 'AN', 'analiseForecast', 'AP', 'obs']));
+    expect(ids).toHaveLength(compactas().length - 3);
+  });
+
+  it('a tela normal (colunasDoPainel) segue com Z, fonte e precoFixo', () => {
+    const ids = colunasDoPainel(MONTHS, { ocultas: false }).map((c) => c.id);
+    expect(ids).toEqual(expect.arrayContaining(['Z', 'fonte', 'precoFixo']));
+  });
+
+  it('largura mínima da tela cheia sem as 3 colunas: 1520 - 46 - 56 - 84', () => {
+    expect(larguraMinimaDaGrade(colunasDaTelaCheia(compactas()), { largo: false })).toBe(1520 - 46 - 56 - 84);
+  });
+});
+
+describe('aplicarLarguras', () => {
+  it('troca só a largura dos ids presentes e nunca abaixo da atual; sem medida devolve cópia', () => {
+    const colunas = compactas();
+    const saida = aplicarLarguras(colunas, { V: 70, W: 40, inexistente: 99 });
+    expect(saida.find((c) => c.id === 'V')?.largura).toBe(70);
+    expect(saida.find((c) => c.id === 'W')?.largura).toBe(46);
+    expect(saida.find((c) => c.id === 'X')?.largura).toBe(46);
+    expect(saida).toHaveLength(colunas.length);
+    expect(colunas.find((c) => c.id === 'V')?.largura).toBe(46);
+    const sem = aplicarLarguras(colunas, null);
+    expect(sem).toEqual(colunas);
+    expect(sem).not.toBe(colunas);
+  });
+});
+
 describe('escala', () => {
   it('escalaDaGrade: 1 quando cabe ou sem medida; proporcao quando nao cabe', () => {
     expect(escalaDaGrade(1520, 1520)).toBe(1);
@@ -157,12 +203,12 @@ describe('escala', () => {
 
 describe('resumo da linha selecionada (barrinha de somas)', () => {
   // Fixture 100% sintetica.
-  const sintetica = { U: 1000, chegadas: [100, 0, 200, 0, 300], programacoes: [10, 20, 0, 5] };
+  const sintetica = { U: 1000, chegadas: [100, 0, 200, 300, 999], programacoes: [10, 20, 0, 5] };
 
-  it('resumoDaLinha: estoque, chegadas (V..Z), estoque + chegadas e programacoes (AC..AF)', () => {
+  it('resumoDaLinha: estoque, chegadas (V..Y, 4 meses), estoque + chegadas e programacoes (AC..AF)', () => {
     const r = resumoDaLinha(sintetica);
     expect(r.estoque).toBe(1000);
-    expect(r.chegadasPorMes).toEqual([100, 0, 200, 0, 300]);
+    expect(r.chegadasPorMes).toEqual([100, 0, 200, 300]);
     expect(r.chegadas).toBe(600);
     expect(r.estoqueMaisChegadas).toBe(1600);
     expect(r.programacoesPorMes).toEqual([10, 20, 0, 5]);
@@ -171,18 +217,18 @@ describe('resumo da linha selecionada (barrinha de somas)', () => {
     expect(numeroDoResumo(r.programacoes)).toBe('35');
   });
 
-  it('resumoDaLinha: arrays curtos, NaN e posicoes alem das 5 e 4 primeiras', () => {
+  it('resumoDaLinha: arrays curtos, NaN e posicoes alem das 4 e 4 primeiras', () => {
     const curta = resumoDaLinha({ U: 10, chegadas: [1, 2], programacoes: [] });
-    expect(curta.chegadasPorMes).toEqual([1, 2, 0, 0, 0]);
+    expect(curta.chegadasPorMes).toEqual([1, 2, 0, 0]);
     expect(curta.chegadas).toBe(3);
     expect(curta.programacoesPorMes).toEqual([0, 0, 0, 0]);
     expect(curta.programacoes).toBe(0);
     const ruim = resumoDaLinha({ U: Number.NaN, chegadas: [Number.NaN, 5, Infinity, 1, 1], programacoes: [Number.NaN, 2, 2, 2] });
     expect(ruim.estoque).toBe(0);
-    expect(ruim.chegadas).toBe(7);
+    expect(ruim.chegadas).toBe(6);
     expect(ruim.programacoes).toBe(6);
     const longa = resumoDaLinha({ U: 0, chegadas: [1, 1, 1, 1, 1, 99, 99], programacoes: [1, 1, 1, 1, 99] });
-    expect(longa.chegadas).toBe(5);
+    expect(longa.chegadas).toBe(4);
     expect(longa.programacoes).toBe(4);
   });
 
@@ -194,18 +240,18 @@ describe('resumo da linha selecionada (barrinha de somas)', () => {
     expect(numeroDoResumo(999.5)).toBe('1.000');
   });
 
-  it('rotulosDoResumo: chegadas out/26..fev/27 e programacoes out/26..jan/27 para 2026-10-15; data invalida devolve a letra', () => {
+  it('rotulosDoResumo: chegadas out/26..jan/27 e programacoes out/26..jan/27 para 2026-10-15; data invalida devolve a letra', () => {
     const r = rotulosDoResumo('2026-10-15');
-    expect(r.chegadas).toEqual(['out/26', 'nov/26', 'dez/26', 'jan/27', 'fev/27']);
+    expect(r.chegadas).toEqual(['out/26', 'nov/26', 'dez/26', 'jan/27']);
     expect(r.programacoes).toEqual(['out/26', 'nov/26', 'dez/26', 'jan/27']);
     const invalida = rotulosDoResumo('nao-e-data');
-    expect(invalida.chegadas).toEqual(['V', 'W', 'X', 'Y', 'Z']);
+    expect(invalida.chegadas).toEqual(['V', 'W', 'X', 'Y']);
     expect(invalida.programacoes).toEqual(['AC', 'AD', 'AE', 'AF']);
   });
 
   it('tituloPorMes: "mes: valor" separados por " · "', () => {
     const r = rotulosDoResumo('2026-10-15');
-    expect(tituloPorMes([1600, 0, 5, 0, 0], r.chegadas)).toBe('out/26: 1.600 · nov/26: 0 · dez/26: 5 · jan/27: 0 · fev/27: 0');
+    expect(tituloPorMes([1600, 0, 5, 0], r.chegadas)).toBe('out/26: 1.600 · nov/26: 0 · dez/26: 5 · jan/27: 0');
     expect(tituloPorMes([35], ['ago/26'])).toBe('ago/26: 35');
   });
 

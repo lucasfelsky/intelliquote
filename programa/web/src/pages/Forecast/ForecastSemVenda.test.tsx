@@ -298,13 +298,13 @@ describe('Forecast - filtro sem venda ha 6 meses ou mais', () => {
   it('busca que so casaria itens ocultos: mensagem informa quantos estao ocultos', async () => {
     await abrirPainel();
     fireEvent.click(chave());
-    fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: 'C0002' } });
+    fireEvent.change(screen.getByLabelText('Buscar produto, código, fonte ou grupo'), { target: { value: 'C0002' } });
     expect(
       await screen.findByText('Nenhum produto visível com esses filtros: 1 sem venda há 6 meses ou mais está oculto.'),
     ).toBeTruthy();
 
     // Busca sem nenhum candidato oculto: texto atual.
-    fireEvent.change(screen.getByLabelText('Buscar produto, código ou fonte'), { target: { value: 'nao existe' } });
+    fireEvent.change(screen.getByLabelText('Buscar produto, código, fonte ou grupo'), { target: { value: 'nao existe' } });
     expect(await screen.findByText('Nenhum produto com esses filtros.')).toBeTruthy();
   });
 

@@ -179,13 +179,31 @@ describe('tela cheia do Forecast: previa da celula, topo numa linha e Sair compa
     expect(ate).toContain('var(--border-strong)');
   });
 
-  it('celula editavel em previa: o botao fica com borda e fundo transparentes (sem segundo contorno); vazia, sem previa, mantem o pontilhado', () => {
-    const r = previa().find((x) => x.prelude.endsWith(':hover .fcae-botao') && /border-color:\s*transparent/.test(x.body));
-    expect(r).toBeDefined();
-    expect(declaracao(r?.body ?? '', 'background')).toBe('transparent');
-    expect(r?.prelude).toContain('.fctc--aberta');
-    expect(r?.prelude).toContain(':not(.fc-cell--vazio)');
-    expect(r?.prelude).toContain(':not(:focus-within)');
+  it('a previa e so de TEXTO (ITENS e OBS.): nenhuma regra dela cita o Nº nem o botao editavel (.fcae-botao); numeros nao tem balao', () => {
+    for (const r of previa()) {
+      expect(r.prelude, r.prelude).not.toContain('fc-fixa--n');
+      expect(r.prelude, r.prelude).not.toContain('.fcae-botao');
+    }
+    // toda regra da previa que cria o span absoluto cita a celula de texto (`.fc-cell--esq`) ou o link do ITENS
+    const absolutas = previa().filter((x) => x.prelude.includes('.fctc-cel') && /position:\s*absolute/.test(x.body));
+    expect(absolutas.length).toBeGreaterThan(0);
+    for (const r of absolutas) {
+      for (const seletor of r.prelude.split(',').map((s) => s.trim())) {
+        expect(seletor.includes('.fc-cell--esq') || seletor.includes('a.fc-item'), seletor).toBe(true);
+      }
+    }
+    // o hover da celula editavel de numero volta ao pontilhado normal da grade (sem regra de previa para ela)
+    expect(previa().some((x) => x.prelude.includes('.fcae-botao'))).toBe(false);
+  });
+
+  it('numeros, Nº e o botao da ANALISE ficam com text-overflow: clip (sem reticencias); a base do span segue com ellipsis para ITENS/OBS.', () => {
+    const clip = regras.find((r) => r.prelude.includes('.fcae-botao') && /text-overflow:\s*clip/.test(r.body));
+    expect(clip).toBeDefined();
+    const seletores = (clip?.prelude ?? '').split(',').map((s) => s.trim());
+    expect(seletores).toContain('.fc-pagina .fctc .fc-grid td.fc-cell:not(.fc-cell--esq):not(.fc-fixa--item)');
+    expect(seletores).toContain('.fc-pagina .fctc .fc-grid td.fc-cell:not(.fc-cell--esq):not(.fc-fixa--item) > .fctc-cel');
+    expect(seletores).toContain('.fc-pagina .fctc .fc-grid .fcae-botao');
+    expect(declaracao(previa().find((r) => r.prelude === SPAN_BASE)?.body ?? '', 'text-overflow')).toBe('ellipsis');
   });
 
   it('o ITENS vira a previa pelo proprio link (hover e foco por teclado), com a barra de status de 4 px a mostra', () => {
@@ -198,7 +216,7 @@ describe('tela cheia do Forecast: previa da celula, topo numa linha e Sair compa
     expect(z).toBeDefined();
   });
 
-  it('FONTE e OBS (as 2 ultimas colunas de texto) crescem para a esquerda, para nao vazar da rolagem', () => {
+  it('a OBS. (a ultima coluna de texto; a FONTE nao existe na tela cheia) cresce para a esquerda, para nao vazar da rolagem', () => {
     const fim = previa().find((r) => r.prelude.includes('td.fc-cell--esq:nth-last-child(-n+2)'));
     expect(fim).toBeDefined();
     expect(declaracao(fim?.body ?? '', 'right')).toBe('0');
@@ -376,6 +394,90 @@ describe('tela cheia do Forecast: linha selecionada e barrinha de somas', () => 
         // celula `acima-media` mantida na linha selecionada: texto de aviso sobre o ambar da celula (que, translucido, compoe sobre o fundo da `.sel`)
         expect(ratioOf(fg, rgb(t, '--tone-warning-bg', fundoSel))).toBeGreaterThanOrEqual(4.5);
         expect(ratioOf(fg, rgb(t, '--tone-warning-bg', surface))).toBeGreaterThanOrEqual(4.5);
+      });
+    }
+  });
+});
+
+describe('busca por grupo: linha de TOTAL (tfoot) e etiqueta', () => {
+  const TOTAL_TR = '.fc-pagina .fc-grid tr.fc-total-grupo';
+  const TOTAL = `${TOTAL_TR} > td`;
+  const doTotal = regras.filter((r) => !r.prelude.startsWith('@') && /fc-total-grupo|fc-scroll--com-total/.test(r.prelude));
+
+  it('o TR do total e sticky no rodape (sticky/bottom nas td nao fixa no Chrome); as td levam fundo --primary-700 e texto --surface, sem opacity nem transition', () => {
+    const tr = regra(TOTAL_TR)?.body ?? '';
+    expect(declaracao(tr, 'position')).toBe('sticky');
+    expect(declaracao(tr, 'bottom')).toBe('0');
+    expect(declaracao(tr, 'z-index')).toBe('3');
+    const corpo = regra(TOTAL)?.body ?? '';
+    // nenhuma regra de td do total declara bottom nem position (a fixacao e do tr; a td.fc-fixa herda o sticky a esquerda da grade)
+    for (const r of regras.filter((x) => !x.prelude.startsWith('@') && /tr\.fc-total-grupo\s*>\s*td/.test(x.prelude))) {
+      expect(r.body, r.prelude).not.toMatch(/(^|[;\s])bottom\s*:/);
+      expect(r.body, r.prelude).not.toMatch(/(^|[;\s])position\s*:/);
+    }
+    expect(declaracao(corpo, 'background')).toBe('var(--primary-700)');
+    expect(declaracao(corpo, 'color')).toBe('var(--surface)');
+    expect(declaracao(regra(`${TOTAL}.fc-fixa`)?.body ?? '', 'z-index')).toBe('5');
+    expect(doTotal.length).toBeGreaterThan(5);
+    for (const r of doTotal) {
+      expect(r.body, r.prelude).not.toMatch(/opacity|transition|animation|box-shadow/);
+    }
+    // rotulo e subtitulo na cor do texto do total
+    const subtextos = regras.find((r) => r.prelude.includes('.fc-total-grupo__rotulo') && r.prelude.includes('.fc-total-grupo__sub') && /color:/.test(r.body));
+    expect(declaracao(subtextos?.body ?? '', 'color')).toBe('var(--surface)');
+  });
+
+  it('a rolagem reserva a altura do total para a selecao/foco (normal 48, tela cheia 40; a celula da tela cheia tem 40)', () => {
+    expect(declaracao(regra('.fc-pagina .fc-scroll.fc-scroll--com-total')?.body ?? '', 'scroll-padding-bottom')).toBe('48px');
+    expect(declaracao(regra('.fc-pagina .fctc .fc-scroll.fc-scroll--com-total')?.body ?? '', 'scroll-padding-bottom')).toBe('40px');
+    expect(declaracao(regra('.fc-pagina .fctc .fc-grid tr.fc-total-grupo > td')?.body ?? '', 'height')).toBe('40px');
+  });
+
+  it('a etiqueta usa so --tone-info-bg e --info, encolhe com reticencias e vence o flex: none da barra e do topo', () => {
+    const corpo = regra('.fc-etiqueta-grupo')?.body ?? '';
+    expect(declaracao(corpo, 'background')).toBe('var(--tone-info-bg)');
+    expect(declaracao(corpo, 'color')).toBe('var(--info)');
+    expect(declaracao(corpo, 'text-overflow')).toBe('ellipsis');
+    expect(declaracao(corpo, 'white-space')).toBe('nowrap');
+    expect(declaracao(corpo, 'overflow')).toBe('hidden');
+    for (const seletor of ['.fc-pagina .fc-barra--linha > .fc-etiqueta-grupo', '.fc-pagina .fctc__topo > .fc-etiqueta-grupo']) {
+      const c = regra(seletor)?.body ?? '';
+      expect(declaracao(c, 'flex'), seletor).toBe('0 1 auto');
+      expect(declaracao(c, 'min-width'), seletor).toBe('0');
+    }
+  });
+
+  it('no papel o total sai com texto --ink, sem fundo, sem posicao fixa e com filete de 2 px (@media print proprio, separado do da tela cheia)', () => {
+    const papeis = regras.filter((r) => r.prelude === '@media print');
+    expect(papeis.length).toBe(2);
+    const proprio = papeis.find((r) => parseRules(r.body).some((x) => x.prelude === TOTAL_TR));
+    expect(proprio).toBeDefined();
+    const interno = parseRules(proprio?.body ?? '');
+    expect(declaracao(interno.find((x) => x.prelude === TOTAL_TR)?.body ?? '', 'position')).toBe('static');
+    const corpo = interno.find((x) => x.prelude === TOTAL)?.body ?? '';
+    expect(declaracao(corpo, 'background')).toBe('none');
+    expect(declaracao(corpo, 'color')).toBe('var(--ink)');
+    expect(declaracao(corpo, 'border-top')).toBe('2px solid var(--ink)');
+    // o @media print da tela cheia segue exatamente como era
+    const original = papeis.find((r) => parseRules(r.body).some((x) => x.prelude.includes('.fctc')));
+    expect(parseRules(original?.body ?? '').length).toBe(1);
+  });
+
+  describe('contraste (WCAG AA, 4,5) calculado dos tokens', () => {
+    const { claro, escuro } = tokensDosTemas(bruto);
+    const temas = { claro, escuro: { ...claro, ...escuro } } as const;
+    for (const nome of ['claro', 'escuro'] as const) {
+      it(`tema ${nome}: --surface sobre --primary-700 (total) e --info sobre --tone-info-bg (etiqueta)`, () => {
+        const t = temas[nome];
+        const surface = over(parseColor(t['--surface'] ?? ''), [255, 255, 255]);
+        const primario = over(parseColor(t['--primary-700'] ?? ''), surface);
+        expect(ratioOf(surface, primario)).toBeGreaterThanOrEqual(4.5);
+        const fundoEtiqueta = over(parseColor(t['--tone-info-bg'] ?? ''), surface);
+        const fundoPagina = over(parseColor(t['--bg'] ?? t['--surface'] ?? ''), surface);
+        const info = over(parseColor(t['--info'] ?? ''), fundoEtiqueta);
+        expect(ratioOf(info, fundoEtiqueta)).toBeGreaterThanOrEqual(4.5);
+        // a etiqueta tambem aparece sobre o fundo da pagina/topo (translucido no escuro): compoe com ele
+        expect(ratioOf(over(parseColor(t['--info'] ?? ''), over(parseColor(t['--tone-info-bg'] ?? ''), fundoPagina)), over(parseColor(t['--tone-info-bg'] ?? ''), fundoPagina))).toBeGreaterThanOrEqual(4.5);
       });
     }
   });

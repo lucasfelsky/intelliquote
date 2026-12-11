@@ -282,12 +282,21 @@ describe('Painel - Tela cheia', () => {
 
   it('(g) grade compacta: rotulo curto com nome completo para leitor de tela, subtitulo so com o status, col do No 30 e OBS. flexivel', async () => {
     renderPage();
+    // a grade NORMAL segue com PREÇO FIXO, FONTE e os 5 meses de chegada
+    expect(await screen.findByRole('columnheader', { name: 'PREÇO FIXO' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'FONTE' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: 'B5' })).toBeTruthy();
     const dlg = await abrirTelaCheia();
     const th = within(dlg).getByRole('columnheader', { name: 'SEGURANÇA' });
     expect(th.querySelector('span[aria-hidden="true"]')?.textContent).toBe('SEGUR.');
     expect(th.getAttribute('title')).toBe('SEGURANÇA');
     expect(within(dlg).getByRole('columnheader', { name: 'ANÁLISE FORECAST' }).querySelector('span[aria-hidden="true"]')?.textContent).toBe('ANÁLISE');
-    expect(within(dlg).getByRole('columnheader', { name: 'PREÇO FIXO' }).querySelector('span[aria-hidden="true"]')?.textContent).toBe('P. FIXO');
+    // a tela cheia nao mostra PREÇO FIXO nem FONTE e mostra 4 meses de chegada (out/26..jan/27; fev/27 e o 5º, so da tela normal)
+    expect(within(dlg).queryByRole('columnheader', { name: 'PREÇO FIXO' })).toBeNull();
+    expect(within(dlg).queryByRole('columnheader', { name: 'FONTE' })).toBeNull();
+    // jan/2027 aparece 2x: 4º mes de CHEGADAS e 4º de PROGRAMAÇÕES
+    expect(within(dlg).getAllByRole('columnheader', { name: 'jan/2027' })).toHaveLength(2);
+    expect(within(dlg).queryByRole('columnheader', { name: 'fev/2027' })).toBeNull();
     // meses derivados da data base (2026-10-15): o atual e out/26; a tela normal segue com o rotulo do app
     expect(within(dlg).getByRole('columnheader', { name: 'out/2026 (atual)' }).querySelector('span[aria-hidden="true"]')?.textContent).toBe('out/26');
     expect(within(screen.getByRole('region', { name: 'Grade do Forecast em tela cheia' })).queryByText('M7 (ATUAL)')).toBeNull();
@@ -301,17 +310,19 @@ describe('Painel - Tela cheia', () => {
     expect((cols[0] as HTMLElement).style.width).toBe('30px');
     expect((cols[1] as HTMLElement).style.width).toBe('156px');
     expect((cols[cols.length - 1] as HTMLElement).style.width).toBe('');
-    expect((cols[cols.length - 2] as HTMLElement).style.width).toBe('84px');
+    // antes da OBS. vem a coluna CHEG. (52 px); a FONTE (84 px) nao existe na tela cheia
+    expect((cols[cols.length - 2] as HTMLElement).style.width).toBe('52px');
   });
 
   it('(h) escala: com a janela menor que a grade ela reduz (zoom) e mostra o indicador; com espaco de sobra nao', async () => {
-    stubarLarguraUtil(1216);
+    // grade da tela cheia sem FONTE, PREÇO FIXO e o 5º mes: 1520 - 46 - 56 - 84 = 1334 px; metade = 667 px
+    stubarLarguraUtil(667);
     renderPage();
     const dlg = await abrirTelaCheia();
-    expect(within(dlg).getByText('Escala 80%')).toBeTruthy();
+    expect(within(dlg).getByText('Escala 50%')).toBeTruthy();
     const zoom = regiaoCheia().querySelector('.fctc-zoom') as HTMLElement;
-    expect(zoom.style.zoom).toBe('0.8');
-    expect((zoom.querySelector('table') as HTMLElement).style.width).toBe('1520px');
+    expect(zoom.style.zoom).toBe('0.5');
+    expect((zoom.querySelector('table') as HTMLElement).style.width).toBe('1334px');
   });
 
   it('(h) com espaco de sobra nao ha indicador de escala', async () => {
@@ -329,8 +340,8 @@ describe('Painel - Tela cheia', () => {
     const dlg = await abrirTelaCheia();
     expect(within(dlg).getByRole('button', { name: 'Observação de PRODUTO A' })).toBeTruthy();
     expect(within(dlg).getByText(/Editáveis:/)).toBeTruthy();
-    expect(celulaCheia('PREÇO FIXO', 'PRODUTO A').querySelector('button')).toBeNull();
-    expect(celulaCheia('FONTE', 'PRODUTO A').querySelector('button')).toBeNull();
+    expect(celulaCheia('CHEG.', 'PRODUTO A').querySelector('button')).toBeNull();
+    expect(celulaCheia('SEGUR', 'PRODUTO A').querySelector('button')).toBeNull();
 
     fireEvent.click(within(dlg).getByRole('button', { name: 'Quantidade fechada de PRODUTO A' }));
     const campo = within(dlg).getByRole('textbox', { name: 'Quantidade fechada de PRODUTO A' });
@@ -409,7 +420,7 @@ describe('Painel - Tela cheia', () => {
     expect(animar).toHaveBeenCalledTimes(1);
     const tbody = () => regiaoCheia().querySelector('tbody') as HTMLElement;
     expect(tbody().classList.contains('fctc-anim')).toBe(true);
-    expect(await screen.findByText('Todas as 26 colunas na tela, sem rolar para o lado', {}, { timeout: 3000 })).toBeTruthy();
+    expect(await screen.findByText('Todas as 23 colunas na tela, sem rolar para o lado', {}, { timeout: 3000 })).toBeTruthy();
 
     // a cascata sai sozinha depois de 2,2 s
     await waitFor(() => expect(tbody().classList.contains('fctc-anim')).toBe(false), { timeout: 4000 });
@@ -466,7 +477,7 @@ describe('Painel - Tela cheia', () => {
     expect(await within(dialogo()).findByText('4 de 5 produtos')).toBeTruthy();
     fireEvent.click(within(dialogo()).getByRole('button', { name: /Todos/ }));
     expect(await within(dialogo()).findByText('5 de 5 produtos')).toBeTruthy();
-    fireEvent.change(within(dialogo()).getByRole('searchbox', { name: 'Buscar produto, código ou fonte' }), { target: { value: 'PRODUTO C' } });
+    fireEvent.change(within(dialogo()).getByRole('searchbox', { name: 'Buscar produto, código, fonte ou grupo' }), { target: { value: 'PRODUTO C' } });
     expect(await within(dialogo()).findByText('1 de 5 produtos')).toBeTruthy();
     expect(within(regiaoCheia()).getAllByRole('link')).toHaveLength(1);
   });
@@ -495,14 +506,14 @@ describe('Painel - Tela cheia', () => {
     renderPage();
     await abrirTelaCheia();
     fireEvent.click(within(dialogo()).getByRole('button', { name: /Demanda ≤ 0/ }));
-    fireEvent.change(within(dialogo()).getByRole('searchbox', { name: 'Buscar produto, código ou fonte' }), { target: { value: 'PRODUTO D' } });
+    fireEvent.change(within(dialogo()).getByRole('searchbox', { name: 'Buscar produto, código, fonte ou grupo' }), { target: { value: 'PRODUTO D' } });
     expect(await within(dialogo()).findByText('1 de 5 produtos')).toBeTruthy();
     fireEvent.click(chaveAnalise());
     expect(await within(dialogo()).findByText('1 de 5 produtos')).toBeTruthy();
     expect(within(regiaoCheia()).getAllByRole('link')).toHaveLength(1);
 
     fireEvent.click(within(dialogo()).getByRole('button', { name: /Todos/ }));
-    fireEvent.change(within(dialogo()).getByRole('searchbox', { name: 'Buscar produto, código ou fonte' }), { target: { value: 'PRODUTO C' } });
+    fireEvent.change(within(dialogo()).getByRole('searchbox', { name: 'Buscar produto, código, fonte ou grupo' }), { target: { value: 'PRODUTO C' } });
     expect(await within(regiaoCheia()).findByText('Nenhum produto com análise forecast preenchida com esses filtros.')).toBeTruthy();
     expect(within(dialogo()).getByText('0 de 5 produtos')).toBeTruthy();
   });

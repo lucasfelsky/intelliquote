@@ -140,9 +140,31 @@ export function rotulosCompactos(id: string, rotulo: string, baseDate: string): 
   return { curto: mes.curto, longo: id === 'P' ? `${mes.longo} (atual)` : mes.longo };
 }
 
-/** Largura natural minima da grade: Nº + ITENS + soma das colunas (a OBS. conta `OBS_MIN_COMPACTA`). */
-export function larguraMinimaDaGrade(colunas: readonly ColunaPainel[], opcoes: { largo: boolean }): number {
-  return LARGURA_N_COMPACTA + larguraItemCompacta(opcoes.largo) + colunas.reduce((soma, c) => soma + c.largura, 0);
+/** Colunas que a tela cheia NAO mostra: FONTE e PREÇO FIXO (a busca por fonte segue valendo) e o 5º mês de chegada (Z). */
+const IDS_FORA_DA_TELA_CHEIA: ReadonlySet<string> = new Set(['fonte', 'precoFixo', 'Z']);
+
+/** Colunas da tela cheia: sem FONTE, PREÇO FIXO e o 5º mês de chegada (a tela normal segue com todas). */
+export function colunasDaTelaCheia(colunas: readonly ColunaPainel[]): ColunaPainel[] {
+  return colunas.filter((c) => !IDS_FORA_DA_TELA_CHEIA.has(c.id));
+}
+
+/** Copias das colunas com a largura medida (`porId`); nunca abaixo da largura atual; id ausente mantem a coluna. */
+export function aplicarLarguras(colunas: readonly ColunaPainel[], porId: Readonly<Record<string, number>> | null): ColunaPainel[] {
+  if (!porId) return [...colunas];
+  return colunas.map((coluna) => {
+    const medida = porId[coluna.id];
+    return medida === undefined || medida <= coluna.largura ? coluna : { ...coluna, largura: medida };
+  });
+}
+
+/** Largura natural minima da grade: Nº + ITENS + soma das colunas (a OBS. conta `OBS_MIN_COMPACTA`). `larguraN` medida substitui os 30 px. */
+export function larguraMinimaDaGrade(
+  colunas: readonly ColunaPainel[],
+  opcoes: { largo: boolean; larguraN?: number },
+): number {
+  return (
+    (opcoes.larguraN ?? LARGURA_N_COMPACTA) + larguraItemCompacta(opcoes.largo) + colunas.reduce((soma, c) => soma + c.largura, 0)
+  );
 }
 
 /** Escala (zoom) que faz a grade caber na largura disponivel; sem piso, como o mock. Sem medida ou sobrando espaco: 1. */
@@ -162,8 +184,8 @@ export function mostraEscala(escala: number): boolean {
 
 // ---------- linha selecionada + barrinha de somas (Estoque + chegadas | Programacoes) ----------
 
-/** Colunas dos 5 meses de chegada e dos 4 de programacao (mesmos ids de `deslocamentoDoMes`). */
-export const MESES_CHEGADA = ['V', 'W', 'X', 'Y', 'Z'] as const;
+/** Colunas dos 4 meses de chegada (mes atual + 3) e dos 4 de programacao da tela cheia (mesmos ids de `deslocamentoDoMes`). */
+export const MESES_CHEGADA = ['V', 'W', 'X', 'Y'] as const;
 export const MESES_PROGRAMACAO = ['AC', 'AD', 'AE', 'AF'] as const;
 /** A linha selecionada que sobe (a barra de cima saiu) desliza em 280 ms. */
 export const DURACAO_DESLIZE_MS = 280;
@@ -186,7 +208,7 @@ export interface ResumoDaLinha {
 const valorFinito = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const somar = (valores: readonly number[]) => valores.reduce((soma, v) => soma + v, 0);
 
-/** Somas da barrinha: estoque (U), chegadas (V..Z) e programacoes (AC..AF). Posicao ausente ou nao finita vale 0; so as 5 e as 4 primeiras entram. */
+/** Somas da barrinha: estoque (U), chegadas (V..Y) e programacoes (AC..AF). Posicao ausente ou nao finita vale 0; so as 4 primeiras de cada entram. */
 export function resumoDaLinha(l: Pick<ForecastLinha, 'U' | 'chegadas' | 'programacoes'>): ResumoDaLinha {
   const estoque = valorFinito(l.U);
   const chegadasPorMes = MESES_CHEGADA.map((_, i) => valorFinito(l.chegadas?.[i]));

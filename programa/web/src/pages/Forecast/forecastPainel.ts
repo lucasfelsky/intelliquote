@@ -45,6 +45,12 @@ export function contabil1(v: number | null | undefined): string {
   return UMA_CASA_BR.format(v);
 }
 
+/** Total de grupo das medias (Q, R): 1 casa pt-BR COM separador de milhar ("13.666,7"); so a linha de total usa, a celula segue em `d1`. */
+export function decimal1ComMilhar(n: number): string {
+  const arredondado = Math.round(n * 10) / 10;
+  return UMA_CASA_BR.format(arredondado === 0 ? 0 : arredondado);
+}
+
 /** 1 casa com virgula e sem milhar (como a planilha); nulo = #N/D. */
 export function d1(v: number | null | undefined): string {
   if (v === null || v === undefined) return '#N/D';
@@ -173,6 +179,11 @@ export interface ColunaPainel {
   rotuloLongo?: string;
   /** Tela cheia: a coluna absorve a largura que sobra (`<col>` sem width). */
   larguraFlexivel?: boolean;
+  /** Linha de TOTAL do grupo: coluna somavel; `valor` le o mesmo campo da celula e `formato` e o da celula. Ausente = nao soma. */
+  aditiva?: {
+    valor: (linha: ForecastLinha) => number | null | undefined;
+    formato: (n: number) => string;
+  };
 }
 
 type ColunaDefinida = ColunaPainel & { oculta?: boolean };
@@ -264,6 +275,7 @@ function definirColunas(months: ForecastMonths): ColunaDefinida[] {
     texto: (l) => contabil(l.historico?.[i]),
     classe: classeDoMes(i),
     titulo: tituloDoMes(i),
+    aditiva: { valor: (l) => l.historico?.[i], formato: contabil },
   });
   return [
     {
@@ -289,6 +301,7 @@ function definirColunas(months: ForecastMonths): ColunaDefinida[] {
       texto: (l) => contabil(l.O),
       classe: classeDoMes(5),
       titulo: tituloDoMes(5),
+      aditiva: { valor: (l) => l.O, formato: contabil },
     },
     {
       id: 'P',
@@ -302,6 +315,7 @@ function definirColunas(months: ForecastMonths): ColunaDefinida[] {
           .filter(Boolean)
           .join(' '),
       titulo: tituloDoMes(6),
+      aditiva: { valor: (l) => l.P, formato: contabil },
     },
     {
       id: 'Q',
@@ -311,6 +325,7 @@ function definirColunas(months: ForecastMonths): ColunaDefinida[] {
       largura: 76,
       texto: (l) => `${d1(l.Q)}${trimestralSemMeses(l) ? '*' : ''}`,
       titulo: tituloDaMedia(trimestralSemMeses, trimestralSemMesValido, (l) => l.mediaAjustada?.Q),
+      aditiva: { valor: (l) => l.Q, formato: decimal1ComMilhar },
     },
     {
       id: 'R',
@@ -320,6 +335,7 @@ function definirColunas(months: ForecastMonths): ColunaDefinida[] {
       largura: 76,
       texto: (l) => `${d1(l.R)}${semestralSemMeses(l) ? '*' : ''}`,
       titulo: tituloDaMedia(semestralSemMeses, semestralSemMesValido, (l) => l.mediaAjustada?.R),
+      aditiva: { valor: (l) => l.R, formato: decimal1ComMilhar },
     },
     {
       id: 'T',
@@ -333,7 +349,15 @@ function definirColunas(months: ForecastMonths): ColunaDefinida[] {
       titulo: (l) => (l.pendenteCadastro ? motivoSemSugestao(l.pendenteCadastro) : undefined),
       textoAcessivel: (l) => (l.pendenteCadastro ? motivoSemSugestao(l.pendenteCadastro) : undefined),
     },
-    { id: 'U', grupo: 'est', rotulo: 'TOTAL', colunaPlanilha: 'U', largura: 84, texto: (l) => contabil(l.U) },
+    {
+      id: 'U',
+      grupo: 'est',
+      rotulo: 'TOTAL',
+      colunaPlanilha: 'U',
+      largura: 84,
+      texto: (l) => contabil(l.U),
+      aditiva: { valor: (l) => l.U, formato: contabil },
+    },
     ...LETRAS_CHEGADA.map(
       (letra, i): ColunaDefinida => ({
         id: letra,
@@ -342,6 +366,7 @@ function definirColunas(months: ForecastMonths): ColunaDefinida[] {
         colunaPlanilha: letra,
         largura: 70,
         texto: (l) => contabil(l.chegadas[i]),
+        aditiva: { valor: (l) => l.chegadas[i], formato: contabil },
       }),
     ),
     { id: 'AA', grupo: 'mx', rotulo: 'ESTOQUE', colunaPlanilha: 'AA', largura: 70, texto: (l) => textoAA(l.AA) },
@@ -353,6 +378,7 @@ function definirColunas(months: ForecastMonths): ColunaDefinida[] {
         colunaPlanilha: letra,
         largura: 70,
         texto: (l) => contabil(l.programacoes[i]),
+        aditiva: { valor: (l) => l.programacoes[i], formato: contabil },
       }),
     ),
     {
@@ -365,6 +391,7 @@ function definirColunas(months: ForecastMonths): ColunaDefinida[] {
       texto: (l) => (l.pendenteCadastro ? '—' : l.AN === null ? '#N/D' : contabil1(l.AN)),
       classe: (l) => (l.pendenteCadastro ? 'fc-cell--vazio' : ''),
       destaque: (l) => (l.AN !== null && l.AN <= 0 ? 'fc-pill--falta' : ''),
+      aditiva: { valor: (l) => l.AN, formato: contabil1 },
       titulo: (l) => (l.pendenteCadastro ? motivoSemSugestao(l.pendenteCadastro) : undefined),
       textoAcessivel: (l) => (l.pendenteCadastro ? motivoSemSugestao(l.pendenteCadastro) : undefined),
     },

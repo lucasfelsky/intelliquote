@@ -3,13 +3,17 @@ import { flushSync } from 'react-dom';
 import { Icon } from '@/components/icons';
 import type { ForecastLinha, ForecastSnapshotDetail } from '@/services/forecast';
 import ForecastChaveAnalise from './ForecastChaveAnalise';
+import ForecastEtiquetaGrupo from './ForecastEtiquetaGrupo';
 import ForecastGrid, { type DivergenciasPorCelula } from './ForecastGrid';
+import { textoDaEtiqueta, type GrupoDaBusca } from './forecastGrupoBusca';
 import { FILTROS, STATUS_ORDEM, STATUS_ROTULO, type ColunaPainel, type FiltroId } from './forecastPainel';
 import type { StatusDoPainel } from './forecastTrackingRegras';
 import {
   ATRASO_ANUNCIO_MS,
   ATRASO_PILULA_MS,
+  aplicarLarguras,
   colunasCompactas,
+  colunasDaTelaCheia,
   CONSULTA_TELA_LARGA,
   DURACAO_CASCATA_MS,
   DURACAO_ENTRADA_MS,
@@ -25,6 +29,7 @@ import {
   textoDaEscala,
   textoDoAnuncio,
 } from './forecastTelaCheia';
+import { useLarguraDasColunas } from './useLarguraDasColunas';
 import { useMediaQuery } from './useMediaQuery';
 import { useMontagemEmLotes } from './useMontagemEmLotes';
 
@@ -58,6 +63,8 @@ interface Props {
   legenda: string;
   mensagemVazia?: string;
   statusPorLinha?: ReadonlyMap<number, StatusDoPainel> | null;
+  /** Busca por grupo ativa (o termo casa com um unico grupo): etiqueta no topo e linha de TOTAL; nulo = busca normal. */
+  grupo?: GrupoDaBusca | null;
   filtro: FiltroId;
   contagem: Record<FiltroId, number>;
   onFiltro: (id: FiltroId) => void;
@@ -90,6 +97,7 @@ export default function ForecastTelaCheia({
   legenda,
   mensagemVazia,
   statusPorLinha,
+  grupo = null,
   filtro,
   contagem,
   onFiltro,
@@ -249,9 +257,19 @@ export default function ForecastTelaCheia({
       observador?.disconnect();
     };
   }, []);
-  const compactas = useMemo(() => colunasCompactas(colunas, detail.baseDate, { largo }), [colunas, detail.baseDate, largo]);
-  const larguraMinima = larguraMinimaDaGrade(compactas, { largo });
+  // Sem FONTE, PREÇO FIXO e o 5º mês de chegada. As larguras das colunas numericas e do Nº sao MEDIDAS (canvas) sobre TODAS as linhas do snapshot:
+  // nenhum numero fica cortado e as larguras nao pulam ao trocar chip/filtro/busca. Sem medidor (jsdom) valem as estaticas.
+  const baseCompactas = useMemo(
+    () => colunasCompactas(colunasDaTelaCheia(colunas), detail.baseDate, { largo }),
+    [colunas, detail.baseDate, largo],
+  );
+  const medidas = useLarguraDasColunas({ refRolagem: rolagem, colunas: baseCompactas, linhas: detail.linhas, temLinhaMontada: linhas.length > 0 });
+  const compactas = useMemo(() => aplicarLarguras(baseCompactas, medidas?.porId ?? null), [baseCompactas, medidas]);
+  const larguraN = medidas?.larguraN;
+  const larguraMinima = larguraMinimaDaGrade(compactas, { largo, larguraN });
   const escala = escalaDaGrade(larguraMinima, larguraUtil);
+  // Linha de TOTAL do grupo: soma as linhas COMPLETAS (nao as montadas em lotes) ja filtradas por chip/busca.
+  const totalDoGrupo = useMemo(() => (grupo && linhas.length > 0 ? { nome: grupo.nome, linhas } : null), [grupo, linhas]);
 
   // ---------- cascata das linhas: so ao abrir e ao mudar filtro/busca (nunca por edicao) ----------
   const [cascata, setCascata] = useState<'off' | 'reinicio' | 'on'>(() => (reduzir ? 'off' : 'on'));
@@ -386,18 +404,19 @@ export default function ForecastTelaCheia({
         <ForecastChaveAnalise ligado={soComAnalise} contagem={comAnalise} onAlternar={onAlternarAnalise} />
         <div className="fc-busca">
           <label className="sr-only" htmlFor={idBusca}>
-            Buscar produto, código ou fonte
+            Buscar produto, código, fonte ou grupo
           </label>
           <Icon name="search" size={16} />
           <input
             id={idBusca}
             className="input"
             type="search"
-            placeholder="Produto, código ou fonte"
+            placeholder="Produto, código, fonte ou grupo"
             value={busca}
             onChange={(e) => onBusca(e.target.value)}
           />
         </div>
+        {grupo && <ForecastEtiquetaGrupo nome={grupo.nome} n={total} />}
         <button ref={botaoSair} type="button" className="fctc__sair" aria-label="Sair da tela cheia" aria-keyshortcuts="Escape" onClick={fechar}>
           <Icon name="sair-tela-cheia" size={16} />
           <span className="fctc__sair-txt">Sair da tela cheia</span> <kbd aria-hidden="true">Esc</kbd>
@@ -407,9 +426,11 @@ export default function ForecastTelaCheia({
             {textoDaEscala(escala)}
           </span>
         )}
-        <span className="fc-legenda__total">
-          {total} de {totalGeral} produtos
-        </span>
+        {!grupo && (
+          <span className="fc-legenda__total">
+            {total} de {totalGeral} produtos
+          </span>
+        )}
       </div>
       <div className="fctc__corpo">
         {erro && (
@@ -430,6 +451,8 @@ export default function ForecastTelaCheia({
           escala={escala}
           larguraTabela={escala < 1 ? larguraMinima : null}
           larguraItem={larguraItemCompacta(largo)}
+          larguraN={larguraN}
+          totalDoGrupo={totalDoGrupo}
           refRolagem={rolagem}
           animarLinhas={cascata === 'on'}
           selecao={{
@@ -444,6 +467,10 @@ export default function ForecastTelaCheia({
       </div>
       <p className="sr-only" aria-live="polite">
         {anunciado}
+      </p>
+      {/* Busca por grupo (o aria-modal esconde a regiao do Painel): sempre montada, vazia sem grupo. */}
+      <p className="sr-only" aria-live="polite">
+        {grupo ? textoDaEtiqueta(grupo.nome, total) : ''}
       </p>
       <div className="fctc__rodape">
         {STATUS_ORDEM.map((s) => (
@@ -461,7 +488,7 @@ export default function ForecastTelaCheia({
       {pilula && (
         <div className="fctc-pilula" aria-hidden="true">
           <Icon name="table" size={16} />
-          <span>{`Todas as ${colunas.length + 2} colunas na tela, sem rolar para o lado`}</span>
+          <span>{`Todas as ${compactas.length + 2} colunas na tela, sem rolar para o lado`}</span>
         </div>
       )}
     </div>
