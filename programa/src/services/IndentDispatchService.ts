@@ -575,15 +575,18 @@ export class IndentDispatchService {
         );
       }
 
-      await tx.indentQuote.update({ where: { id: quoteId }, data: { status: 'ENVIADA', sentAt: now } });
+      await tx.indentQuote.update({
+        where: { id: quoteId },
+        data: { status: 'ENVIADA', sentAt: now, destination: input.destinationPort },
+      });
       await AuditLogService.log(
         {
           entityType: ENTITY_TYPE,
           entityId: quoteId,
           action: 'indent_quote.sent',
           performedById: user.id,
-          beforeData: { status: quote.status },
-          afterData: { status: 'ENVIADA' },
+          beforeData: { status: quote.status, destination: quote.destination },
+          afterData: { status: 'ENVIADA', destination: input.destinationPort },
           metadata: {
             via: 'email',
             ref,

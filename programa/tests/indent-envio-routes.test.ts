@@ -211,18 +211,44 @@ describe('POST /quotes/:id/send - envio', () => {
     expect(tx.indentQuote.update).toHaveBeenCalledTimes(1);
     expect(tx.indentQuote.update.mock.calls[0][0]).toMatchObject({
       where: { id: 100 },
-      data: { status: 'ENVIADA', sentAt: expect.any(Date) },
+      data: { status: 'ENVIADA', sentAt: expect.any(Date), destination: 'Santos' },
     });
     expect(auditActions()).toEqual(['indent_quote.sent']);
     expect(auditCall('indent_quote.sent')).toMatchObject({
       performedById: 7,
       entityType: 'indent_quote',
-      beforeData: { status: 'RASCUNHO' },
-      afterData: { status: 'ENVIADA' },
+      beforeData: { status: 'RASCUNHO', destination: null },
+      afterData: { status: 'ENVIADA', destination: 'Santos' },
       metadata: { via: 'email', kind: 'REQUEST', recipients: ['wei@acme.test'], hasPartnership: false, showClientName: false, attachmentNames: [] },
     });
     expectLockOrder();
     expect(lockSql()).toHaveLength(3);
+  });
+
+  it('porto com espacos e quebra de linha: cotacao e token gravam o mesmo valor normalizado', async () => {
+    const cookie = await loginAs('comprador');
+
+    const res = await call('post', '/quotes/100/send', cookie, sendBody({ destinationPort: '  Rio\nGrande  ' }));
+
+    expect(res.status).toBe(200);
+    const tokenPort = tx.indentPortalToken.create.mock.calls[0][0].data.destinationPort;
+    const quotePort = tx.indentQuote.update.mock.calls[0][0].data.destination;
+    expect(quotePort).toBe('Rio Grande');
+    expect(tokenPort).toBe(quotePort);
+  });
+
+  it('R2 com destino herdado: o porto confirmado no envio sobrescreve e o audit registra antes/depois', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentQuote.findUnique.mockResolvedValue(draftQuote({ revision: 2, baseQuoteId: 99, destination: 'Itajaí' }));
+
+    const res = await call('post', '/quotes/100/send', cookie, sendBody({ destinationPort: 'Paranaguá' }));
+
+    expect(res.status).toBe(200);
+    expect(tx.indentQuote.update.mock.calls[0][0].data.destination).toBe('Paranaguá');
+    expect(auditCall('indent_quote.sent')).toMatchObject({
+      beforeData: { destination: 'Itajaí' },
+      afterData: { destination: 'Paranaguá' },
+    });
   });
 
   it('o token cru nunca vai para AuditLog, IndentMailLog, templateVars nem logs; so o hash e gravado', async () => {
@@ -430,7 +456,8 @@ describe('POST /quotes/:id/send - falhas de e-mail', () => {
     expect(res.body.results).toEqual([{ email: 'novo@acme.test', status: 'failed', error: 'smtp down' }]);
     expect(res.body.quote).toBeUndefined();
     const updates = tx.indentQuote.update.mock.calls.map((c) => c[0]);
-    expect(updates[0].data).toMatchObject({ status: 'ENVIADA' });
+    expect(updates[0].data).toMatchObject({ status: 'ENVIADA', destination: 'Santos' });
+    // a compensacao nao toca no destino (fica como sugestao para o proximo envio)
     expect(updates[1]).toEqual({ where: { id: 100 }, data: { status: 'RASCUNHO', sentAt: null } });
     expect(tx.indentPortalToken.updateMany.mock.calls[0][0]).toEqual({
       where: { id: { in: [901] } },
