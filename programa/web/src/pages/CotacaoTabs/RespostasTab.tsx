@@ -31,6 +31,7 @@ import { SupplierNotes } from '@/components/SupplierNotes';
 import { CreditSupportModal } from './CreditSupportModal';
 import { CreditSupportPanel } from './CreditSupportPanel';
 import { PriceHistoryModal } from './PriceHistoryModal';
+import { RespostaAcoesMenu } from './RespostaAcoesMenu';
 
 interface SupplierSummary {
   id: number;
@@ -706,64 +707,65 @@ export function RespostasTab({
                   </td>
                   <td className="respostas-tab__acoes">
                     <div className="row-actions row-actions--nowrap">
-                      <button
-                        type="button"
-                        className="ghost-button ghost-button--sm"
-                        onClick={() => openReplyModal(r)}
-                        title="Responder (enviar e-mail ao fornecedor)"
-                      >
-                        Responder
-                      </button>
-                      <button
-                        type="button"
-                        className="ghost-button ghost-button--sm"
-                        onClick={() => setHistoryTarget(r)}
-                        title="Histórico de preços desta resposta"
-                      >
-                        Histórico
-                      </button>
-                      {canEditThis && (
-                        <button
-                          type="button"
-                          className="ghost-button ghost-button--sm"
-                          onClick={() => openEdit(r)}
-                          disabled={poSent}
-                          aria-describedby={poSent ? `editar-bloqueado-${r.id}` : undefined}
-                          title={
-                            poSent
-                              ? 'Ordem de Compra já enviada: a proposta não pode mais ser alterada.'
-                              : 'Editar esta resposta'
-                          }
-                        >
-                          Editar
-                        </button>
-                      )}
-                      {canEditThis && poSent && (
-                        <span id={`editar-bloqueado-${r.id}`} hidden>
-                          Ordem de Compra já enviada: a proposta não pode mais ser alterada.
-                        </span>
-                      )}
-                      {canEditThis && (
-                        <button type="button" className="ghost-button ghost-button--sm" onClick={() => setCreditTarget(r)}
-                          disabled={!(r.items ?? []).some((item) => !item.isUnavailable)}
-                          title={(r.items ?? []).some((item) => !item.isUnavailable) ? 'Encaminhar ao parceiro de crédito' : 'Resposta sem itens disponíveis'}>
-                          Credit Support
-                        </button>
-                      )}
-                      {canEditThis && (
-                        <button
-                          type="button"
-                          className="ghost-button ghost-button--sm danger-button"
-                          onClick={async () => {
-                            if (await confirm('Apagar esta resposta?')) {
-                              removeMut.mutate(r.id);
-                            }
-                          }}
-                          disabled={removeMut.isPending}
-                        >
-                          Apagar
-                        </button>
-                      )}
+                      <RespostaAcoesMenu
+                        rotuloAcessivel={`Ações da resposta de ${r.supplier?.name ?? `Fornecedor #${r.supplierId}`}`}
+                        acoes={[
+                          {
+                            id: 'responder',
+                            rotulo: 'Responder',
+                            titulo: 'Responder (enviar e-mail ao fornecedor)',
+                            aoEscolher: () => openReplyModal(r),
+                          },
+                          {
+                            id: 'historico',
+                            rotulo: 'Histórico',
+                            titulo: 'Histórico de preços desta resposta',
+                            aoEscolher: () => setHistoryTarget(r),
+                          },
+                          ...(canEditThis
+                            ? [
+                                {
+                                  id: 'editar',
+                                  rotulo: 'Editar',
+                                  titulo: poSent
+                                    ? 'Ordem de Compra já enviada: a proposta não pode mais ser alterada.'
+                                    : 'Editar esta resposta',
+                                  desabilitado: poSent,
+                                  motivo: 'Ordem de Compra já enviada: a proposta não pode mais ser alterada.',
+                                  aoEscolher: () => {
+                                    if (poSent) return;
+                                    openEdit(r);
+                                  },
+                                },
+                                {
+                                  id: 'credit-support',
+                                  rotulo: 'Credit Support',
+                                  titulo: (r.items ?? []).some((item) => !item.isUnavailable)
+                                    ? 'Encaminhar ao parceiro de crédito'
+                                    : 'Resposta sem itens disponíveis',
+                                  desabilitado: !(r.items ?? []).some((item) => !item.isUnavailable),
+                                  motivo: 'Resposta sem itens disponíveis',
+                                  aoEscolher: () => {
+                                    if (!(r.items ?? []).some((item) => !item.isUnavailable)) return;
+                                    setCreditTarget(r);
+                                  },
+                                },
+                                {
+                                  id: 'apagar',
+                                  rotulo: 'Apagar',
+                                  perigo: true,
+                                  desabilitado: removeMut.isPending,
+                                  aoEscolher: async () => {
+                                    if (removeMut.isPending) return;
+                                    if (await confirm('Apagar esta resposta?')) {
+                                      removeMut.mutate(r.id);
+                                    }
+                                  },
+                                },
+                              ]
+                            : []),
+                        ]}
+                      />
                     </div>
                   </td>
                 </tr>
