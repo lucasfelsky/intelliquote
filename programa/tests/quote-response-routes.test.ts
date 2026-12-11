@@ -307,6 +307,9 @@ describe('Quote response routes', () => {
         where: { quoteResponseId: 55, deletedAt: null },
         select: {
           quoteRequestItemId: true,
+          unitPrice: true,
+          quantity: true,
+          isUnavailable: true,
           incotermPrices: true,
           originPort: true,
           isDangerousGood: true,
@@ -752,7 +755,21 @@ describe('Quote response manual - item temporariamente indisponivel', () => {
   });
 
   describe('PUT em proposta vencedora (isWinner)', () => {
-    async function putOnWinner(items: Array<Record<string, unknown>>) {
+    const previousItem = {
+      quoteRequestItemId: 11,
+      unitPrice: '10.00',
+      quantity: 10,
+      isUnavailable: false,
+      incotermPrices: null,
+      originPort: null,
+      isDangerousGood: false,
+      targetPrice: null,
+    };
+
+    async function putWinnerRaw(
+      body: Record<string, unknown>,
+      options: { isWinner?: boolean; previousItems?: Array<Record<string, unknown>>; updateResult?: Record<string, unknown> } = {},
+    ) {
       const cookies = await loginAs('comprador');
       prismaMock.quoteResponse.findUnique.mockResolvedValue({
         id: 55,
@@ -769,18 +786,24 @@ describe('Quote response manual - item temporariamente indisponivel', () => {
         pis: '0',
         cofins: '0',
         offeredIncoterm: 'FOB',
-        isWinner: true,
+        paymentTermsDays: 30,
+        isWinner: options.isWinner ?? true,
         quoteRequest: { status: 'open' },
         supplier: { status: 'active', acceptedIncoterms: ['FOB'] },
       });
-      prismaMock.quoteResponse.update.mockResolvedValue({ id: 55 });
-      prismaMock.quoteResponseItem.findMany.mockResolvedValue([]);
+      prismaMock.quoteResponse.update.mockResolvedValue(options.updateResult ?? { id: 55 });
+      prismaMock.quoteResponseItem.findMany.mockResolvedValue(options.previousItems ?? []);
       const response = await request(app)
         .put('/api/v1/quote-responses/55')
         .set('Cookie', cookies)
-        .send({ items });
+        .send(body);
       expect(response.status).toBe(200);
-      return prismaMock.quoteResponse.update.mock.calls[0][0].data;
+      return { response, data: prismaMock.quoteResponse.update.mock.calls[0][0].data };
+    }
+
+    async function putOnWinner(items: Array<Record<string, unknown>>, previousItems: Array<Record<string, unknown>> = []) {
+      const { data } = await putWinnerRaw({ items }, { previousItems });
+      return data;
     }
 
     it('item indisponivel no payload zera isWinner (nao pode mais vencer)', async () => {
@@ -797,10 +820,69 @@ describe('Quote response manual - item temporariamente indisponivel', () => {
       });
     });
 
-    it('sem item indisponivel o PUT nao mexe em isWinner (chave ausente)', async () => {
-      const data = await putOnWinner([{ quoteRequestItemId: 11, unitPrice: 10, quantity: 10 }]);
+    it('salvar sem mudanca de condicao (mesmo item e preco) nao mexe em isWinner (chave ausente)', async () => {
+      const data = await putOnWinner([{ quoteRequestItemId: 11, unitPrice: 10, quantity: 10 }], [previousItem]);
       expect(data.isWinner).toBeUndefined();
       expect(prismaMock.creditSupportRequest.updateMany).not.toHaveBeenCalled();
+    });
+
+    describe('editar vencedora desmarca a vencedora quando muda condicao comercial', () => {
+      it('unitPrice alterado: grava isWinner=false e AuditLog com winnerCleared', async () => {
+        const auditSpy = vi.spyOn(AuditLogService, 'log').mockResolvedValue(undefined);
+        const { data } = await putWinnerRaw(
+          { items: [{ quoteRequestItemId: 11, unitPrice: 12, quantity: 10 }] },
+          { previousItems: [previousItem] },
+        );
+        expect(data.isWinner).toBe(false);
+        const updateAudit = auditSpy.mock.calls.find(([input]) => input.action === 'update');
+        expect(updateAudit?.[0].metadata).toMatchObject({ winnerCleared: true });
+        auditSpy.mockRestore();
+      });
+
+      it('so notes alterado (sem items): isWinner ausente e sem winnerCleared', async () => {
+        const auditSpy = vi.spyOn(AuditLogService, 'log').mockResolvedValue(undefined);
+        const { data } = await putWinnerRaw({ notes: 'obs nova' });
+        expect(data.isWinner).toBeUndefined();
+        const updateAudit = auditSpy.mock.calls.find(([input]) => input.action === 'update');
+        expect(updateAudit?.[0].metadata).not.toHaveProperty('winnerCleared');
+        auditSpy.mockRestore();
+      });
+
+      it('resposta NAO vencedora com preco alterado: isWinner ausente', async () => {
+        const auditSpy = vi.spyOn(AuditLogService, 'log').mockResolvedValue(undefined);
+        const { data } = await putWinnerRaw(
+          { items: [{ quoteRequestItemId: 11, unitPrice: 12, quantity: 10 }] },
+          { isWinner: false, previousItems: [previousItem] },
+        );
+        expect(data.isWinner).toBeUndefined();
+        const updateAudit = auditSpy.mock.calls.find(([input]) => input.action === 'update');
+        expect(updateAudit?.[0].metadata).not.toHaveProperty('winnerCleared');
+        auditSpy.mockRestore();
+      });
+
+      it('paymentTermsDays alterado sem items: grava isWinner=false', async () => {
+        const { data } = await putWinnerRaw({ paymentTermsDays: 60 });
+        expect(data.isWinner).toBe(false);
+      });
+
+      it('paymentTermsDays igual ao atual nao desmarca', async () => {
+        const { data } = await putWinnerRaw({ paymentTermsDays: 30 });
+        expect(data.isWinner).toBeUndefined();
+      });
+
+      it('items: [] em vencedora com itens anteriores desmarca (consulta os itens anteriores)', async () => {
+        const { data } = await putWinnerRaw({ items: [] }, { previousItems: [previousItem] });
+        expect(data.isWinner).toBe(false);
+        expect(prismaMock.quoteResponseItem.findMany).toHaveBeenCalledTimes(1);
+      });
+
+      it('a resposta 200 devolve isWinner:false (contrato usado pelo web)', async () => {
+        const { response } = await putWinnerRaw(
+          { items: [{ quoteRequestItemId: 11, unitPrice: 12, quantity: 10 }] },
+          { previousItems: [previousItem], updateResult: { id: 55, isWinner: false } },
+        );
+        expect(response.body.isWinner).toBe(false);
+      });
     });
 
     // PR4b (follow-up do review do PR4a): mudar preco/quantidade da origem deixa o encaminhamento

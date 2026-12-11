@@ -125,6 +125,20 @@ describe('PUT /quote-responses/:id - bloqueio por Ordem de Compra enviada', () =
     expect(auditSpy).not.toHaveBeenCalled();
   });
 
+  it('vencedora com PO enviada: 400 com a mensagem da PO e sem update (nada é desmarcado)', async () => {
+    prismaMock.quoteResponse.findUnique.mockResolvedValue({
+      ...existingResponse({ status: 'open', purchaseOrderSentAt: new Date('2026-01-10T12:00:00Z') }),
+      isWinner: true,
+    });
+
+    const response = await put({ offeredPrice: 150 });
+
+    expect(response.status).toBe(400);
+    expect(response.body.message).toBe(PO_SENT_MESSAGE);
+    expect(prismaMock.quoteResponse.update).not.toHaveBeenCalled();
+    expect(auditSpy).not.toHaveBeenCalled();
+  });
+
   it('permite editar quando a PO não foi enviada (purchaseOrderSentAt null)', async () => {
     prismaMock.quoteResponse.findUnique.mockResolvedValue(
       existingResponse({ status: 'open', purchaseOrderSentAt: null }),

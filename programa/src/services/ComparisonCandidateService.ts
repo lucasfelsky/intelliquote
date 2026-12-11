@@ -340,3 +340,72 @@ export async function isManualWinnerActive(
     numberOrNull(record.winnerCreditSupportRequestId) === winner.creditSupportRequestId
   );
 }
+
+type TermNumber = number | string | Prisma.Decimal | null | undefined;
+
+export interface ResponseTermsItem {
+  quoteRequestItemId: number;
+  unitPrice: TermNumber;
+  quantity: TermNumber;
+  isUnavailable?: boolean | null;
+}
+
+/** Condicoes comerciais de uma resposta que entram no landed cost/score (leadTime, notes, originPort, DG e targetPrice nao entram). */
+export interface ResponseTerms {
+  offeredPrice: TermNumber;
+  currency: string | null | undefined;
+  exchangeRate: TermNumber;
+  freightCost: TermNumber;
+  insuranceCost: TermNumber;
+  otherFees: TermNumber;
+  importDuty: TermNumber;
+  ipi: TermNumber;
+  pis: TermNumber;
+  cofins: TermNumber;
+  offeredIncoterm: string | null | undefined;
+  paymentTermsDays: TermNumber;
+  /** So' comparados quando `after.items !== undefined` (o PUT trouxe `items`). */
+  items?: ResponseTermsItem[];
+}
+
+function fixedTerm(value: TermNumber, digits: number): string {
+  return Number(value ?? 0).toFixed(digits);
+}
+
+function itemsSignature(items: ResponseTermsItem[]): string {
+  return [...items]
+    .sort((a, b) => a.quoteRequestItemId - b.quoteRequestItemId)
+    .map((item) =>
+      item.isUnavailable
+        ? `${item.quoteRequestItemId}|U`
+        : `${item.quoteRequestItemId}|${fixedTerm(item.unitPrice, 2)}|${Number(item.quantity ?? 0)}|A`,
+    )
+    .join(';');
+}
+
+/**
+ * Decisao do Lucas (2026-12-11): editar a resposta VENCEDORA so' derruba a vencedora quando muda
+ * alguma condicao comercial que entra na comparacao. Casas decimais seguem as colunas do schema
+ * (10 e 10.00 nao contam como mudanca). Funcao pura, sem I/O.
+ */
+export function didResponseTermsChange(before: ResponseTerms, after: ResponseTerms): boolean {
+  const scalars: Array<[TermNumber, TermNumber, number]> = [
+    [before.offeredPrice, after.offeredPrice, 2],
+    [before.exchangeRate, after.exchangeRate, 6],
+    [before.freightCost, after.freightCost, 2],
+    [before.insuranceCost, after.insuranceCost, 2],
+    [before.otherFees, after.otherFees, 2],
+    [before.importDuty, after.importDuty, 4],
+    [before.ipi, after.ipi, 4],
+    [before.pis, after.pis, 4],
+    [before.cofins, after.cofins, 4],
+  ];
+  if (scalars.some(([a, b, digits]) => fixedTerm(a, digits) !== fixedTerm(b, digits))) return true;
+  if ((before.currency ?? '').toUpperCase() !== (after.currency ?? '').toUpperCase()) return true;
+  if ((before.offeredIncoterm ?? '') !== (after.offeredIncoterm ?? '')) return true;
+  if (Number(before.paymentTermsDays ?? 0) !== Number(after.paymentTermsDays ?? 0)) return true;
+  if (after.items !== undefined) {
+    return itemsSignature(before.items ?? []) !== itemsSignature(after.items);
+  }
+  return false;
+}

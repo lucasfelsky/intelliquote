@@ -568,14 +568,16 @@ describe('Manual: capitulos 11 a 13 (M4)', () => {
   const chip = (container: HTMLElement, nome: string) => within(container.querySelector<HTMLElement>('#comparacao .manual-sim__chips')!).getByRole('button', { name: nome });
   const nomesDoRanking = (container: HTMLElement) => [...container.querySelectorAll('#comparacao .manual-sim__linha .manual-sim__nome')].map((n) => n.firstChild?.textContent);
 
-  it('Respostas: tabela de 3 propostas com sinais, 4 minis com rotulos reais (Nova resposta com icone plus) e 2 avisos', () => {
+  it('Respostas: tabela de 3 propostas com sinais, 4 minis com rotulos reais (Nova resposta com icone plus), nota do botao Acoes e 3 avisos', () => {
     const { container } = renderManual();
     expect([...container.querySelectorAll('#respostas tbody tr')].map((tr) => tr.querySelector('strong')?.textContent)).toEqual(['Lianyun Fine Chemicals', 'Jinhai Industrial', 'Shenghua Trading']);
     expect(container.querySelectorAll('#respostas tbody .badge')).toHaveLength(5);
     expect(container.querySelectorAll('#respostas .manual-mini')).toHaveLength(4);
     const nova = [...container.querySelectorAll('#respostas .manual-ui')].find((e) => e.textContent === 'Nova resposta');
     expect(nova?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    expect(container.querySelectorAll('#respostas .manual-aviso')).toHaveLength(2);
+    expect(container.querySelectorAll('#respostas .manual-aviso')).toHaveLength(3);
+    expect(texto(container, 'respostas')).toContain('deixa de ser a vencedora');
+    expect([...container.querySelectorAll('#respostas .manual-ui')].some((e) => e.textContent === 'Ações')).toBe(true);
     expect(texto(container, 'respostas')).not.toContain('+ Nova resposta');
   });
 

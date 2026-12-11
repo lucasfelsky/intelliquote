@@ -91,9 +91,16 @@ export default function Respostas() {
           <p>Lança à mão uma proposta recebida fora do portal, com frete, seguro, impostos e câmbio.</p>
         </Mini>
       </GradeMini>
+      <p className="manual-nota">
+        As ações de cada resposta (Responder, Histórico, Editar, Credit Support e Apagar) ficam no botão <RotuloUi>Ações</RotuloUi> da linha.
+      </p>
 
       <Aviso tipo="dica">
         <strong>Copiar alguém na resposta:</strong> escreva <code>@nome@empresa.com</code> no corpo da mensagem e o endereço entra em cópia.
+      </Aviso>
+      <Aviso tipo="atencao">
+        <strong>Editar a proposta vencedora:</strong> se você mudar preço, moeda, câmbio, frete, seguro, impostos, incoterm ou prazo de pagamento, ela deixa de ser a vencedora e é preciso decidir de novo na aba
+        Comparação. Com a Ordem de Compra enviada, a resposta não pode mais ser editada.
       </Aviso>
       <Aviso tipo="atencao">
         A resposta lançada à mão não registra preço por item. Numa cotação com itens, ela aparece em <strong>Fora do ranking</strong>. Sempre que possível, peça ao fornecedor para responder pelo
