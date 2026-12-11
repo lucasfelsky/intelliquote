@@ -9,6 +9,7 @@ import {
 import { mailerEnv } from '../config/env';
 import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
+import { EMAIL_LOGO_COLOR_CID, getEmailLogoColorAttachment } from '../mailer/emailLogo';
 import type { MailAttachment } from '../mailer/Mailer';
 import {
   SKIPPED_COMERCIAL_LOOKUP_FAILED,
@@ -105,6 +106,7 @@ interface Prepared {
     incoterm: string;
     message: string | null;
     endCustomer: string | null;
+    supplierName: string;
     items: Array<{ name: string; cas: string | null; quantityKg: string }>;
   };
   oldTokenIds: number[]; // reenvio: tokens ativos antes do reenvio, com o e-mail de cada um
@@ -371,7 +373,11 @@ async function deliver(prepared: Prepared, attachments: DecodedAttachment[], quo
         subject: prepared.subject,
         portalLink: buildIndentPortalLink(dispatch.rawToken),
         expiresAt: dispatch.expiresAt,
+        attachmentNames: attachments.map((file) => file.fileName),
       });
+      // Logo COLORIDO inline (CID) DEPOIS dos PDFs: o indice 0 continua sendo o primeiro PDF. Nao entra em IndentMailLog nem no audit.
+      const inline = rendered.html.includes(`cid:${EMAIL_LOGO_COLOR_CID}`) ? [getEmailLogoColorAttachment()] : [];
+      const allAttachments: MailAttachment[] = [...mailAttachments, ...inline];
 
       return sendAndLog({
         to: { email: dispatch.email },
@@ -390,7 +396,7 @@ async function deliver(prepared: Prepared, attachments: DecodedAttachment[], quo
         },
         relatedEntityType: ENTITY_TYPE,
         relatedEntityId: String(quoteId),
-        ...(mailAttachments.length > 0 ? { attachments: mailAttachments } : {}),
+        ...(allAttachments.length > 0 ? { attachments: allAttachments } : {}),
       });
     }),
   );
@@ -615,6 +621,7 @@ export class IndentDispatchService {
           incoterm: quote.incoterm,
           message: input.message,
           endCustomer: profile.showClient ? client.name : null,
+          supplierName: supplier.name,
           items,
         },
       };
@@ -757,6 +764,7 @@ export class IndentDispatchService {
           incoterm: quote.incoterm,
           message: latest.message,
           endCustomer: profile.showClient ? client.name : null,
+          supplierName: supplier.name,
           items,
         },
       };

@@ -1,97 +1,89 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" xmlns="http://www.w3.org/1999/xhtml">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="x-apple-disable-message-reformatting">
+<meta name="color-scheme" content="light dark">
+<meta name="supported-color-schemes" content="light dark">
 <title>{{subject}}</title>
+<style>
+a{text-decoration:none}
+@media (max-width:480px){
+ .px{padding-left:20px!important;padding-right:20px!important}
+ .stk{display:block!important;width:100%!important;padding-left:0!important;padding-right:0!important}
+ .full{width:100%!important}
+ .btna{display:block!important;text-align:center!important}
+ .hm{display:none!important}
+ .pl{padding-top:12px!important;text-align:left!important}
+ .h1{font-size:24px!important;line-height:30px!important}
+}
+@media (prefers-color-scheme:dark){
+ .bgp{background:#0E171C!important}
+ .bgc{background:#14222A!important}
+ .bgs{background:#1B2D36!important}
+ .tx{color:#E6EEF0!important}
+ .mu{color:#A9BBC2!important}
+ .bd{border-color:#2A3E48!important}
+ .acc{color:#3DD6B8!important}
+ .band{background:#0F3140!important}
+ .btn{background:#00AE91!important}
+ .btna{color:#06222B!important}
+ .warnbox{background:#2A2A22!important;border-color:#8A6B2E!important}
+}
+</style>
 </head>
-<body style="margin:0;padding:0;background:#EEF2F1;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#EEF2F1;">
-<tr><td align="center" style="padding:24px 12px;">
-<table role="presentation" width="640" cellpadding="0" cellspacing="0" border="0" style="width:640px;max-width:100%;background:#FFFFFF;border:1px solid #D5E2DE;font-family:Arial,Helvetica,sans-serif;color:#0B2430;">
+<body class="bgp" style="margin:0;padding:0;background:#F4F7F7;">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;line-height:1px;color:#F4F7F7;">{{preheader}}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" class="bgp" bgcolor="#F4F7F7" style="background:#F4F7F7;"><tr><td align="center" style="padding:24px 12px;">
+<table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" class="bgc bd" bgcolor="#FFFFFF" style="width:100%;max-width:600px;background:#FFFFFF;border:1px solid #D5E0E2;border-radius:8px;font-family:Aptos,Arial,Helvetica,sans-serif;color:#35464D;">
+<tr><td height="4" style="height:4px;line-height:4px;font-size:0;background:#F5A524;border-radius:8px 8px 0 0;" bgcolor="#F5A524">&nbsp;</td></tr>
 
-<!-- Header: navy + amber bottom border; Indent seal and request number -->
-<tr><td style="background:#004153;padding:24px 32px;border-bottom:4px solid #F5A524;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
-<tr>
-<td valign="top" style="font-family:Arial,Helvetica,sans-serif;">
-<p style="margin:0 0 8px;font-size:11px;letter-spacing:2px;text-transform:uppercase;font-weight:bold;color:#F5A524;">SQ Quimica &middot; <span style="background:#F5A524;color:#0B2430;padding:2px 7px;border-radius:4px;letter-spacing:1px;">Indent</span></p>
-<h1 style="margin:0;font-size:21px;line-height:27px;font-weight:bold;color:#FFFFFF;">{{title}}</h1>
-</td>
-<td valign="top" align="right" style="font-family:Arial,Helvetica,sans-serif;white-space:nowrap;">
-<p style="margin:0 0 4px;font-size:10px;letter-spacing:1.5px;text-transform:uppercase;color:#CFE3E8;">{{numberLabel}}</p>
-<span style="display:inline-block;background:#F5A524;color:#0B2430;font-family:'Courier New',monospace;font-weight:bold;font-size:22px;padding:6px 12px;border-radius:6px;">{{processNumber}}</span>
-</td>
-</tr>
-</table>
-</td></tr>
+<!-- Header: logo on a white plate, Indent seal and request label -->
+<tr><td class="px" style="padding:24px 32px 0;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td class="stk" valign="middle"><table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-left:-10px;"><tr><td bgcolor="#FFFFFF" style="background:#FFFFFF;padding:6px 10px;border-radius:6px;"><img src="cid:sq-logo-color@intelliquote" width="96" height="39" alt="SQ Química" style="display:block;border:0;height:auto;width:96px;font:bold 16px/20px Aptos,Arial,Helvetica,sans-serif;color:#144155;"></td><td valign="middle" style="padding-left:10px;"><span style="display:inline-block;background:#F5A524;color:#0B2430;font:bold 12px/16px Aptos,Arial,Helvetica,sans-serif;letter-spacing:.08em;text-transform:uppercase;padding:3px 8px;border-radius:4px;">Indent</span></td></tr></table></td><td class="stk pl" valign="middle" align="right"><span class="bgs acc" style="display:inline-block;padding:6px 12px;background:#E8F5F1;border-radius:999px;font:bold 13px/18px Aptos,Arial,Helvetica,sans-serif;color:#007A66;white-space:nowrap;">{{numberLabel}} <span>{{processNumber}}</span></span></td></tr></table></td></tr>
 
-<!-- Intro -->
-<tr><td style="padding:24px 32px 8px;font-size:15px;line-height:22px;color:#0B2430;">
-<p style="margin:0 0 12px;">Hello,</p>
-<p style="margin:0 0 12px;">{{intro}}</p>
-<p style="margin:0 0 12px;font-size:13px;line-height:20px;color:#4A6472;"><strong>Please note:</strong> this link is personal and tied to this request. Please do not share it with third parties.</p>
-</td></tr>
-
-<!--IF:message-->
-<tr><td style="padding:0 32px 8px;">
-<div style="padding:14px 16px;background:#FFF4DF;border-left:4px solid #F5A524;font-size:14px;line-height:21px;color:#0B2430;">
-<b style="display:block;font-size:11px;letter-spacing:1.4px;text-transform:uppercase;color:#8A5200;margin-bottom:4px;">Message from SQ Quimica</b>{{message}}
-</div>
-</td></tr>
-<!--ENDIF:message-->
-
-<!-- Request data -->
-<tr><td style="padding:8px 32px 0;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;font-weight:bold;color:#8A5200;">Request</td></tr>
-<tr><td style="padding:8px 32px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-size:13px;">
-<tr><td style="padding:8px 12px;border-bottom:1px solid #D5E2DE;color:#4A6472;width:38%;">Requested by</td><td style="padding:8px 12px;border-bottom:1px solid #D5E2DE;"><strong>SQ Quimica</strong></td></tr>
-<!--IF:endCustomer-->
-<tr><td style="padding:8px 12px;border-bottom:1px solid #D5E2DE;color:#4A6472;">End customer</td><td style="padding:8px 12px;border-bottom:1px solid #D5E2DE;"><strong>{{endCustomer}}</strong></td></tr>
-<!--ENDIF:endCustomer-->
-<tr><td style="padding:8px 12px;border-bottom:1px solid #D5E2DE;color:#4A6472;">Destination port</td><td style="padding:8px 12px;border-bottom:1px solid #D5E2DE;"><strong>{{destinationPort}}</strong></td></tr>
-<tr><td style="padding:8px 12px;border-bottom:1px solid #D5E2DE;color:#4A6472;">Incoterm</td><td style="padding:8px 12px;border-bottom:1px solid #D5E2DE;"><strong>{{incoterm}}</strong></td></tr>
-</table>
-</td></tr>
-
-<!-- Items -->
-<tr><td style="padding:8px 32px 0;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;font-weight:bold;color:#8A5200;">Items</td></tr>
-<tr><td style="padding:8px 32px;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;font-size:13px;">
-<tr>
-<th align="left" style="text-align:left;padding:10px 12px;background:#F5F8F7;border-bottom:1px solid #D5E2DE;color:#4A6472;font-size:11px;letter-spacing:.5px;">PRODUCT</th>
-<th align="left" style="text-align:left;padding:10px 12px;background:#F5F8F7;border-bottom:1px solid #D5E2DE;color:#4A6472;font-size:11px;letter-spacing:.5px;">CAS</th>
-<th align="right" style="text-align:right;padding:10px 12px;background:#F5F8F7;border-bottom:1px solid #D5E2DE;color:#4A6472;font-size:11px;letter-spacing:.5px;">QUANTITY (KG)</th>
-</tr>
-{{itemsRows}}
-</table>
-</td></tr>
-
-<!-- What we need -->
-<tr><td style="padding:8px 32px 0;font-size:11px;letter-spacing:1.5px;text-transform:uppercase;font-weight:bold;color:#8A5200;">What we need from you</td></tr>
-<tr><td style="padding:12px 32px 4px;">
-<ul style="margin:0;padding-left:18px;font-size:14px;line-height:22px;color:#0B2430;">
-<li>Packaging for each item</li>
-<li>FOB and CFR price per kg</li>
-<li>Production lead time and payment terms</li>
-<li>Offer validity, and the manufacturer if you are a trading company</li>
-</ul>
-</td></tr>
+<!-- Headline and intro -->
+<tr><td class="px" style="padding:24px 32px 0;"><h1 class="h1 tx" style="margin:0 0 12px;font:bold 28px/34px Aptos,Arial,Helvetica,sans-serif;color:#144155;">{{headline}}</h1><p class="tx" style="margin:0;font:16px/25px Aptos,Arial,Helvetica,sans-serif;color:#35464D;">{{intro}}</p></td></tr>
+<!-- EXTENSION POINT (R2+): a future "What changed" block goes here, between the intro and the button, as its own IF block named whatChanged. Not implemented. -->
 
 <!-- Button -->
-<tr><td align="center" style="padding:18px 32px 8px;">
-<a href="{{portalLink}}" style="display:inline-block;background:#F5A524;color:#0B2430;font-weight:bold;font-size:15px;padding:13px 30px;border-radius:6px;text-decoration:none;">Open quotation form</a>
-</td></tr>
-<tr><td align="center" style="padding:4px 32px 4px;font-size:12px;line-height:18px;color:#4A6472;">This link is personal and expires on {{expiresOn}}.</td></tr>
-<tr><td align="center" style="padding:4px 32px 20px;font-size:12px;line-height:18px;color:#4A6472;">Button not working? Copy this address into your browser:<br><span style="word-break:break-all;">{{portalLink}}</span></td></tr>
+<tr><td class="px" style="padding:20px 32px 0;"><table role="presentation" class="full" cellpadding="0" cellspacing="0" border="0"><tr><td class="btn" bgcolor="#144155" style="background:#144155;border-radius:6px;"><a class="btna" href="{{portalLink}}" style="display:inline-block;padding:16px 32px;font:bold 16px/20px Aptos,Arial,Helvetica,sans-serif;color:#FFFFFF;text-decoration:none;">Open quotation form &rarr;</a></td></tr></table><p class="mu" style="margin:10px 0 0;font:13px/19px Aptos,Arial,Helvetica,sans-serif;color:#4A5C64;">Personal link, valid until <b>{{expiresOn}}</b>. Please do not share it.</p></td></tr>
+<!--IF:message-->
+<tr><td class="px" style="padding:20px 32px 0;"><div class="bgs" style="padding:14px 16px;background:#E8F5F1;border-radius:6px;font:15px/22px Aptos,Arial,Helvetica,sans-serif;color:#144155;"><b class="acc" style="display:block;font:bold 12px/16px Aptos,Arial,Helvetica,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#007A66;margin-bottom:4px;">Message from SQ Química</b><span class="tx" style="color:#144155;">{{message}}</span></div></td></tr>
+<!--ENDIF:message-->
+
+<!-- Items to quote -->
+<tr><td class="px" style="padding:28px 32px 0;"><div class="mu" style="font:bold 12px/16px Aptos,Arial,Helvetica,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#4A5C64;margin-bottom:6px;">Items to quote</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+{{itemsRows}}
+</table></td></tr>
+
+<!-- Terms -->
+<tr><td class="px" style="padding:20px 32px 0;"><div class="bgs" style="padding:12px 18px;background:#F4F7F7;border-radius:6px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="mu" valign="top" style="padding:6px 12px 6px 0;font:14px/20px Aptos,Arial,Helvetica,sans-serif;color:#4A5C64;width:38%;">Incoterm</td><td class="tx" valign="top" style="padding:6px 0;font:bold 15px/20px Aptos,Arial,Helvetica,sans-serif;color:#144155;">{{incoterm}}</td></tr>
+<tr><td class="mu" valign="top" style="padding:6px 12px 6px 0;font:14px/20px Aptos,Arial,Helvetica,sans-serif;color:#4A5C64;width:38%;">Destination port</td><td class="tx" valign="top" style="padding:6px 0;font:bold 15px/20px Aptos,Arial,Helvetica,sans-serif;color:#144155;">{{destinationPort}}</td></tr>
+<!--IF:endCustomer-->
+<tr><td class="mu" valign="top" style="padding:6px 12px 6px 0;font:14px/20px Aptos,Arial,Helvetica,sans-serif;color:#4A5C64;width:38%;">End customer</td><td class="tx" valign="top" style="padding:6px 0;font:bold 15px/20px Aptos,Arial,Helvetica,sans-serif;color:#144155;">{{endCustomer}}</td></tr>
+<!--ENDIF:endCustomer-->
+<!--IF:total-->
+<tr><td class="mu" valign="top" style="padding:6px 12px 6px 0;font:14px/20px Aptos,Arial,Helvetica,sans-serif;color:#4A5C64;width:38%;">Total quantity</td><td class="tx" valign="top" style="padding:6px 0;font:bold 15px/20px Aptos,Arial,Helvetica,sans-serif;color:#144155;">{{totalKg}} kg</td></tr>
+<!--ENDIF:total-->
+</table></div></td></tr>
+<!--IF:attachments-->
+<tr><td class="px" style="padding:16px 32px 0;font:14px/21px Aptos,Arial,Helvetica,sans-serif;color:#35464D;"><span class="tx"><b>Attached:</b> {{attachmentNames}}</span></td></tr>
+<!--ENDIF:attachments-->
+
+<!-- What the form asks -->
+<tr><td class="px" style="padding:28px 32px 0;"><div class="mu" style="font:bold 12px/16px Aptos,Arial,Helvetica,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#4A5C64;margin-bottom:6px;">What the form asks</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+<tr><td class="acc" width="28" valign="top" style="padding:5px 0;font:bold 14px/22px Aptos,Arial,Helvetica,sans-serif;color:#007A66;">1.</td><td class="tx" valign="top" style="padding:5px 0;font:15px/22px Aptos,Arial,Helvetica,sans-serif;color:#35464D;">Choose the packaging for each item</td></tr>
+<tr><td class="acc" width="28" valign="top" style="padding:5px 0;font:bold 14px/22px Aptos,Arial,Helvetica,sans-serif;color:#007A66;">2.</td><td class="tx" valign="top" style="padding:5px 0;font:15px/22px Aptos,Arial,Helvetica,sans-serif;color:#35464D;">Enter the FOB and CFR price per kg</td></tr>
+<tr><td class="acc" width="28" valign="top" style="padding:5px 0;font:bold 14px/22px Aptos,Arial,Helvetica,sans-serif;color:#007A66;">3.</td><td class="tx" valign="top" style="padding:5px 0;font:15px/22px Aptos,Arial,Helvetica,sans-serif;color:#35464D;">Add production lead time and payment terms</td></tr>
+<tr><td class="acc" width="28" valign="top" style="padding:5px 0;font:bold 14px/22px Aptos,Arial,Helvetica,sans-serif;color:#007A66;">4.</td><td class="tx" valign="top" style="padding:5px 0;font:15px/22px Aptos,Arial,Helvetica,sans-serif;color:#35464D;">Add offer validity (and the manufacturer, if you are a trading company)</td></tr>
+</table></td></tr>
+<tr><td class="px mu" style="padding:24px 32px 24px;font:13px/19px Aptos,Arial,Helvetica,sans-serif;color:#4A5C64;">Button not working? Copy this address into your browser:<br><span class="mu" style="word-break:break-all;color:#4A5C64;">{{portalLink}}</span></td></tr>
 
 <!-- Footer -->
-<tr><td style="background:#F5F8F7;border-top:1px solid #D5E2DE;padding:16px 32px;font-size:11px;line-height:17px;color:#4A6472;">
-<b style="color:#004153;">IntelliQuote Indent</b> &middot; SQ Quimica &middot; Reply to this e-mail to reach the SQ Quimica Indent team.
-</td></tr>
-
+<tr><td class="px bgs bd" bgcolor="#F4F7F7" style="background:#F4F7F7;border-top:1px solid #D5E0E2;padding:18px 32px;font:13px/19px Aptos,Arial,Helvetica,sans-serif;color:#4A5C64;"><span class="mu" style="color:#4A5C64;"><b class="tx" style="color:#144155;">IntelliQuote Indent</b> &middot; SQ Química &middot; Química é Vida!<br>Reply to this e-mail to reach the SQ Química Indent team.</span></td></tr>
 </table>
-</td></tr>
-</table>
+</td></tr></table>
 </body>
 </html>
