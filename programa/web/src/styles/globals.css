@@ -8304,6 +8304,54 @@ dialog.modal-dialog[open] {
   padding: 0 8px;
 }
 
+/* ---- Observacoes da documentacao (campo interno do fornecedor; edicao em linha) ---- */
+.documentos-observacoes {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--rf-divider);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.documentos-observacoes__cabecalho { margin-bottom: 0; }
+.documentos-observacoes__titulo {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--rf-ink);
+}
+.documentos-observacoes__texto {
+  margin: 0;
+  color: var(--rf-ink);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.documentos-observacoes__campo {
+  box-sizing: border-box;
+  width: 100%;
+  resize: vertical;
+}
+.documentos-observacoes .documentos-dica {
+  margin: 0;
+  color: var(--rf-ink-soft);
+  font-size: 12px;
+}
+.documentos-observacoes .documentos-erro {
+  margin: 0;
+  color: var(--rf-tone-danger-fg);
+  font-size: 13px;
+  font-weight: 600;
+}
+.documentos-observacoes__acoes {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.documentos-observacoes__acoes .ghost-button,
+.documentos-observacoes__acoes .primary-button { min-height: 36px; }
+
 /* ---- Modais Novo / Editar / Substituir documento (nativo no Vencimento: D-F10-04) ---- */
 .documentos-form {
   display: flex;
@@ -9443,6 +9491,8 @@ dialog.modal-dialog[open] {
   .contact-row .contact-row__actions .ghost-button,
   .documentos-tabela .documentos-acoes .ghost-button,
   .documentos-cartao .documentos-acoes .ghost-button,
+  .documentos-observacoes__acoes .ghost-button,
+  .documentos-observacoes__acoes .primary-button,
   .importacao-passo > .importacao-modelo,
   .forwarder-contato .forwarder-contato__acoes .ghost-button,
   .forwarder-form__campos > .forwarder-form__adicionar { min-height: 44px; }

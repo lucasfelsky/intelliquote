@@ -224,7 +224,7 @@ describe('Portal routes (public, magic-link)', () => {
         deadlineAt: null,
         items: [{ id: 11, itemCode: 'A1', productName: 'Acido sulfurico', quantity: 1, unit: 'UN', targetPrice: null, description: null, notes: null }],
       },
-      supplier: { id: 2, name: 'Acme' },
+      supplier: { id: 2, name: 'Acme', notes: 'nota-interna-teste', documentsNotes: 'obs-doc-interna-teste' },
       supplierContact: { id: 9, name: 'John', email: 'john@acme.com' },
     };
     prismaMock.supplierPortalToken.findUnique
@@ -237,6 +237,10 @@ describe('Portal routes (public, magic-link)', () => {
     const res = await request(app).get(`/api/portal/${rawToken}`);
     if (res.status === 500) console.error('DEBUG 500:', res.body, res.text);
     expect(res.status).toBe(200);
+    // Observacoes internas do fornecedor nunca vao ao portal publico.
+    expect(JSON.stringify(res.body)).not.toContain('obs-doc-interna-teste');
+    expect(JSON.stringify(res.body)).not.toContain('nota-interna-teste');
+    expect(res.body.supplier).not.toHaveProperty('documentsNotes');
     // O codigo interno da cotacao nao faz parte do payload do portal do fornecedor.
     expect(res.body.quoteRequest).not.toHaveProperty('requestCode');
     expect(JSON.stringify(res.body)).not.toContain('QR-2026-001');

@@ -170,6 +170,7 @@ export const supplierUpdateSchema = z.object({
   status: z.nativeEnum(SupplierStatus).optional(),
   country: nullableOptionalTrimmedStringField,
   notes: nullableOptionalTrimmedStringField,
+  documentsNotes: nullableTrimmedText(2000, 'As observacoes da documentacao devem ter no maximo 2000 caracteres.'),
   paymentTermsDays: nonNegativeIntegerField.optional(),
   tags: tagsField,
   familyIds: familyIdsField,

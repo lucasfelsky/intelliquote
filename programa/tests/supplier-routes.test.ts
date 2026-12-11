@@ -245,6 +245,108 @@ describe('Supplier routes', () => {
     );
   });
 
+  // Atencao: o rate limit de login e 20 por janela e este arquivo ja usa ~16 logins.
+  // Por isso os casos abaixo compartilham o login (4 logins no bloco, 20 no total).
+  describe('documentsNotes (observacoes da documentacao, uso interno)', () => {
+    function mockUpdatedDocs(): void {
+      prismaMock.supplier.update.mockClear();
+      prismaMock.supplier.findFirst.mockResolvedValue({ id: 40, name: 'Fornecedor Docs' });
+      prismaMock.supplier.update.mockResolvedValue({
+        id: 40,
+        name: 'Fornecedor Docs',
+        acceptedIncoterms: ['FOB'],
+        tags: [],
+        families: [],
+      });
+    }
+
+    it('PUT faz trim so nas pontas, preserva a quebra e grava null para vazio/null', async () => {
+      const cookies = await loginAs('comprador');
+
+      mockUpdatedDocs();
+      const trimmed = await request(app)
+        .put('/api/v1/suppliers/40')
+        .set('Cookie', cookies)
+        .send({ documentsNotes: '  Pedido COA em 10/12\nCobrar dia 15  ' });
+      expect(trimmed.status).toBe(200);
+      expect(prismaMock.supplier.update.mock.calls[0]![0].data.documentsNotes).toBe(
+        'Pedido COA em 10/12\nCobrar dia 15',
+      );
+
+      for (const value of ['   ', null]) {
+        mockUpdatedDocs();
+        const cleared = await request(app)
+          .put('/api/v1/suppliers/40')
+          .set('Cookie', cookies)
+          .send({ documentsNotes: value });
+        expect(cleared.status).toBe(200);
+        expect(prismaMock.supplier.update.mock.calls[0]![0].data.documentsNotes).toBeNull();
+      }
+    });
+
+    it('PUT sem o campo nao apaga, valida o limite de 2000 e getById devolve o campo', async () => {
+      const cookies = await loginAs('admin');
+
+      // Modal Editar fornecedor: nao envia documentsNotes -> o campo nao entra no data.
+      mockUpdatedDocs();
+      const withoutField = await request(app)
+        .put('/api/v1/suppliers/40')
+        .set('Cookie', cookies)
+        .send({ name: 'X' });
+      expect(withoutField.status).toBe(200);
+      expect(prismaMock.supplier.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          data: expect.not.objectContaining({ documentsNotes: expect.anything() }),
+        }),
+      );
+      expect(prismaMock.supplier.update.mock.calls[0]![0].data.documentsNotes).toBeUndefined();
+
+      // 2001 caracteres: 400 e nao grava.
+      mockUpdatedDocs();
+      const tooLong = await request(app)
+        .put('/api/v1/suppliers/40')
+        .set('Cookie', cookies)
+        .send({ documentsNotes: 'a'.repeat(2001) });
+      expect(tooLong.status).toBe(400);
+      expect(prismaMock.supplier.update).not.toHaveBeenCalled();
+
+      // 2000 caracteres: aceito.
+      mockUpdatedDocs();
+      const atLimit = await request(app)
+        .put('/api/v1/suppliers/40')
+        .set('Cookie', cookies)
+        .send({ documentsNotes: 'a'.repeat(2000) });
+      expect(atLimit.status).toBe(200);
+      expect(prismaMock.supplier.update.mock.calls[0]![0].data.documentsNotes).toHaveLength(2000);
+
+      // getById devolve o campo.
+      prismaMock.supplier.findFirst.mockResolvedValue({
+        id: 40,
+        name: 'Fornecedor Docs',
+        documentsNotes: 'Pedido COA em 10/12',
+        families: [],
+      });
+      prismaMock.supplierReview.groupBy.mockResolvedValue([]);
+      const detail = await request(app)
+        .get('/api/v1/suppliers/40')
+        .set('Cookie', cookies);
+      expect(detail.status).toBe(200);
+      expect(detail.body.documentsNotes).toBe('Pedido COA em 10/12');
+    });
+
+    it('PUT bloqueia viewer e gestor com 403', async () => {
+      for (const role of ['viewer', 'gestor'] as const) {
+        const cookies = await loginAs(role);
+        const response = await request(app)
+          .put('/api/v1/suppliers/40')
+          .set('Cookie', cookies)
+          .send({ documentsNotes: 'texto' });
+        expect(response.status).toBe(403);
+      }
+      expect(prismaMock.supplier.update).not.toHaveBeenCalled();
+    });
+  });
+
   describe('acceptedIncoterms (vazio = todos)', () => {
     const ALL = ['EXW', 'FCA', 'FAS', 'FOB', 'CFR', 'CIF', 'CPT', 'CIP', 'DAP', 'DPU', 'DDP'];
 

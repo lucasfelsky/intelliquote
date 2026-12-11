@@ -262,7 +262,7 @@
       "QuoteRequestStatus",
       "SupplierStatus"
     ],
-    "migrations": 86
+    "migrations": 87
   },
   "emailTemplates": [
     "commercial_request_created@pt",

@@ -20,12 +20,15 @@ import {
   replaceSupplierDocumentFile,
   statusLabel,
   updateSupplierDocument,
+  updateSupplierDocumentsNotes,
   type UpdateSupplierDocumentInput,
 } from '@/services/supplierDocuments';
 
 interface SupplierDocumentsSectionProps {
   supplierId: number;
   supplierName: string;
+  /** Supplier.documentsNotes (observacoes internas); null/ausente = sem observacao. */
+  documentsNotes?: string | null;
 }
 
 type FormMode =
@@ -42,6 +45,7 @@ const MIME_BY_EXTENSION: Record<string, SupplierDocumentMime> = {
 
 const TYPE_ERROR = 'Tipo de arquivo não permitido. Envie PDF, PNG ou JPEG.';
 const SIZE_ERROR = 'O arquivo excede o limite de 10 MB.';
+const DOCUMENTS_NOTES_MAX = 2000;
 
 function messageOf(err: unknown): string {
   if (err instanceof ApiError) {
@@ -150,7 +154,11 @@ function useNarrowBox(active: boolean, rootRef: { current: HTMLDivElement | null
   return box;
 }
 
-export function SupplierDocumentsSection({ supplierId, supplierName }: SupplierDocumentsSectionProps) {
+export function SupplierDocumentsSection({
+  supplierId,
+  supplierName,
+  documentsNotes = null,
+}: SupplierDocumentsSectionProps) {
   const isNarrow = useIsNarrow();
   const rootRef = useRef<HTMLDivElement>(null);
   const narrowBox = useNarrowBox(isNarrow, rootRef);
@@ -172,6 +180,48 @@ export function SupplierDocumentsSection({ supplierId, supplierName }: SupplierD
   const [file, setFile] = useState<File | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+
+  // Observacoes da documentacao (edicao em linha, sem autosave). `savedNotes` e o valor que o
+  // servidor devolveu, usado ate a lista de fornecedores recarregar e a prop mudar.
+  const [savedNotes, setSavedNotes] = useState<string | null>(documentsNotes);
+  const [isEditingNotes, setIsEditingNotes] = useState(false);
+  const [notesDraft, setNotesDraft] = useState('');
+  const [notesError, setNotesError] = useState<string | null>(null);
+  const notesTitleId = `sd-documents-notes-title-${supplierId}`;
+  const notesFieldId = `sd-documents-notes-${supplierId}`;
+  const notesCounterId = `${notesFieldId}-counter`;
+  const notesHintId = `${notesFieldId}-hint`;
+  const notesSectionRef = useRef<HTMLElement>(null);
+  const notesEditButtonRef = useRef<HTMLButtonElement>(null);
+  const notesTextareaRef = useRef<HTMLTextAreaElement>(null);
+  // Marca que a saida da edicao (Salvar/Cancelar) deve devolver o foco ao botao Editar/Adicionar.
+  const restoreNotesFocusRef = useRef(false);
+
+  useEffect(() => {
+    setSavedNotes(documentsNotes);
+  }, [documentsNotes]);
+
+  // Foco: ao abrir a edicao vai para o textarea (cursor no fim); ao sair, volta ao botao
+  // Editar/Adicionar (ou ao bloco, se o botao nao existir para este usuario).
+  useEffect(() => {
+    if (isEditingNotes) {
+      const field = notesTextareaRef.current;
+      if (field) {
+        field.focus();
+        field.setSelectionRange(field.value.length, field.value.length);
+      }
+      return;
+    }
+    if (restoreNotesFocusRef.current) {
+      restoreNotesFocusRef.current = false;
+      (notesEditButtonRef.current ?? notesSectionRef.current)?.focus();
+    }
+  }, [isEditingNotes]);
+
+  // Erro ao gravar: o textarea volta a ficar habilitado e recebe o foco de novo.
+  useEffect(() => {
+    if (notesError && isEditingNotes) notesTextareaRef.current?.focus();
+  }, [notesError, isEditingNotes]);
 
   function invalidate() {
     void qc.invalidateQueries({ queryKey });
@@ -229,6 +279,23 @@ export function SupplierDocumentsSection({ supplierId, supplierName }: SupplierD
     onError: (err) => setFormError(messageOf(err)),
   });
 
+  const saveNotes = useMutation({
+    mutationFn: (value: string | null) => updateSupplierDocumentsNotes(supplierId, value),
+    onSuccess: (response, value) => {
+      const returned =
+        response && typeof response === 'object' && 'documentsNotes' in response
+          ? (response as { documentsNotes: string | null }).documentsNotes
+          : undefined;
+      setSavedNotes(returned !== undefined ? returned : value === null ? null : value.trim());
+      setNotesError(null);
+      restoreNotesFocusRef.current = true;
+      setIsEditingNotes(false);
+      void qc.invalidateQueries({ queryKey: ['suppliers'] });
+    },
+    onError: (err) =>
+      setNotesError(buildActionErrorMessage('Não foi possível salvar as observações', err)),
+  });
+
   const remove = useMutation({
     mutationFn: (id: number) => deleteSupplierDocument(id),
     onSuccess: () => {
@@ -243,6 +310,28 @@ export function SupplierDocumentsSection({ supplierId, supplierName }: SupplierD
     onSuccess: () => setActionError(null),
     onError: (err) => setActionError(buildActionErrorMessage('Não foi possível baixar o documento', err)),
   });
+
+  function startEditNotes() {
+    setNotesDraft(savedNotes ?? '');
+    setNotesError(null);
+    setIsEditingNotes(true);
+  }
+
+  function cancelEditNotes() {
+    restoreNotesFocusRef.current = true;
+    setIsEditingNotes(false);
+    setNotesError(null);
+  }
+
+  function handleSaveNotes() {
+    // Sem mudanca (ignorando espacos nas pontas): sai da edicao sem request.
+    if (notesDraft.trim() === (savedNotes ?? '').trim()) {
+      cancelEditNotes();
+      return;
+    }
+    setNotesError(null);
+    saveNotes.mutate(notesDraft.trim() === '' ? null : notesDraft);
+  }
 
   function openNew() {
     setName('');
@@ -486,6 +575,89 @@ export function SupplierDocumentsSection({ supplierId, supplierName }: SupplierD
           })}
         </div>
       )}
+
+      <section
+        ref={notesSectionRef}
+        tabIndex={-1}
+        className="documentos-observacoes"
+        aria-labelledby={notesTitleId}
+      >
+        <div className="documentos-cabecalho documentos-observacoes__cabecalho">
+          <h4 id={notesTitleId} className="documentos-observacoes__titulo">
+            Observações da documentação
+          </h4>
+          {canManage && !isEditingNotes && (
+            <button
+              ref={notesEditButtonRef}
+              type="button"
+              className="ghost-button"
+              aria-label="Editar observações da documentação"
+              onClick={startEditNotes}
+            >
+              {savedNotes && savedNotes.trim() !== '' ? 'Editar' : 'Adicionar'}
+            </button>
+          )}
+        </div>
+
+        {isEditingNotes ? (
+          <>
+            <label className="field-label" htmlFor={notesFieldId}>
+              Observações da documentação
+            </label>
+            <textarea
+              ref={notesTextareaRef}
+              id={notesFieldId}
+              className="input documentos-observacoes__campo"
+              rows={4}
+              maxLength={DOCUMENTS_NOTES_MAX}
+              value={notesDraft}
+              disabled={saveNotes.isPending}
+              aria-describedby={`${notesCounterId} ${notesHintId}`}
+              onChange={(e) => setNotesDraft(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && !saveNotes.isPending) {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  cancelEditNotes();
+                }
+              }}
+            />
+            <p id={notesCounterId} className="text-sm documentos-dica">
+              {notesDraft.length}/{DOCUMENTS_NOTES_MAX}
+            </p>
+            <p id={notesHintId} className="text-sm documentos-dica">
+              Uso interno: o que já foi pedido, a quem e quando. Não aparece para o fornecedor.
+            </p>
+            {notesError && (
+              <p role="alert" className="text-sm documentos-erro">
+                {notesError}
+              </p>
+            )}
+            <div className="documentos-observacoes__acoes">
+              <button
+                type="button"
+                className="ghost-button"
+                onClick={cancelEditNotes}
+                disabled={saveNotes.isPending}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="primary-button"
+                onClick={handleSaveNotes}
+                disabled={saveNotes.isPending}
+              >
+                {saveNotes.isPending ? 'Salvando…' : 'Salvar'}
+              </button>
+            </div>
+          </>
+        ) : savedNotes && savedNotes.trim() !== '' ? (
+          <p className="documentos-observacoes__texto">{savedNotes}</p>
+        ) : (
+          <p className="documentos-vazio">Nenhuma observação sobre a documentação.</p>
+        )}
+      </section>
 
       {/* Montado só com o formulário aberto: o Modal sempre renderiza <dialog> e o
           Fornecedores.test.tsx localiza os dialogs da página por índice. */}

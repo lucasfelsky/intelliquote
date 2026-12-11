@@ -114,6 +114,7 @@ model Supplier {
   status            SupplierStatus           @default(active)
   country           String?
   notes             String?
+  documentsNotes    String?
   paymentTermsDays  Int                      @default(30)
   createdById       Int?
   acceptedIncoterms Incoterm[]
