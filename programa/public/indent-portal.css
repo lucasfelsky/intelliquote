@@ -93,6 +93,10 @@ button, input, select, textarea { font-family: inherit; }
 .p-banner.amber { background: var(--ix-acc-50); border: 1.5px solid var(--ix-acc-line); color: var(--ix-acc-ink); }
 .p-banner.ok { background: var(--ix-ok-bg); border: 1.5px solid var(--ix-ok-line); color: var(--ix-ok); }
 .p-banner.err { background: var(--ix-err-bg); border: 1.5px solid var(--ix-err-line); color: var(--ix-err); }
+.p-chip { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; font: 600 11px var(--f-mono); vertical-align: middle; }
+.p-chip[hidden] { display: none; }
+.p-chip--changed { background: var(--ix-acc-50); border: 1px solid var(--ix-acc-line); color: var(--ix-acc-ink); }
+.p-chip--new { background: var(--ix-ok-bg); border: 1px solid var(--ix-ok-line); color: var(--ix-ok); }
 .p-warn-ico { flex-shrink: 0; margin-top: 1px; display: inline-flex; }
 .p-alerts { display: flex; flex-direction: column; gap: 12px; }
 .p-alerts:empty { display: none; }

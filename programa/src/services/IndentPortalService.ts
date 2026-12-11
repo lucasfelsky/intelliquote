@@ -18,13 +18,14 @@ import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
 import { HttpError } from '../utils/http';
 import { buildClientTerms, buildIndentExposureProfile, findClientLeak, hasForbiddenBuyerPhrase } from '../utils/indentExposure';
-import { effectiveQuantityKg, formatQuoteRef } from '../utils/indentQuote';
+import { computeRevisionDiff, effectiveQuantityKg, formatQuoteRef, type RevisionChange, type RevisionDiff } from '../utils/indentQuote';
 import { PortalHttpError } from '../utils/portalHttpError';
 import { addDaysToKey, dateKeyToDbDate, dbDateToKey, todayKeyInSaoPaulo } from '../utils/supplierDocumentDates';
 import { hashToken } from '../utils/tokens';
 import type { IndentPortalRespondInput } from '../validators/indentPortal';
 import { AuditLogService } from './AuditLogService';
 import { sanitizeFileName } from './IndentDispatchService';
+import { previousQuoteSelect, toPreviousItems } from './IndentQuoteService';
 import { applyRequestStatusAfterResponse, lockIndentQuote } from './IndentQuoteWorkflowService';
 
 // IQ Indent PR 4a-2: API PUBLICA (sem login) do portal do fornecedor. O token e o unico credencial: formato validado antes do banco,
@@ -88,7 +89,17 @@ export interface IndentPortalView {
   currency: string;
   message: string | null;
   manufacturerRequired: boolean;
-  items: Array<{ quoteItemId: number; name: string; cas: string | null; quantityKg: string }>;
+  // Revisao (R2+): `change` e `previousQuantityKg` so quando a anterior foi achada; `removedItems`/`revisionReason` so em state 'revision'.
+  items: Array<{
+    quoteItemId: number;
+    name: string;
+    cas: string | null;
+    quantityKg: string;
+    change: RevisionChange | null;
+    previousQuantityKg: string | null;
+  }>;
+  removedItems: Array<{ name: string; cas: string | null; quantityKg: string }> | null;
+  revisionReason: string | null;
   previousOffer: null | {
     currency: string;
     productionLeadTimeDays: number | null;
@@ -138,6 +149,7 @@ const viewSelect = {
   productionLeadTimeDays: true,
   paymentTerms: true,
   manufacturer: true,
+  revisionReason: true,
   request: { select: { processNumber: true, status: true, client: { select: { name: true, cnpj: true } } } },
   supplier: { select: { hasPartnership: true, type: true } },
   items: {
@@ -346,10 +358,16 @@ export class IndentPortalService {
       token.message && !profile.hasPartnership && (findClientLeak({ message: token.message }, terms) || hasForbiddenBuyerPhrase(token.message))
         ? null
         : token.message;
+    // Motivo da revisao: mesma checagem de sigilo da mensagem, com a parceria ATUAL (some sem erro se a parceria foi desligada).
+    const reasonRaw = quote.revisionReason && quote.revisionReason.trim() !== '' ? quote.revisionReason : null;
     const answered = stored !== null || quote.respondedAt !== null;
     const state: IndentPortalView['state'] = answered ? 'sent' : quote.revision > 1 ? 'revision' : 'open';
+    const reasonLeaks =
+      reasonRaw !== null && !profile.hasPartnership && (findClientLeak({ revisionReason: reasonRaw }, terms) || hasForbiddenBuyerPhrase(reasonRaw));
+    const revisionReason = state === 'revision' && !reasonLeaks ? reasonRaw : null;
 
     let previousOffer: IndentPortalView['previousOffer'] = null;
+    let diff: RevisionDiff | null = null;
 
     if (state === 'revision') {
       const previous = await prisma.indentQuote.findFirst({
@@ -360,25 +378,21 @@ export class IndentPortalService {
           paymentTerms: true,
           validUntil: true,
           manufacturer: true,
-          items: {
-            select: {
-              requestItemId: true,
-              quantityKg: true,
-              packaging: true,
-              fobPricePerKg: true,
-              cfrPricePerKg: true,
-              requestItem: { select: { quantityKg: true } },
-            },
-          },
+          items: previousQuoteSelect.items,
         },
       });
 
       if (previous) {
         const byRequestItem = new Map(previous.items.map((item) => [item.requestItemId, item]));
+        diff = computeRevisionDiff(
+          quote.items.map((item) => ({ requestItemId: item.requestItemId, qty: effectiveQuantityKg(item) })),
+          toPreviousItems(previous),
+        );
+        const revisionDiff = diff;
         // Pre-preenche so o item MANTIDO (mesmo item e mesma quantidade efetiva): alterado e novo vem vazios p/ o fornecedor reconfirmar.
         const matched = quote.items.flatMap((item) => {
           const old = byRequestItem.get(item.requestItemId);
-          const kept = old !== undefined && effectiveQuantityKg(old).equals(effectiveQuantityKg(item));
+          const kept = revisionDiff.byRequestItem.get(item.requestItemId)?.change === 'kept';
           return old && kept ? [{ id: item.id, packaging: old.packaging, fobPricePerKg: old.fobPricePerKg, cfrPricePerKg: old.cfrPricePerKg }] : [];
         });
 
@@ -437,12 +451,23 @@ export class IndentPortalService {
       currency: quote.currency,
       message,
       manufacturerRequired: quote.supplier.type === 'TRADING',
-      items: quote.items.map((item) => ({
-        quoteItemId: item.id,
-        name: item.requestItem.product?.name ?? item.requestItem.description,
-        cas: item.requestItem.product?.cas ?? null,
-        quantityKg: fixed(effectiveQuantityKg(item), 3),
-      })),
+      items: quote.items.map((item) => {
+        const entry = diff?.byRequestItem.get(item.requestItemId) ?? null;
+
+        return {
+          quoteItemId: item.id,
+          name: item.requestItem.product?.name ?? item.requestItem.description,
+          cas: item.requestItem.product?.cas ?? null,
+          quantityKg: fixed(effectiveQuantityKg(item), 3),
+          change: entry?.change ?? null,
+          previousQuantityKg: entry?.change === 'changed' ? fixedOrNull(entry.previousQty, 3) : null,
+        };
+      }),
+      removedItems:
+        state === 'revision'
+          ? (diff?.removed ?? []).map(({ name, cas, qty }) => ({ name, cas, quantityKg: fixed(qty, 3) }))
+          : null,
+      revisionReason,
       previousOffer,
       response,
       attachments,
@@ -462,6 +487,7 @@ export class IndentPortalService {
         processRef: view.processRef,
         destination: view.destination,
         message: view.message,
+        revisionReason: view.revisionReason,
         'previousOffer.manufacturer': view.previousOffer?.manufacturer ?? null,
         'previousOffer.paymentTerms': view.previousOffer?.paymentTerms ?? null,
         'response.paymentTerms': view.response?.paymentTerms ?? null,
@@ -470,6 +496,10 @@ export class IndentPortalService {
       view.items.forEach((item, index) => {
         fields[`items[${index}].name`] = item.name;
         fields[`items[${index}].cas`] = item.cas;
+      });
+      view.removedItems?.forEach((item, index) => {
+        fields[`removedItems[${index}].name`] = item.name;
+        fields[`removedItems[${index}].cas`] = item.cas;
       });
 
       const leak = findClientLeak(fields, terms);

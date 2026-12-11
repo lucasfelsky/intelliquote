@@ -34,6 +34,10 @@ export function rotuloCampoSentinela(chave: string): string {
   if (chave === 'firstItemName') return 'nome do item 1';
   if (chave === 'destinationPort') return 'porto de destino';
   if (chave === 'message') return 'mensagem';
+  if (chave === 'revisionReason') return 'motivo da revisão';
+
+  const removido = /^removedItems\[(\d+)\]\.(name|cas)$/.exec(chave);
+  if (removido) return `${removido[2] === 'cas' ? 'CAS' : 'nome'} do item removido ${Number(removido[1]) + 1}`;
 
   const item = /^items\[(\d+)\]\.(name|cas)$/.exec(chave);
   if (item) return `${item[2] === 'cas' ? 'CAS' : 'nome'} do item ${Number(item[1]) + 1}`;

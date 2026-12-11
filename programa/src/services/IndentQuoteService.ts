@@ -7,8 +7,10 @@ import {
   computeRevisionDiff,
   effectiveQuantityKg,
   formatQuoteRef,
+  type RevisionDiff,
   type RevisionPreviousItem,
 } from '../utils/indentQuote';
+import type { IndentRevisionMailChange } from '../mailer/renderIndentQuoteRequest';
 import { dbDateToKey } from '../utils/supplierDocumentDates';
 import type { IndentQuoteListQuery } from '../validators/indentQuote';
 
@@ -155,7 +157,7 @@ export function serializeListRow(row: ListRow) {
   };
 }
 
-function toPreviousItems(previous: PreviousQuote): RevisionPreviousItem[] {
+export function toPreviousItems(previous: Pick<PreviousQuote, 'items'>): RevisionPreviousItem[] {
   return previous.items.map((item) => ({
     requestItemId: item.requestItemId,
     qty: effectiveQuantityKg(item),
@@ -167,6 +169,49 @@ function toPreviousItems(previous: PreviousQuote): RevisionPreviousItem[] {
   }));
 }
 
+/** Diff R(n) x R(n-1) so existe em revisao (R2+) com a anterior encontrada; R1 e sem anterior: null. */
+export function revisionDiffOf(row: QuoteDetailRow, previous: PreviousQuote | null): RevisionDiff | null {
+  return row.revision > 1 && previous
+    ? computeRevisionDiff(
+        row.items.map((item) => ({ requestItemId: item.requestItemId, qty: effectiveQuantityKg(item) })),
+        toPreviousItems(previous),
+      )
+    : null;
+}
+
+/**
+ * Mudancas da revisao para o e-mail ao fornecedor: alterados e novos na ordem de posicao dos itens atuais, depois os
+ * removidos na ordem da anterior. Itens mantidos nao entram. `[]` quando nao ha diff.
+ */
+export function revisionMailChanges(row: QuoteDetailRow, previous: PreviousQuote | null): IndentRevisionMailChange[] {
+  const diff = revisionDiffOf(row, previous);
+
+  if (!diff) {
+    return [];
+  }
+
+  const changes: IndentRevisionMailChange[] = [];
+
+  for (const item of row.items) {
+    const entry = diff.byRequestItem.get(item.requestItemId);
+    const name = item.requestItem.product?.name ?? item.requestItem.description;
+    const cas = item.requestItem.product?.cas ?? null;
+    const quantityKg = fixed(effectiveQuantityKg(item), 3);
+
+    if (entry?.change === 'changed' && entry.previousQty) {
+      changes.push({ kind: 'updated', name, cas, previousQuantityKg: fixed(entry.previousQty, 3), quantityKg });
+    } else if (entry?.change === 'new') {
+      changes.push({ kind: 'added', name, cas, quantityKg });
+    }
+  }
+
+  for (const item of diff.removed) {
+    changes.push({ kind: 'removed', name: item.name, cas: item.cas, quantityKg: fixed(item.qty, 3) });
+  }
+
+  return changes;
+}
+
 export function serializeDetail(
   row: QuoteDetailRow,
   accepted: AcceptedQuote | null,
@@ -176,13 +221,7 @@ export function serializeDetail(
   const otherAccepted = accepted && accepted.id !== row.id ? accepted : null;
   const activeTokens = row._count?.portalTokens ?? 0;
   // Diff so existe em revisao (R2+) com a anterior encontrada; R1 e sem anterior: change/revisionDiff null.
-  const diff =
-    row.revision > 1 && previous
-      ? computeRevisionDiff(
-          row.items.map((item) => ({ requestItemId: item.requestItemId, qty: effectiveQuantityKg(item) })),
-          toPreviousItems(previous),
-        )
-      : null;
+  const diff = revisionDiffOf(row, previous);
 
   return {
     ...serializeBase(row),
@@ -277,22 +316,30 @@ export async function loadQuoteWithAccepted(db: QuoteDb, id: number) {
     select: acceptedSelect,
   });
 
-  // So revisao (R2+) precisa da anterior (diff do detalhe); a R1 nao faz a consulta extra.
-  const previous =
-    row.revision > 1
-      ? await db.indentQuote.findUnique({
-          where: {
-            requestId_supplierId_revision: {
-              requestId: row.requestId,
-              supplierId: row.supplierId,
-              revision: row.revision - 1,
-            },
-          },
-          select: previousQuoteSelect,
-        })
-      : null;
+  const previous = await loadPreviousQuote(db, row);
 
   return { row, accepted, previous };
+}
+
+/** A revisao anterior do mesmo fornecedor e solicitacao. So revisao (R2+) precisa dela; a R1 nao faz a consulta. */
+export async function loadPreviousQuote(
+  db: QuoteDb,
+  row: { revision: number; requestId: number; supplierId: number },
+): Promise<PreviousQuote | null> {
+  if (row.revision <= 1) {
+    return null;
+  }
+
+  return db.indentQuote.findUnique({
+    where: {
+      requestId_supplierId_revision: {
+        requestId: row.requestId,
+        supplierId: row.supplierId,
+        revision: row.revision - 1,
+      },
+    },
+    select: previousQuoteSelect,
+  });
 }
 
 /** Detalhe no formato unico da API (getById e resposta de toda acao). Usa o cliente recebido: dentro da trava, o `tx`. */

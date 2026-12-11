@@ -30,7 +30,10 @@ import {
   envioSupplier,
   expectNothingSent,
   mailerMock,
+  mockQuoteWithPrevious,
   persistedJson,
+  previousItemRow,
+  previousQuoteRow,
   rawTokensFromMails,
   resetEnvioMocks,
   sendBody,
@@ -1030,5 +1033,85 @@ describe('parser do /send (limite de 14 MB depois do login)', () => {
 
     expect(res.status).toBe(400);
     expect(res.body.message).toBe('Campo não permitido.');
+  });
+});
+
+describe('revisao (R2+): bloco "What changed" no e-mail', () => {
+  const REASON = 'Volume updated by SQ';
+  const r2Items = () => [quoteItemRow(201, 21, { quantityKg: '8000.000' }), quoteItemRow(202, 22)];
+  const anterior = () =>
+    previousQuoteRow([previousItemRow(21, 'Zinco', '5000.000'), previousItemRow(23, 'Sodium sulfate', '12000.000')]);
+
+  it('send de R2 com anterior diferente: HTML e texto levam as 3 linhas e o motivo; o motivo fica fora de templateVars e audit', async () => {
+    const cookie = await loginAs('comprador');
+    mockQuoteWithPrevious(draftQuote({ revision: 2, baseQuoteId: 99, revisionReason: REASON, items: r2Items() }), anterior());
+
+    const res = await call('post', '/quotes/100/send', cookie, sendBody());
+
+    expect(res.status).toBe(200);
+    const mail = sentMails()[0];
+    for (const out of [String(mail.html), String(mail.text)]) {
+      expect(out).toContain('What changed:');
+      expect(out).toContain('Quantity updated: Zinco, 5,000 kg to 8,000 kg');
+      expect(out).toContain('New item: Ácido cítrico, 25,000 kg');
+      expect(out).toContain('No longer requested: Sodium sulfate, 12,000 kg');
+      expect(out).toContain(`Note from SQ: ${REASON}`);
+    }
+    expect(String(mail.html)).toContain('please enter prices for the items marked as updated or new');
+    // a anterior foi lida no tx, com a chave da revisao imediatamente anterior
+    expect(tx.indentQuote.findUnique.mock.calls.map((c) => c[0].where.requestId_supplierId_revision)).toContainEqual({
+      requestId: 11,
+      supplierId: 5,
+      revision: 1,
+    });
+    expect(JSON.stringify(mail.templateVars)).not.toContain(REASON);
+    expect(persistedJson()).not.toContain(REASON);
+  });
+
+  it('send de R2 sem mudanca de item e sem motivo: e-mail sem bloco e com a introducao atual', async () => {
+    const cookie = await loginAs('comprador');
+    mockQuoteWithPrevious(
+      draftQuote({ revision: 2, baseQuoteId: 99 }),
+      previousQuoteRow([previousItemRow(21, 'Zinco', null), previousItemRow(22, 'Ácido cítrico', null)]),
+    );
+
+    const res = await call('post', '/quotes/100/send', cookie, sendBody());
+
+    expect(res.status).toBe(200);
+    expect(String(sentMails()[0].html)).not.toContain('What changed');
+    expect(String(sentMails()[0].html)).toContain('Your previous offer is already filled in on the form');
+  });
+
+  it('R1 nao consulta a anterior nem leva bloco (mesmo com motivo gravado)', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentQuote.findUnique.mockResolvedValue(draftQuote({ revisionReason: REASON }));
+
+    const res = await call('post', '/quotes/100/send', cookie, sendBody());
+
+    expect(res.status).toBe(200);
+    expect(String(sentMails()[0].html)).not.toContain('What changed');
+    expect(tx.indentQuote.findUnique.mock.calls.every((c) => !c[0].where.requestId_supplierId_revision)).toBe(true);
+  });
+
+  it('resend de R2 ENVIADA: mesmo bloco, recalculado na trava', async () => {
+    const cookie = await loginAs('comprador');
+    mockQuoteWithPrevious(
+      sentWithTokens({ revision: 2, baseQuoteId: 99, revisionReason: REASON, items: r2Items() }),
+      anterior(),
+    );
+    tx.indentPortalToken.findMany.mockResolvedValue([activeToken(11, 'wei@acme.test')]);
+
+    const res = await call('post', '/quotes/100/resend', cookie, {});
+
+    expect(res.status).toBe(200);
+    const mail = sentMails()[0];
+    for (const out of [String(mail.html), String(mail.text)]) {
+      expect(out).toContain('Quantity updated: Zinco, 5,000 kg to 8,000 kg');
+      expect(out).toContain('New item: Ácido cítrico, 25,000 kg');
+      expect(out).toContain('No longer requested: Sodium sulfate, 12,000 kg');
+      expect(out).toContain(`Note from SQ: ${REASON}`);
+    }
+    expect(JSON.stringify(mail.templateVars)).not.toContain(REASON);
+    expect(persistedJson()).not.toContain(REASON);
   });
 });

@@ -6,6 +6,7 @@ import {
   buildIndentSubject,
   renderIndentQuoteRequest,
   type IndentQuoteRequestVars,
+  type IndentRevisionMailChange,
 } from '../src/mailer/renderIndentQuoteRequest';
 
 const FORBIDDEN = /\b(buyer|purchaser|on behalf of|our customer)\b/i;
@@ -452,5 +453,140 @@ describe('renderIndentQuoteRequest: remake do e-mail (Proposta B)', () => {
       expect(html).not.toMatch(FORBIDDEN);
       expect(text).not.toMatch(FORBIDDEN);
     }
+  });
+});
+
+describe('renderIndentQuoteRequest - bloco "What changed" (revisao R2+)', () => {
+  const tres: IndentRevisionMailChange[] = [
+    { kind: 'updated', name: 'Zinc oxide', cas: '1314-13-2', previousQuantityKg: '5000.000', quantityKg: '8000.000' },
+    { kind: 'added', name: 'Boric acid', cas: '10043-35-3', quantityKg: '2500.000' },
+    { kind: 'removed', name: 'Sodium sulfate', cas: null, quantityKg: '12000.000' },
+  ];
+
+  it('3 tipos de mudanca + motivo: linhas literais, entre a introducao e o botao, e intro nova', () => {
+    const { html, text } = renderIndentQuoteRequest(
+      vars({ revision: 2, revisionChanges: tres, revisionReason: 'Volume updated by SQ' }),
+    );
+
+    for (const out of [html, text]) {
+      expect(out).toContain('What changed:');
+      expect(out).toContain('Quantity updated: Zinc oxide, 5,000 kg to 8,000 kg');
+      expect(out).toContain('New item: Boric acid, 2,500 kg');
+      expect(out).toContain('No longer requested: Sodium sulfate, 12,000 kg');
+      expect(out).toContain('Note from SQ: Volume updated by SQ');
+    }
+    expect(html.indexOf('Thank you for your offer')).toBeLessThan(html.indexOf('What changed:'));
+    expect(html.indexOf('What changed:')).toBeLessThan(html.indexOf('Open quotation form'));
+    expect(html).toContain('class="warnbox"');
+    expect(html).toContain(
+      'Prices for items that did not change are already filled in on the form; please enter prices for the items marked as updated or new.',
+    );
+    expect(html).not.toContain('{{');
+    expect(text.indexOf('What changed:')).toBeLessThan(text.indexOf('Open quotation form:'));
+    expect(text).toContain('- Quantity updated: Zinc oxide, 5,000 kg to 8,000 kg');
+    expect(text).not.toMatch(/<[a-z!/]/i);
+    expect(html).not.toMatch(FORBIDDEN);
+    expect(text).not.toMatch(FORBIDDEN);
+  });
+
+  it('sem mudancas e sem motivo (ou campos ausentes): sem bloco e com a introducao atual', () => {
+    const atual = renderIndentQuoteRequest(vars({ revision: 2 }));
+
+    for (const out of [
+      atual,
+      renderIndentQuoteRequest(vars({ revision: 2, revisionChanges: [], revisionReason: null })),
+      renderIndentQuoteRequest(vars({ revision: 2, revisionChanges: [], revisionReason: '  \n ' })),
+    ]) {
+      expect(out.html).not.toContain('What changed');
+      expect(out.text).not.toContain('What changed');
+      expect(out.html).not.toContain('warnbox"');
+      expect(out.html).toContain('Your previous offer is already filled in on the form: change only what is different.');
+      expect(out.html).toBe(atual.html);
+      expect(out.text).toBe(atual.text);
+    }
+  });
+
+  it('so motivo: bloco com titulo e nota, introducao atual', () => {
+    const { html, text } = renderIndentQuoteRequest(vars({ revision: 2, revisionReason: 'Volume updated by SQ' }));
+
+    expect(html).toContain('What changed:');
+    expect(html).toContain('Note from SQ: Volume updated by SQ');
+    expect(html).not.toContain('Quantity updated');
+    expect(html).toContain('Your previous offer is already filled in on the form: change only what is different.');
+    expect(text).toContain('What changed:\nNote from SQ: Volume updated by SQ\n');
+  });
+
+  it('so removido: "No longer requested" e introducao atual', () => {
+    const { html } = renderIndentQuoteRequest(vars({ revision: 2, revisionChanges: [tres[2]] }));
+
+    expect(html).toContain('No longer requested: Sodium sulfate, 12,000 kg');
+    expect(html).not.toContain('Note from SQ');
+    expect(html).toContain('Your previous offer is already filled in on the form: change only what is different.');
+    expect(html).not.toContain('please enter prices for the items marked');
+  });
+
+  it('R1 com revisionChanges preenchido (defesa): sem bloco e com a introducao de R1', () => {
+    const { html, text } = renderIndentQuoteRequest(vars({ revisionChanges: tres, revisionReason: 'Volume updated by SQ' }));
+
+    expect(html).not.toContain('What changed');
+    expect(text).not.toContain('What changed');
+    expect(html).toContain('SQ Química requests your best offer');
+  });
+
+  it('nome e motivo hostis saem escapados e em uma linha', () => {
+    const { html, text } = renderIndentQuoteRequest(
+      vars({
+        revision: 2,
+        revisionChanges: [{ kind: 'added', name: '<script>alert(1)</script>\r\nBcc: x', cas: null, quantityKg: '1.000' }],
+        revisionReason: '<img src=x onerror=alert(2)>\nsecond line',
+      }),
+    );
+
+    expect(html).not.toContain('<script');
+    expect(html).not.toContain('<img src=x');
+    expect(html).toContain('New item: &lt;script&gt;alert(1)&lt;/script&gt; Bcc: x, 1 kg');
+    expect(html).toContain('Note from SQ: &lt;img src=x onerror=alert(2)&gt; second line');
+    expect(text).toContain('Note from SQ: <img src=x onerror=alert(2)> second line');
+  });
+
+  it('limite de 15 linhas: 50 alterados + 50 removidos viram 15 + linha de excedente (HTML e texto)', () => {
+    const muitos: IndentRevisionMailChange[] = [
+      ...Array.from({ length: 50 }, (_, i): IndentRevisionMailChange => ({
+        kind: 'updated',
+        name: `Item ${i + 1}`,
+        cas: null,
+        previousQuantityKg: '1.000',
+        quantityKg: '2.000',
+      })),
+      ...Array.from({ length: 50 }, (_, i): IndentRevisionMailChange => ({ kind: 'removed', name: `Gone ${i + 1}`, cas: null, quantityKg: '3.000' })),
+    ];
+    const { html, text } = renderIndentQuoteRequest(vars({ revision: 2, revisionChanges: muitos }));
+
+    for (const out of [html, text]) {
+      expect(out).toContain('Quantity updated: Item 15, 1 kg to 2 kg');
+      expect(out).not.toContain('Item 16,');
+      expect(out).not.toContain('Gone 1,');
+      expect(out).toContain('…and 85 more changes. See the quotation form for the full list.');
+    }
+    expect(text.split('\n').filter((line) => line.startsWith('- ')).length).toBeGreaterThanOrEqual(16);
+  });
+
+  it('assunto, titulo (h1) e preheader iguais com e sem o bloco', () => {
+    const sem = renderIndentQuoteRequest(vars({ revision: 2, subject: 'R2 - 275/26 || NEW INQUIRY | SQ QUÍMICA x customer' }));
+    const com = renderIndentQuoteRequest(
+      vars({
+        revision: 2,
+        subject: 'R2 - 275/26 || NEW INQUIRY | SQ QUÍMICA x customer',
+        revisionChanges: tres,
+        revisionReason: 'Volume updated by SQ',
+      }),
+    );
+    const h1 = (html: string) => html.match(/<h1[^>]*>[\s\S]*?<\/h1>/)?.[0];
+    const pre = (html: string) => html.match(/mso-hide:all;[^>]*>([^<]*)</)?.[1];
+
+    expect(com.subject).toBe(sem.subject);
+    expect(h1(com.html)).toBe(h1(sem.html));
+    expect(pre(com.html)).toBe(pre(sem.html));
+    expect(pre(com.html)).toContain('Price update requested');
   });
 });

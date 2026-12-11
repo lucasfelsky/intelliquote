@@ -12,6 +12,8 @@ import {
   linhaNova,
   linhasAtivas,
   mudarMotivo,
+  removidaComMesmoNome,
+  restaurarNoLugar,
   situacaoDaLinha,
   textoResumo,
   type ErrosRevisao,
@@ -94,6 +96,7 @@ export default function IndentCotacaoRevisaoItens({ quote, rascunho, onChange, e
                   onNome={(nome) => onChange(atualizarLinha(rascunho, linha.chave, { nome }))}
                   onQtd={(qtd) => onChange(atualizarLinha(rascunho, linha.chave, { qtd }))}
                   onAlternar={() => onChange(alternarRemocao(rascunho, linha.chave))}
+                  sugestao={sugestaoDeRestaurar(rascunho, linha.chave, onChange)}
                 />
               ))}
             </tbody>
@@ -127,14 +130,17 @@ export default function IndentCotacaoRevisaoItens({ quote, rascunho, onChange, e
           id={`${base}-motivo`}
           className="input"
           maxLength={MAX_MOTIVO}
-          placeholder="Ex.: cliente reduziu o volume"
+          placeholder="E.g.: volume reduced to 8,000 kg"
           value={rascunho.motivo}
           readOnly={pendente}
           aria-invalid={erros.motivo ? true : undefined}
-          aria-describedby={erros.motivo ? `${base}-motivo-erro` : undefined}
+          aria-describedby={erros.motivo ? `${base}-motivo-dica ${base}-motivo-erro` : `${base}-motivo-dica`}
           onChange={(event) => onChange(mudarMotivo(rascunho, event.target.value))}
           onKeyDown={semEnviar}
         />
+        <p className="field-hint" id={`${base}-motivo-dica`}>
+          Vai para o fornecedor no e-mail e no portal. Escreva em inglês e sem citar o cliente.
+        </p>
         {erros.motivo && (
           <p id={`${base}-motivo-erro`} className="field-error" role="alert">
             {erros.motivo}
@@ -143,6 +149,12 @@ export default function IndentCotacaoRevisaoItens({ quote, rascunho, onChange, e
       </div>
     </section>
   );
+}
+
+// Linha nova com o nome de um item retirado desta revisao: oferece restaurar o original em vez de duplicar.
+function sugestaoDeRestaurar(rascunho: RascunhoRevisao, chave: string, onChange: (rascunho: RascunhoRevisao) => void) {
+  const removida = removidaComMesmoNome(rascunho, chave);
+  return removida ? { nome: removida.nome, onRestaurar: () => onChange(restaurarNoLugar(rascunho, chave, removida.chave)) } : undefined;
 }
 
 interface LinhaProps {
@@ -154,9 +166,10 @@ interface LinhaProps {
   onNome: (nome: string) => void;
   onQtd: (qtd: string) => void;
   onAlternar: () => void;
+  sugestao?: { nome: string; onRestaurar: () => void };
 }
 
-function LinhaItem({ idBase, linha, erro, listaId, pendente, onNome, onQtd, onAlternar }: LinhaProps) {
+function LinhaItem({ idBase, linha, erro, listaId, pendente, onNome, onQtd, onAlternar, sugestao }: LinhaProps) {
   const situacao = situacaoDaLinha(linha);
   const chip = CHIP[situacao];
   const erroNome = erro?.campo === 'nome' ? erro.mensagem : null;
@@ -187,6 +200,14 @@ function LinhaItem({ idBase, linha, erro, listaId, pendente, onNome, onQtd, onAl
             {erroNome && (
               <p id={`${idBase}-nome-erro`} className="field-error" role="alert">
                 {erroNome}
+              </p>
+            )}
+            {sugestao && (
+              <p className="field-hint">
+                &quot;{sugestao.nome}&quot; foi removido desta revisão.{' '}
+                <button type="button" className="ghost-button" disabled={pendente} onClick={sugestao.onRestaurar}>
+                  Restaurar
+                </button>
               </p>
             )}
           </>

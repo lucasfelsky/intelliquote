@@ -22,6 +22,7 @@ import {
   buildIndentSubject,
   renderIndentQuoteRequest,
   type IndentMailKindName,
+  type IndentRevisionMailChange,
 } from '../mailer/renderIndentQuoteRequest';
 import { mergeCc } from '../utils/contactRecipients';
 import { HttpError } from '../utils/http';
@@ -38,8 +39,10 @@ import { AuditLogService } from './AuditLogService';
 import { CompanyProfileService, readDispatchCc } from './CompanyProfileService';
 import {
   WRITE_ROLES,
+  loadPreviousQuote,
   loadQuoteDetail,
   loadQuoteWithAccepted,
+  revisionMailChanges,
   serializeDetail,
   type QuoteDetailRow,
 } from './IndentQuoteService';
@@ -59,6 +62,8 @@ const ERROR_MAX = 500;
 const PORT_LEAK_MESSAGE = 'O porto de destino identifica o cliente. Informe só o porto.';
 const MESSAGE_LEAK_MESSAGE =
   'A mensagem cita o cliente ou diz que a SQ é a compradora. Remova antes de enviar: este fornecedor não tem parceria firmada.';
+const REASON_LEAK_MESSAGE =
+  'O motivo da revisão cita o cliente ou diz que a SQ é a compradora. Ajuste o motivo nos itens da revisão antes de enviar: este fornecedor não tem parceria firmada.';
 const NO_PARTNERSHIP_CLIENT_MESSAGE = 'Este fornecedor não tem parceria firmada: o nome do cliente não pode ser exibido.';
 const ATTACHMENT_CONFIRM_MESSAGE = 'Confirme que conferiu que o arquivo não cita o cliente.';
 const NOT_PDF_MESSAGE = 'Envie só arquivos PDF.';
@@ -108,6 +113,8 @@ interface Prepared {
     endCustomer: string | null;
     supplierName: string;
     items: Array<{ name: string; cas: string | null; quantityKg: string }>;
+    revisionChanges: IndentRevisionMailChange[];
+    revisionReason: string | null;
   };
   oldTokenIds: number[]; // reenvio: tokens ativos antes do reenvio, com o e-mail de cada um
   oldTokenEmails: Map<number, string>;
@@ -121,6 +128,16 @@ function trimError(text: string): string {
 
 function itemName(item: QuoteDetailRow['items'][number]): string {
   return item.requestItem.product?.name ?? item.requestItem.description;
+}
+
+// R2+: bloco "What changed" do e-mail (diff contra a anterior, lida no `tx` dentro da trava) e o motivo da revisao. R1: nada.
+async function revisionMailParts(tx: Prisma.TransactionClient, quote: QuoteDetailRow) {
+  const previous = await loadPreviousQuote(tx, quote);
+
+  return {
+    revisionChanges: revisionMailChanges(quote, previous),
+    revisionReason: quote.revision > 1 ? (quote.revisionReason ?? null) : null,
+  };
 }
 
 export function sanitizeFileName(raw: string): string {
@@ -173,6 +190,8 @@ interface ContentCheck {
   items: Array<{ name: string; cas: string | null }>;
   destinationPort: string;
   message: string | null;
+  revisionReason: string | null;
+  removedItems: Array<{ name: string; cas: string | null }>;
   showClientName: boolean;
   attachmentNames: string[];
   attachmentsConfirmed: boolean;
@@ -197,6 +216,12 @@ function checkContent(check: ContentCheck): void {
   if (check.message && (findClientLeak({ message: check.message }, terms) || hasForbiddenBuyerPhrase(check.message))) {
     throw reject(MESSAGE_LEAK_MESSAGE, 'message');
   }
+  if (
+    check.revisionReason &&
+    (findClientLeak({ revisionReason: check.revisionReason }, terms) || hasForbiddenBuyerPhrase(check.revisionReason))
+  ) {
+    throw reject(REASON_LEAK_MESSAGE, 'revisionReason');
+  }
   if (check.mode === 'send' && check.attachmentNames.length > 0 && !check.attachmentsConfirmed) {
     throw reject(ATTACHMENT_CONFIRM_MESSAGE, 'attachmentsConfirmed');
   }
@@ -207,7 +232,12 @@ function checkContent(check: ContentCheck): void {
     firstItemName: check.items[0]?.name ?? null,
     destinationPort: check.destinationPort,
     message: check.message,
+    revisionReason: check.revisionReason,
   };
+  check.removedItems.forEach((item, index) => {
+    fields[`removedItems[${index}].name`] = item.name;
+    fields[`removedItems[${index}].cas`] = item.cas;
+  });
   check.items.forEach((item, index) => {
     fields[`items[${index}].name`] = item.name;
     fields[`items[${index}].cas`] = item.cas;
@@ -508,6 +538,7 @@ export class IndentDispatchService {
       const { supplier, client } = await loadSupplierAndClient(tx, quote);
 
       const items = mailItems(quote);
+      const revision = await revisionMailParts(tx, quote);
       const kind: IndentMailKindName = quote.revision > 1 ? 'REVISION' : 'REQUEST';
       const profile = buildIndentExposureProfile(supplier, input.showClientName);
       const subject = buildIndentSubject(processNumber, quote.revision, profile.showClient ? client.name : null);
@@ -522,6 +553,8 @@ export class IndentDispatchService {
         items,
         destinationPort: input.destinationPort,
         message: input.message,
+        revisionReason: revision.revisionReason,
+        removedItems: revision.revisionChanges.filter((change) => change.kind === 'removed'),
         showClientName: input.showClientName,
         attachmentNames,
         attachmentsConfirmed: input.attachmentsConfirmed === true,
@@ -623,6 +656,7 @@ export class IndentDispatchService {
           endCustomer: profile.showClient ? client.name : null,
           supplierName: supplier.name,
           items,
+          ...revision,
         },
       };
     }, TX_OPTIONS);
@@ -705,6 +739,7 @@ export class IndentDispatchService {
       const latest = active[0];
       const recipients = Array.from(new Set(active.map((token) => token.recipientEmail)));
       const items = mailItems(quote);
+      const revision = await revisionMailParts(tx, quote);
       // Perfil recalculado com a parceria ATUAL: parceria desligada depois do envio some com o nome do cliente.
       const profile = buildIndentExposureProfile(supplier, latest.showClientName);
       const subject = buildIndentSubject(processNumber, quote.revision, profile.showClient ? client.name : null);
@@ -718,6 +753,8 @@ export class IndentDispatchService {
         items,
         destinationPort: latest.destinationPort,
         message: latest.message,
+        revisionReason: revision.revisionReason,
+        removedItems: revision.revisionChanges.filter((change) => change.kind === 'removed'),
         showClientName: false,
         attachmentNames: [],
         attachmentsConfirmed: false,
@@ -766,6 +803,7 @@ export class IndentDispatchService {
           endCustomer: profile.showClient ? client.name : null,
           supplierName: supplier.name,
           items,
+          ...revision,
         },
       };
     }, TX_OPTIONS);

@@ -15,11 +15,14 @@ import {
   envioSupplier,
   expectNothingSent,
   mailerMock,
+  mockQuoteWithPrevious,
   outroCliente,
   portal,
   portalItem,
   portalQuote,
   portalTokenRow,
+  previousItemRow,
+  previousQuoteRow,
   RAW_TOKEN,
   resetEnvioMocks,
   resetPortalMocks,
@@ -346,5 +349,170 @@ describe('sigilo do cliente no portal publico', () => {
     prismaMock.indentPortalToken.findUnique.mockResolvedValue(portalTokenRow({ showClientName: false }));
     const hidden = await portal('get', `/${RAW_TOKEN}`);
     expect(hidden.body.endCustomer).toBeNull();
+  });
+});
+
+// ---- Revisao (R2+): o motivo e os itens removidos seguem a mesma regra de sigilo da mensagem ----
+describe('sigilo do motivo da revisao e dos itens removidos (envio)', () => {
+  const literal =
+    'O motivo da revisão cita o cliente ou diz que a SQ é a compradora. Ajuste o motivo nos itens da revisão antes de enviar: este fornecedor não tem parceria firmada.';
+  const quote = (revisionReason: string | null, extra: Record<string, unknown> = {}) =>
+    draftQuote({ revision: 2, baseQuoteId: 99, revisionReason, ...extra });
+
+  it('send sem parceria: motivo com o cliente ou frase proibida -> 400 com path revisionReason e nada enviado', async () => {
+    const cookie = await loginAs('comprador');
+
+    for (const reason of ['Volume cut for Industria Quimica Vale do Itajai Ltda', 'We are the buyer of this lot', 'Somos a compradora']) {
+      tx.indentQuote.findUnique.mockResolvedValue(quote(reason));
+      const res = await call('post', '/quotes/100/send', cookie, sendBody());
+
+      expect(res.status, reason).toBe(400);
+      expect(res.body.message).toBe(literal);
+      expect(res.body.path).toBe('revisionReason');
+    }
+    expectNothingSent();
+  });
+
+  it('send com parceria: o mesmo motivo passa e vai no e-mail', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentSupplier.findUnique.mockResolvedValue(envioSupplier({ hasPartnership: true }));
+    tx.indentQuote.findUnique.mockResolvedValue(quote('Volume cut for Industria Quimica Vale do Itajai Ltda'));
+
+    const res = await call('post', '/quotes/100/send', cookie, sendBody());
+
+    expect(res.status).toBe(200);
+    expect(String(sentMails()[0].html)).toContain('Note from SQ: Volume cut for Industria Quimica Vale do Itajai Ltda');
+  });
+
+  it('resend sem parceria: motivo que cita o cliente -> 422 e nada enviado', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentQuote.findUnique.mockResolvedValue(
+      sentWithTokens({ revision: 2, baseQuoteId: 99, revisionReason: 'We are the buyer of this lot' }),
+    );
+    tx.indentPortalToken.findMany.mockResolvedValue([activeToken(11, 'wei@acme.test')]);
+
+    const res = await call('post', '/quotes/100/resend', cookie, {});
+
+    expect(res.status).toBe(422);
+    expect(res.body.message).toBe(literal);
+    expect(mailerMock.sendAndLog).not.toHaveBeenCalled();
+    expect(tx.indentPortalToken.create).not.toHaveBeenCalled();
+  });
+
+  it('sentinela: item REMOVIDO com o nome do cliente -> 422 com a chave removedItems[0].name, sem o valor no corpo e no log', async () => {
+    const cookie = await loginAs('comprador');
+    mockQuoteWithPrevious(
+      quote(null),
+      previousQuoteRow([
+        previousItemRow(21, 'Zinco', null),
+        previousItemRow(22, 'Ácido cítrico', null),
+        previousItemRow(23, 'Acido citrico (Industria Quimica Vale do Itajai)', '1000.000'),
+      ]),
+    );
+    const warned: string[] = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => void warned.push(args.map(String).join(' ')));
+
+    const res = await call('post', '/quotes/100/send', cookie, sendBody());
+    spy.mockRestore();
+
+    expect(res.status).toBe(422);
+    expect(res.body.message).toBe(
+      'O conteúdo do e-mail identifica o cliente (campo: removedItems[0].name). Revise o item ou o porto antes de enviar.',
+    );
+    expect(res.text).not.toContain('Vale');
+    expect(warned.join('\n')).toContain('"field":"removedItems[0].name"');
+    expect(warned.join('\n')).not.toContain('Vale do Itajai');
+    expectNothingSent();
+  });
+
+  it('revisao com mudancas e motivo neutro, sem parceria: o e-mail continua sem termo do cliente', async () => {
+    const cookie = await loginAs('comprador');
+    mockQuoteWithPrevious(
+      quote('Volume updated by SQ', { items: [quoteItemRow(201, 21, { quantityKg: '8000.000' }), quoteItemRow(202, 22)] }),
+      previousQuoteRow([previousItemRow(21, 'Zinco', '5000.000'), previousItemRow(23, 'Sodium sulfate', '12000.000')]),
+    );
+
+    const res = await call('post', '/quotes/100/send', cookie, sendBody());
+
+    expect(res.status).toBe(200);
+    expect(String(sentMails()[0].html)).toContain('What changed:');
+    expectNoClientIn(sentMails()[0], envioClient);
+  });
+});
+
+// ---- Portal: o motivo da revisao segue a parceria ATUAL (filtro dinamico, igual ao da mensagem) ----
+describe('sigilo do motivo da revisao no portal publico', () => {
+  beforeEach(resetPortalMocks);
+
+  const supplier = (hasPartnership: boolean) => ({ name: 'Acme', hasPartnership, type: 'TRADING' });
+  const revision = (revisionReason: string, hasPartnership: boolean) =>
+    portalQuote({ revision: 2, revisionReason, supplier: supplier(hasPartnership) });
+
+  it('motivo que cita o cliente, sem parceria: some da view (200, sem 500); com parceria aparece', async () => {
+    const reason = `Volume cut for ${envioClient.name}`;
+    prismaMock.indentQuote.findFirst.mockResolvedValue(null);
+
+    prismaMock.indentQuote.findUnique.mockResolvedValue(revision(reason, false));
+    const hidden = await portal('get', `/${RAW_TOKEN}`);
+    expect(hidden.status).toBe(200);
+    expect(hidden.body.state).toBe('revision');
+    expect(hidden.body.revisionReason).toBeNull();
+    expect(hidden.text).not.toContain('Vale do Itaja');
+
+    prismaMock.indentQuote.findUnique.mockResolvedValue(revision(reason, true));
+    const shown = await portal('get', `/${RAW_TOKEN}`);
+    expect(shown.status).toBe(200);
+    expect(shown.body.revisionReason).toBe(reason);
+  });
+
+  it('frase de comprador no motivo, sem parceria: some da view', async () => {
+    prismaMock.indentQuote.findFirst.mockResolvedValue(null);
+    prismaMock.indentQuote.findUnique.mockResolvedValue(revision('We are the buyer of this lot', false));
+
+    const res = await portal('get', `/${RAW_TOKEN}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.revisionReason).toBeNull();
+  });
+
+  it('motivo neutro, sem parceria: aparece', async () => {
+    prismaMock.indentQuote.findFirst.mockResolvedValue(null);
+    prismaMock.indentQuote.findUnique.mockResolvedValue(revision('Volume updated by SQ', false));
+
+    const res = await portal('get', `/${RAW_TOKEN}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.revisionReason).toBe('Volume updated by SQ');
+  });
+
+  it('item REMOVIDO com o nome do cliente, sem parceria: a sentinela barra (500 generico, so a chave no log)', async () => {
+    prismaMock.indentQuote.findUnique.mockResolvedValue(revision('Volume updated by SQ', false));
+    prismaMock.indentQuote.findFirst.mockResolvedValue({
+      currency: 'USD',
+      productionLeadTimeDays: null,
+      paymentTerms: null,
+      validUntil: null,
+      manufacturer: null,
+      items: [
+        {
+          requestItemId: 99,
+          quantityKg: '1000',
+          packaging: null,
+          fobPricePerKg: null,
+          cfrPricePerKg: null,
+          requestItem: { quantityKg: '1000', description: 'Acido citrico (Industria Quimica Vale do Itajai)', product: null },
+        },
+      ],
+    });
+    const logged: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(' ')));
+
+    const res = await portal('get', `/${RAW_TOKEN}`);
+    spy.mockRestore();
+
+    expect(res.status).toBe(500);
+    expect(res.text).not.toMatch(/vale|itajai|removedItems/i);
+    expect(logged.join('\n')).toContain('removedItems[0].name');
+    expect(logged.join('\n')).not.toContain('Vale do Itajai');
   });
 });

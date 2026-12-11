@@ -247,3 +247,69 @@ describe('readToken', () => {
     expect(L.readToken!(loc(`?token=${token}`), blocked)).toEqual({ token, fromUrl: true });
   });
 });
+
+describe('revisionNotice (aviso da revisao)', () => {
+  const rev = (overrides: Record<string, unknown> = {}) => view({ state: 'revision', ...overrides });
+  const changedItems = [
+    { quoteItemId: 201, quantityKg: '25000.000', change: 'kept', previousQuantityKg: null },
+    { quoteItemId: 202, quantityKg: '8000.000', change: 'changed', previousQuantityKg: '10000.000' },
+  ];
+
+  it('view de servidor antigo (sem os campos novos): o texto de sempre', () => {
+    expect(L.revisionNotice!(rev())).toEqual({ changed: false, lines: ['Your previous offer is filled in below.'] });
+    expect(L.revisionNotice!(rev({ message: 'Please improve CFR.' }))).toEqual({
+      changed: false,
+      lines: ['Message from SQ Quimica: "Please improve CFR."', 'Your previous offer is filled in below.'],
+    });
+  });
+
+  it('item alterado ou novo: pede para confirmar os precos marcados', () => {
+    const changed = 'Items changed since your last offer. Please confirm the prices marked below.';
+
+    expect(L.revisionNotice!(rev({ items: changedItems }))).toEqual({ changed: true, lines: [changed] });
+    expect(L.revisionNotice!(rev({ items: [{ quoteItemId: 203, quantityKg: '1.000', change: 'new', previousQuantityKg: null }] })).changed).toBe(true);
+  });
+
+  it('so removidos ou so mantidos: texto de sempre mais a linha de cada removido', () => {
+    const kept = [{ quoteItemId: 201, quantityKg: '25000.000', change: 'kept', previousQuantityKg: null }];
+
+    expect(
+      L.revisionNotice!(rev({ items: kept, removedItems: [{ name: 'Sodium sulfate', cas: null, quantityKg: '1.000' }] })),
+    ).toEqual({ changed: false, lines: ['Your previous offer is filled in below.', 'Sodium sulfate is no longer requested.'] });
+  });
+
+  it('motivo vira "Note from SQ"; mensagem, estado, removidos e nota saem nessa ordem', () => {
+    expect(
+      L.revisionNotice!(
+        rev({
+          message: 'Please improve CFR.',
+          items: changedItems,
+          removedItems: [{ name: 'Sodium sulfate', cas: null, quantityKg: '1.000' }, { name: 'Boric acid', cas: null, quantityKg: '2.000' }],
+          revisionReason: 'Volume updated by SQ',
+        }),
+      ).lines,
+    ).toEqual([
+      'Message from SQ Quimica: "Please improve CFR."',
+      'Items changed since your last offer. Please confirm the prices marked below.',
+      'Sodium sulfate is no longer requested.',
+      'Boric acid is no longer requested.',
+      'Note from SQ: Volume updated by SQ',
+    ]);
+  });
+});
+
+describe('itemBadge (selo do item na revisao)', () => {
+  it('mantido, sem diff ou view antiga: sem selo', () => {
+    expect(L.itemBadge!({ change: 'kept', previousQuantityKg: null })).toBeNull();
+    expect(L.itemBadge!({ change: null, previousQuantityKg: null })).toBeNull();
+    expect(L.itemBadge!({})).toBeNull();
+  });
+
+  it('alterado: mostra a quantidade anterior em en-GB; novo: "New"', () => {
+    expect(L.itemBadge!({ change: 'changed', previousQuantityKg: '5000.000' })).toEqual({
+      kind: 'changed',
+      text: 'Quantity updated (was 5,000 kg)',
+    });
+    expect(L.itemBadge!({ change: 'new', previousQuantityKg: null })).toEqual({ kind: 'new', text: 'New' });
+  });
+});

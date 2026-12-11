@@ -61,6 +61,15 @@ describe('sentinela', () => {
     expect(rotuloCampoSentinela('algo[9].novo')).toBe('algo[9].novo');
   });
 
+  it('rotulos do motivo da revisao e dos itens removidos', () => {
+    expect(rotuloCampoSentinela('revisionReason')).toBe('motivo da revisão');
+    expect(rotuloCampoSentinela('removedItems[0].name')).toBe('nome do item removido 1');
+    expect(rotuloCampoSentinela('removedItems[2].cas')).toBe('CAS do item removido 3');
+    expect(mensagemSentinela('O conteúdo do e-mail identifica o cliente (campo: removedItems[1].name). Revise o item ou o porto antes de enviar.')).toBe(
+      'O conteúdo do e-mail identifica o cliente (campo: nome do item removido 2). Revise o item ou o porto antes de enviar.',
+    );
+  });
+
   it('mensagemSentinela troca so o "(campo: X)"; sem o padrao devolve a mensagem', () => {
     expect(mensagemSentinela('O conteúdo do e-mail identifica o cliente (campo: items[0].name). Revise o item ou o porto antes de enviar.')).toBe(
       'O conteúdo do e-mail identifica o cliente (campo: nome do item 1). Revise o item ou o porto antes de enviar.',

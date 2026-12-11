@@ -743,6 +743,10 @@
       var tr = make('tr');
       var name = make('td');
       name.appendChild(make('strong', null, item.name));
+      var badge = itemBadge(item);
+      if (badge) {
+        name.appendChild(make('span', 'p-chip p-chip--' + badge.kind, badge.text));
+      }
       tr.appendChild(name);
       tr.appendChild(make('td', null, item.cas || DASH));
       tr.appendChild(make('td', 'r', formatKg(item.quantityKg)));
@@ -759,6 +763,13 @@
       nameNode.textContent = (i + 1) + '. ' + item.name;
       nameNode.id = 'item-name-' + i;
       node.setAttribute('aria-labelledby', nameNode.id);
+      var badge = itemBadge(item);
+      if (badge) {
+        var chip = slot(node, 'badge');
+        chip.textContent = badge.text;
+        chip.className = 'p-chip p-chip--' + badge.kind;
+        chip.removeAttribute('hidden');
+      }
       setSlot(node, 'cas', item.cas ? 'CAS ' + item.cas : '');
       setSlot(node, 'qty', formatKg(item.quantityKg));
       setSlot(node, 'cfrLabel', 'CFR ' + view.destination + ' price per kg');
@@ -825,11 +836,40 @@
     return aside;
   }
 
+  // Aviso da revisao (R2+), puro: mensagem, estado dos precos, itens removidos e a nota da SQ. View de servidor antigo (sem os campos novos)
+  // cai no texto de sempre.
+  function revisionNotice(view) {
+    var items = view.items || [];
+    var changed = items.some(function (item) { return item.change === 'changed' || item.change === 'new'; });
+    var lines = [];
+    if (view.message) {
+      lines.push('Message from SQ Quimica: "' + view.message + '"');
+    }
+    lines.push(changed ? 'Items changed since your last offer. Please confirm the prices marked below.' : 'Your previous offer is filled in below.');
+    (view.removedItems || []).forEach(function (item) {
+      lines.push(item.name + ' is no longer requested.');
+    });
+    if (view.revisionReason) {
+      lines.push('Note from SQ: ' + view.revisionReason);
+    }
+    return { changed: changed, lines: lines };
+  }
+
+  // Selo do item na revisao, puro: null para mantido/sem diff.
+  function itemBadge(item) {
+    if (item.change === 'changed') {
+      return { kind: 'changed', text: 'Quantity updated (was ' + formatKg(item.previousQuantityKg) + ')' };
+    }
+    if (item.change === 'new') {
+      return { kind: 'new', text: 'New' };
+    }
+    return null;
+  }
+
   function modeBanner(mode, view) {
     if (mode === 'revision') {
       var node = banner('amber', 'SQ Quimica asked you to review your prices', '', false);
-      var text = (view.message ? 'Message from SQ Quimica: "' + view.message + '" ' : '') + 'Your previous offer is filled in below.';
-      var span = make('span', 'p-banner-text', text);
+      var span = make('span', 'p-banner-text', revisionNotice(view).lines.join('\n'));
       node.querySelector('div').appendChild(document.createTextNode(' '));
       node.querySelector('div').appendChild(span);
       return node;
@@ -1167,6 +1207,8 @@
       buildPayload: buildPayload,
       prefillForm: prefillForm,
       formatKg: formatKg,
+      revisionNotice: revisionNotice,
+      itemBadge: itemBadge,
       formatPrice: formatPrice,
       formatMoney: formatMoney,
       formatDate: formatDate,

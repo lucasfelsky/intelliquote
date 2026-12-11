@@ -44,7 +44,9 @@ a{text-decoration:none}
 
 <!-- Headline and intro -->
 <tr><td class="px" style="padding:24px 32px 0;"><h1 class="h1 tx" style="margin:0 0 12px;font:bold 28px/34px Aptos,Arial,Helvetica,sans-serif;color:#144155;">{{headline}}</h1><p class="tx" style="margin:0;font:16px/25px Aptos,Arial,Helvetica,sans-serif;color:#35464D;">{{intro}}</p></td></tr>
-<!-- EXTENSION POINT (R2+): a future "What changed" block goes here, between the intro and the button, as its own IF block named whatChanged. Not implemented. -->
+<!--IF:whatChanged-->
+<tr><td class="px" style="padding:16px 32px 0;"><div class="warnbox" style="padding:14px 16px;background:#FFF4DF;border:1px solid #F0D9A8;border-radius:6px;"><div class="tx" style="margin:0 0 6px;font:bold 15px/22px Aptos,Arial,Helvetica,sans-serif;color:#144155;">What changed:</div>{{whatChangedRows}}{{whatChangedNote}}</div></td></tr>
+<!--ENDIF:whatChanged-->
 
 <!-- Button -->
 <tr><td class="px" style="padding:20px 32px 0;"><table role="presentation" class="full" cellpadding="0" cellspacing="0" border="0"><tr><td class="btn" bgcolor="#144155" style="background:#144155;border-radius:6px;"><a class="btna" href="{{portalLink}}" style="display:inline-block;padding:16px 32px;font:bold 16px/20px Aptos,Arial,Helvetica,sans-serif;color:#FFFFFF;text-decoration:none;">Open quotation form &rarr;</a></td></tr></table><p class="mu" style="margin:10px 0 0;font:13px/19px Aptos,Arial,Helvetica,sans-serif;color:#4A5C64;">Personal link, valid until <b>{{expiresOn}}</b>. Please do not share it.</p></td></tr>

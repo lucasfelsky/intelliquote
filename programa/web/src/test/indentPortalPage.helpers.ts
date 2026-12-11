@@ -33,9 +33,11 @@ export function makeView(overrides: Json = {}): Json {
     message: null,
     manufacturerRequired: false,
     items: [
-      { quoteItemId: 201, name: 'Citric acid anhydrous', cas: '77-92-9', quantityKg: '25000.000' },
-      { quoteItemId: 202, name: 'Sodium tripolyphosphate (STPP)', cas: '7758-29-4', quantityKg: '10000.000' },
+      { quoteItemId: 201, name: 'Citric acid anhydrous', cas: '77-92-9', quantityKg: '25000.000', change: null, previousQuantityKg: null },
+      { quoteItemId: 202, name: 'Sodium tripolyphosphate (STPP)', cas: '7758-29-4', quantityKg: '10000.000', change: null, previousQuantityKg: null },
     ],
+    removedItems: null,
+    revisionReason: null,
     previousOffer: null,
     response: null,
     attachments: [],
