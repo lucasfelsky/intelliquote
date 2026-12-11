@@ -49,12 +49,13 @@ describe('IQ Indent - portal do fornecedor (DB)', () => {
   }
 
   // Envia pelo ConsoleMailer e devolve o token CRU capturado do link impresso (o banco so guarda o hash).
-  async function sendAndGetToken(quoteId: number, extra: Record<string, unknown> = {}): Promise<string> {
+  async function sendAndGetToken(quoteId: number, extra: Record<string, unknown> = {}, capture?: string[]): Promise<string> {
     const logged: string[] = [];
     const spy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(' ')));
     const res = await api('post', `/quotes/${quoteId}/send`, { recipients: ['fornecedor@forn.test'], destinationPort: 'Santos', showClientName: false, saveToSupplier: false, ...extra });
     spy.mockRestore();
     expect(res.status).toBe(200);
+    capture?.push(logged.join('\n'));
     const token = /token=([A-Za-z0-9_-]{43})/.exec(logged.join('\n'))?.[1];
     expect(token).toBeDefined();
     return token as string;
@@ -355,6 +356,7 @@ describe('IQ Indent - portal do fornecedor (DB)', () => {
       items: [
         { productId, description: `Produto cadastrado ${runId}`, quantityKg: 25000 },
         { description: `Item Y ${runId}`, quantityKg: 1000 },
+        { description: `Item Z ${runId}`, quantityKg: 500 },
       ],
     });
     expect(created.status).toBe(201);
@@ -366,18 +368,20 @@ describe('IQ Indent - portal do fornecedor (DB)', () => {
     const revision = await api('post', `/quotes/${r1}/revision`);
     expect(revision.status).toBe(201);
     const r2 = revision.body.id as number;
-    const [x, y] = (await prisma.indentRequestItem.findMany({ where: { requestId: created.body.id }, orderBy: { position: 'asc' } })).map((item) => item.id) as [number, number];
+    const [x, y] = (await prisma.indentRequestItem.findMany({ where: { requestId: created.body.id }, orderBy: { position: 'asc' } })).map((item) => item.id) as [number, number, number];
 
     const put = await api('put', `/quotes/${r2}/items`, {
+      reason: 'Volume updated by SQ',
       items: [
         { requestItemId: x, quantityKg: 25000 }, // mantido
         { requestItemId: y, quantityKg: 800 }, // alterado
-        { description: `Item novo ${runId}`, quantityKg: 10 }, // novo
+        { description: `Item novo ${runId}`, quantityKg: 10 }, // novo; o Item Z da R1 fica de fora (removido)
       ],
     });
     expect(put.status).toBe(200);
 
-    const token = await sendAndGetToken(r2);
+    const mail: string[] = [];
+    const token = await sendAndGetToken(r2, {}, mail);
     const view = await pGet(token);
 
     expect(view.status).toBe(200);
@@ -386,5 +390,16 @@ describe('IQ Indent - portal do fornecedor (DB)', () => {
     const r2Ids = await itemIds(r2);
     expect(view.body.items.map((item: { quoteItemId: number }) => item.quoteItemId)).toEqual(r2Ids);
     expect(view.body.previousOffer.items).toEqual([{ quoteItemId: r2Ids[0], packaging: '25 kg bag', fobPricePerKg: '0.7000', cfrPricePerKg: '0.7950' }]);
+
+    // selos, removidos e motivo na view do portal
+    expect(view.body.items.map((item: { change: string }) => item.change)).toEqual(['kept', 'changed', 'new']);
+    expect(view.body.items.map((item: { previousQuantityKg: string | null }) => item.previousQuantityKg)).toEqual([null, '1000.000', null]);
+    expect(view.body.removedItems).toEqual([{ name: `Item Z ${runId}`, cas: null, quantityKg: '500.000' }]);
+    expect(view.body.revisionReason).toBe('Volume updated by SQ');
+
+    // o e-mail da revisao (capturado do mailer console) leva o bloco "What changed" e a nota
+    expect(mail.join('\n')).toContain('What changed:');
+    expect(mail.join('\n')).toContain('Note from SQ: Volume updated by SQ');
+    expect(mail.join('\n')).toContain(`No longer requested: Item Z ${runId}, 500 kg`);
   });
 });

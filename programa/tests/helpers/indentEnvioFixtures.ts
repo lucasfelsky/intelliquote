@@ -267,3 +267,28 @@ export function expectNoPortalWrites() {
   expect(tx.indentPortalAttachment.create).not.toHaveBeenCalled();
   expect(tx.indentPortalAttachmentFile.create).not.toHaveBeenCalled();
 }
+
+// ---- Revisao (R2+): a anterior lida por `loadPreviousQuote` ----
+/** Item da anterior no formato de `previousQuoteSelect` (nomes FICTICIOS). */
+export function previousItemRow(requestItemId: number, name: string, quantityKg: string | null, overrides: Record<string, unknown> = {}) {
+  return {
+    requestItemId,
+    quantityKg,
+    packaging: null as string | null,
+    fobPricePerKg: null as string | null,
+    cfrPricePerKg: null as string | null,
+    requestItem: { quantityKg: '25000', description: name, product: { name, cas: null as string | null } },
+    ...overrides,
+  };
+}
+
+export function previousQuoteRow(items: Array<ReturnType<typeof previousItemRow>>) {
+  return { id: 99, revision: 1, items };
+}
+
+/** `tx.indentQuote.findUnique`: devolve a anterior para a chave `requestId_supplierId_revision` e a cotacao atual nas demais chamadas. */
+export function mockQuoteWithPrevious(current: Record<string, unknown>, previous: ReturnType<typeof previousQuoteRow> | null) {
+  tx.indentQuote.findUnique.mockImplementation(async (args: { where: Record<string, unknown> }) =>
+    args.where.requestId_supplierId_revision ? previous : current,
+  );
+}

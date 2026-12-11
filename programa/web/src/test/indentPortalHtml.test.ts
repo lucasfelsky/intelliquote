@@ -633,3 +633,92 @@ describe('XSS: tudo que vem do servidor entra como texto', () => {
     expect(mock).toHaveBeenCalled();
   });
 });
+
+describe('revisao com mudancas de item (selos, aviso e motivo)', () => {
+  const previous = {
+    currency: 'USD',
+    productionLeadTimeDays: 20,
+    paymentTerms: PAYMENT[1],
+    validUntil: '2030-11-30',
+    manufacturer: 'Own production, Shandong',
+    items: [{ quoteItemId: 201, packaging: '25 kg bag', fobPricePerKg: '0.7200', cfrPricePerKg: '0.7950' }],
+  };
+  const items = [
+    { quoteItemId: 201, name: 'Citric acid anhydrous', cas: '77-92-9', quantityKg: '25000.000', change: 'kept', previousQuantityKg: null },
+    { quoteItemId: 202, name: 'Zinc oxide', cas: null, quantityKg: '8000.000', change: 'changed', previousQuantityKg: '10000.000' },
+    { quoteItemId: 203, name: 'Boric acid', cas: null, quantityKg: '2500.000', change: 'new', previousQuantityKg: null },
+  ];
+  const revisionView = (overrides: Json = {}) =>
+    makeView({
+      state: 'revision',
+      revision: 2,
+      processRef: 'R2 - 275/26',
+      items,
+      previousOffer: previous,
+      removedItems: [{ name: 'Sodium sulfate', cas: null, quantityKg: '12000.000' }],
+      revisionReason: 'Volume updated by SQ',
+      ...overrides,
+    });
+
+  it('faixa com as 3 linhas, selos nos itens alterado e novo, mantido pre-preenchido e os demais vazios; submit sem preencher nao envia', async () => {
+    const mock = installFetch(() => ok(revisionView()));
+    mountPage();
+    await loaded();
+
+    const banner = document.querySelector('.p-banner.amber')?.textContent ?? '';
+    expect(banner).toContain('Items changed since your last offer. Please confirm the prices marked below.');
+    expect(banner).toContain('Sodium sulfate is no longer requested.');
+    expect(banner).toContain('Note from SQ: Volume updated by SQ');
+    expect(banner).not.toContain('Your previous offer is filled in below.');
+
+    const chips = [...document.querySelectorAll<HTMLElement>('.p-item')].map((item) => item.querySelector<HTMLElement>('.p-chip'));
+    expect(chips[0]?.hidden).toBe(true);
+    expect(chips[1]?.hidden).toBe(false);
+    expect(chips[1]?.textContent).toBe('Quantity updated (was 10,000 kg)');
+    expect(chips[1]?.className).toBe('p-chip p-chip--changed');
+    expect(chips[2]?.hidden).toBe(false);
+    expect(chips[2]?.textContent).toBe('New');
+    expect(chips[2]?.className).toBe('p-chip p-chip--new');
+    const rows = [...document.querySelectorAll('.p-tbl tbody tr')].map((tr) => tr.textContent);
+    expect(rows[0]).toBe('Citric acid anhydrous77-92-925,000 kg');
+    expect(rows[1]).toContain('Quantity updated (was 10,000 kg)');
+    expect(rows[2]).toContain('New');
+
+    expect(el('pkg0').value).toBe('25 kg bag');
+    expect(el('fob0').value).toBe('0.720');
+    for (const key of ['pkg', 'fob', 'cfr']) {
+      expect(el(`${key}1`).value, `${key}1`).toBe('');
+      expect(el(`${key}2`).value, `${key}2`).toBe('');
+    }
+
+    submit();
+
+    for (const key of ['pkg', 'fob', 'cfr']) {
+      expect(el(`${key}0`).getAttribute('aria-invalid'), `${key}0`).not.toBe('true');
+      expect(el(`${key}1`).getAttribute('aria-invalid'), `${key}1`).toBe('true');
+      expect(el(`${key}2`).getAttribute('aria-invalid'), `${key}2`).toBe('true');
+    }
+    expect(posts(mock)).toHaveLength(0);
+  });
+
+  it('revisao so com mantidos e sem motivo: o banner de sempre e nenhum selo visivel', async () => {
+    installFetch(() => ok(revisionView({ items: items.slice(0, 1), removedItems: [], revisionReason: null })));
+    mountPage();
+    await loaded();
+
+    expect(document.querySelector('.p-banner.amber')?.textContent).toContain('Your previous offer is filled in below.');
+    expect(document.querySelector('.p-banner.amber')?.textContent).not.toContain('Note from SQ');
+    expect([...document.querySelectorAll<HTMLElement>('.p-chip')].every((chip) => chip.hidden)).toBe(true);
+  });
+
+  it('XSS: motivo e nome do removido viram texto (nenhum <img> nem atributo onerror)', async () => {
+    installFetch(() => ok(revisionView({ revisionReason: XSS, removedItems: [{ name: XSS, cas: null, quantityKg: '1.000' }] })));
+    mountPage();
+    await loaded();
+
+    expect(document.querySelector('img')).toBeNull();
+    expect(document.querySelector('[onerror]')).toBeNull();
+    expect(document.querySelector('.p-banner.amber')?.textContent).toContain(`Note from SQ: ${XSS}`);
+    expect(document.querySelector('.p-banner.amber')?.textContent).toContain(`${XSS} is no longer requested.`);
+  });
+});

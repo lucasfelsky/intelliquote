@@ -414,3 +414,35 @@ describe('quando o editor NAO aparece', () => {
     expect(screen.queryByRole('button', { name: 'Adicionar item' })).toBeNull();
   });
 });
+
+describe('editor de itens da revisao - motivo e sugestao de Restaurar', () => {
+  it('a dica do motivo diz que vai ao fornecedor, esta ligada por aria-describedby e o placeholder e em ingles', async () => {
+    await abrir();
+
+    const motivo = screen.getByLabelText('Motivo da alteração (opcional)') as HTMLInputElement;
+    const dica = screen.getByText('Vai para o fornecedor no e-mail e no portal. Escreva em inglês e sem citar o cliente.');
+
+    expect(dica.id).not.toBe('');
+    expect(motivo.getAttribute('aria-describedby')).toBe(dica.id);
+    expect(motivo.placeholder).toBe('E.g.: volume reduced to 8,000 kg');
+  });
+
+  it('digitar o nome de um item removido mostra a dica; "Restaurar" tira a linha nova e o removido volta com a quantidade dele', async () => {
+    await abrir();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Adicionar item' }));
+    expect(screen.queryByText(/foi removido desta revisão/)).toBeNull();
+    fireEvent.change(screen.getByLabelText('Produto do item novo'), { target: { value: 'zinco' } });
+
+    expect(screen.getByText(/"Zinco" foi removido desta revisão\./)).toBeTruthy();
+    expect(chips()).toEqual(['Mantido', 'Alterado: qtd.', 'Removido', 'Novo']);
+
+    const dica = screen.getByText(/foi removido desta revisão/).closest('p') as HTMLElement;
+    fireEvent.click(within(dica).getByRole('button', { name: 'Restaurar' }));
+
+    expect(screen.queryByLabelText('Produto do item novo')).toBeNull();
+    expect(screen.queryByText(/foi removido desta revisão/)).toBeNull();
+    expect(chips()).toEqual(['Mantido', 'Alterado: qtd.', 'Mantido']);
+    expect(qtd('Zinco').value).toBe('300');
+  });
+});

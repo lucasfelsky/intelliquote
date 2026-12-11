@@ -13,6 +13,8 @@ import {
   montarPayload,
   mudarMotivo,
   rascunhoSujo,
+  removidaComMesmoNome,
+  restaurarNoLugar,
   situacaoDaLinha,
   textoResumo,
 } from './indentRevisao';
@@ -241,5 +243,49 @@ describe('rascunhoSujo', () => {
     expect(rascunhoSujo(alternarRemocao(limpo, 'i24'), quote)).toBe(true);
     expect(rascunhoSujo(linhaNova(limpo), quote)).toBe(true);
     expect(rascunhoSujo(mudarMotivo(limpo, 'x'), quote)).toBe(true);
+  });
+});
+
+describe('sugestao de Restaurar (item novo com o nome de um removido)', () => {
+  const comNova = (nome: string) => {
+    const base = linhaNova(criarRascunho(detalhe()));
+    const chave = base.linhas[base.linhas.length - 1]!.chave;
+    return { rascunho: atualizarLinha(base, chave, { nome }), chave };
+  };
+
+  it('acha o removido ignorando acento, caixa e espacos extras', () => {
+    const { rascunho, chave } = comNova('  PRODUTO   24 ');
+
+    expect(removidaComMesmoNome(rascunho, chave)?.chave).toBe('i24');
+    const acentuado = criarRascunho(detalhe({ revisionDiff: { ...(detalhe().revisionDiff as unknown as Obj), removed: [{ requestItemId: 30, name: 'Ácido cítrico', cas: null, quantityKg: '10.000', fobPricePerKg: null, cfrPricePerKg: null }] } }));
+    const base = linhaNova(acentuado);
+    const nova = base.linhas[base.linhas.length - 1]!.chave;
+
+    expect(removidaComMesmoNome(atualizarLinha(base, nova, { nome: 'acido citrico' }), nova)?.chave).toBe('i30');
+  });
+
+  it('ignora nome vazio, nome sem correspondencia, linha que nao e nova e removido que ja foi restaurado', () => {
+    expect(removidaComMesmoNome(comNova('').rascunho, comNova('').chave)).toBeUndefined();
+    const { rascunho, chave } = comNova('Outro produto');
+
+    expect(removidaComMesmoNome(rascunho, chave)).toBeUndefined();
+    // linha da revisao (nao nova), mesmo com o nome de outra removida
+    expect(removidaComMesmoNome(atualizarLinha(rascunho, 'i21', { nome: 'Produto 24' }), 'i21')).toBeUndefined();
+    // a removida ja voltou: nao ha mais o que restaurar
+    const restaurada = alternarRemocao(comNova('Produto 24').rascunho, 'i24');
+    const outra = restaurada.linhas.find((l) => l.origem === 'novo')!;
+
+    expect(removidaComMesmoNome(restaurada, outra.chave)).toBeUndefined();
+  });
+
+  it('restaurarNoLugar tira a linha nova e desmarca a antiga, mantendo a quantidade dela', () => {
+    const { rascunho, chave } = comNova('Produto 24');
+    const depois = restaurarNoLugar(atualizarLinha(rascunho, chave, { qtd: '999' }), chave, 'i24');
+    const antiga = depois.linhas.find((l) => l.chave === 'i24')!;
+
+    expect(depois.linhas.some((l) => l.chave === chave)).toBe(false);
+    expect(depois.linhas).toHaveLength(rascunho.linhas.length - 1);
+    expect(antiga.removida).toBe(false);
+    expect(antiga.qtd).toBe('300');
   });
 });

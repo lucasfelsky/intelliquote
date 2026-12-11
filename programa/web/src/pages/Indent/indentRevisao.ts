@@ -120,6 +120,25 @@ export function alternarRemocao(rascunho: RascunhoRevisao, chave: string): Rascu
   return { ...rascunho, linhas: rascunho.linhas.map((linha) => (linha.chave === chave ? { ...linha, removida: !linha.removida } : linha)) };
 }
 
+/** Linha NOVA digitada com o nome (sem acento/caixa/espacos) de um item RETIRADO desta revisao: a tela sugere "Restaurar". Nao bloqueia salvar. */
+export function removidaComMesmoNome(rascunho: RascunhoRevisao, chave: string): LinhaRevisao | undefined {
+  const nova = rascunho.linhas.find((linha) => linha.chave === chave);
+  if (!nova || nova.origem !== 'novo') return undefined;
+  const nome = normalizeItemNameKey(nova.nome);
+  if (nome === '') return undefined;
+  return rascunho.linhas.find((linha) => linha.removida && linha.origem !== 'novo' && normalizeItemNameKey(linha.nome) === nome);
+}
+
+/** Tira a linha nova e desmarca a removida (que mantem a quantidade dela), no lugar em que ja estava. */
+export function restaurarNoLugar(rascunho: RascunhoRevisao, chaveNova: string, chaveRemovida: string): RascunhoRevisao {
+  return {
+    ...rascunho,
+    linhas: rascunho.linhas
+      .filter((linha) => linha.chave !== chaveNova)
+      .map((linha) => (linha.chave === chaveRemovida ? { ...linha, removida: false } : linha)),
+  };
+}
+
 export function mudarMotivo(rascunho: RascunhoRevisao, motivo: string): RascunhoRevisao {
   return { ...rascunho, motivo };
 }

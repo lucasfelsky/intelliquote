@@ -199,9 +199,11 @@ describe('token e enumeracao', () => {
 });
 
 describe('view (GET) por allowlist', () => {
+  const ITEM_KEYS = ['cas', 'change', 'name', 'previousQuantityKg', 'quantityKg', 'quoteItemId'];
   const VIEW_KEYS = [
     'attachments', 'currency', 'destination', 'endCustomer', 'expiresAt', 'incoterm', 'items', 'manufacturerRequired', 'message',
-    'options', 'previousOffer', 'processRef', 'requestType', 'requestedBy', 'response', 'revision', 'state',
+    'options', 'previousOffer', 'processRef', 'removedItems', 'requestType', 'requestedBy', 'response', 'revision', 'revisionReason',
+    'state',
   ].sort();
 
   it('chaves EXATAS (nenhum campo extra) e valores do estado open', async () => {
@@ -225,8 +227,17 @@ describe('view (GET) por allowlist', () => {
       response: null,
       attachments: [],
     });
-    expect(Object.keys(res.body.items[0]).sort()).toEqual(['cas', 'name', 'quantityKg', 'quoteItemId']);
-    expect(res.body.items[0]).toEqual({ quoteItemId: 201, name: 'Zinco', cas: '7440-66-6', quantityKg: '25000.000' });
+    expect(Object.keys(res.body.items[0]).sort()).toEqual(ITEM_KEYS);
+    expect(res.body.items[0]).toEqual({
+      quoteItemId: 201,
+      name: 'Zinco',
+      cas: '7440-66-6',
+      quantityKg: '25000.000',
+      change: null,
+      previousQuantityKg: null,
+    });
+    expect(res.body.removedItems).toBeNull();
+    expect(res.body.revisionReason).toBeNull();
     expect(Object.keys(res.body.options).sort()).toEqual(['currencies', 'maxFileBytes', 'maxFiles', 'packaging', 'paymentTerms']);
     expect(res.body.options.packaging).toEqual(['25 kg bag', '50 kg bag', '200 kg drum', '1,000 kg IBC', 'Bulk']);
     expect(res.body.options.paymentTerms).toEqual([
@@ -240,6 +251,7 @@ describe('view (GET) por allowlist', () => {
     const base = portalQuote();
     prismaMock.indentQuote.findUnique.mockResolvedValue({
       ...base,
+      revisionReason: 'motivo de revisao reservado',
       notes: 'nota interna da Compras',
       exceptionReason: 'motivo interno',
       createdById: 7,
@@ -250,7 +262,7 @@ describe('view (GET) por allowlist', () => {
     const res = await portal('get', url());
     const json = JSON.stringify(res.body);
 
-    for (const secret of ['nota interna', 'motivo interno', 'Dono Interno', 'Negocio X', 'rascunho da nota', 'dica', 'Itajai', 'Fulano', 'interno@sq.test', '12345678000195', 'cnpj']) {
+    for (const secret of ['nota interna', 'motivo interno', 'Dono Interno', 'Negocio X', 'rascunho da nota', 'dica', 'motivo de revisao reservado', 'Itajai', 'Fulano', 'interno@sq.test', '12345678000195', 'cnpj']) {
       expect(json).not.toContain(secret);
     }
   });
@@ -343,7 +355,7 @@ describe('view (GET) por allowlist', () => {
     const priced = (requestItemId: number, overrides: Record<string, unknown> = {}) => ({
       requestItemId,
       quantityKg: null,
-      requestItem: { quantityKg: '25000' },
+      requestItem: { quantityKg: '25000', description: 'Item anterior', product: null },
       packaging: '25 kg bag',
       fobPricePerKg: '0.7',
       cfrPricePerKg: '0.795',
@@ -408,7 +420,102 @@ describe('view (GET) por allowlist', () => {
       const res = await portal('get', url());
 
       expect(res.body.items.map((item: { quantityKg: string }) => item.quantityKg)).toEqual(['12500.500', '25000.000']);
-      expect(Object.keys(res.body.items[0]).sort()).toEqual(['cas', 'name', 'quantityKg', 'quoteItemId']);
+      expect(Object.keys(res.body.items[0]).sort()).toEqual(ITEM_KEYS);
+    });
+  });
+
+  describe('revisao: selos por item, removidos e motivo', () => {
+    const previousRow = (items: Array<Record<string, unknown>>) => ({
+      currency: 'EUR',
+      productionLeadTimeDays: 25,
+      paymentTerms: 'T/T 60 days after B/L date',
+      validUntil: new Date('2026-12-30T00:00:00Z'),
+      manufacturer: 'Acme Works',
+      items,
+    });
+    const before = (requestItemId: number, name: string, quantityKg: string | null = null, overrides: Record<string, unknown> = {}) => ({
+      requestItemId,
+      quantityKg,
+      requestItem: { quantityKg: '25000', description: name, product: { name, cas: null } },
+      packaging: '25 kg bag',
+      fobPricePerKg: '0.7',
+      cfrPricePerKg: '0.795',
+      ...overrides,
+    });
+    const revisionQuote = (overrides: Record<string, unknown> = {}) =>
+      portalQuote({
+        revision: 2,
+        revisionReason: 'Volume updated by SQ',
+        items: [
+          portalItem(201, 21, 'Zinco'),
+          portalItem(202, 22, 'Acido citrico', { quantityKg: '8000' }),
+          portalItem(203, 23, 'Ureia tecnica'),
+        ],
+        ...overrides,
+      });
+
+    it('change e previousQuantityKg por item; removedItems na ordem da anterior com 3 casas; motivo; previousOffer so com o mantido', async () => {
+      prismaMock.indentQuote.findUnique.mockResolvedValue(revisionQuote());
+      prismaMock.indentQuote.findFirst.mockResolvedValue(
+        previousRow([before(21, 'Zinco'), before(22, 'Acido citrico', '5000'), before(24, 'Sulfato de sodio', '12000'), before(25, 'Cloreto de calcio', '300.5')]),
+      );
+
+      const res = await portal('get', url());
+
+      expect(res.status).toBe(200);
+      expect(res.body.items.map((item: Record<string, unknown>) => [item.change, item.previousQuantityKg])).toEqual([
+        ['kept', null],
+        ['changed', '5000.000'],
+        ['new', null],
+      ]);
+      expect(res.body.removedItems).toEqual([
+        { name: 'Sulfato de sodio', cas: null, quantityKg: '12000.000' },
+        { name: 'Cloreto de calcio', cas: null, quantityKg: '300.500' },
+      ]);
+      expect(res.body.revisionReason).toBe('Volume updated by SQ');
+      expect(res.body.previousOffer.items.map((item: { quoteItemId: number }) => item.quoteItemId)).toEqual([201]);
+    });
+
+    it('a busca da anterior continua pela mesma chave e traz nome, CAS e descricao em ordem de posicao', async () => {
+      prismaMock.indentQuote.findUnique.mockResolvedValue(revisionQuote());
+      prismaMock.indentQuote.findFirst.mockResolvedValue(previousRow([before(21, 'Zinco')]));
+
+      await portal('get', url());
+
+      const args = prismaMock.indentQuote.findFirst.mock.calls[0]![0];
+      expect(args.where).toEqual({ requestId: 11, supplierId: 5, revision: 1 });
+      expect(args.select.items.orderBy).toEqual({ requestItem: { position: 'asc' } });
+      expect(args.select.items.select.requestItem.select).toMatchObject({ description: true, product: { select: { name: true, cas: true } } });
+    });
+
+    it('revisao sem anterior achada: change e previousQuantityKg null, removedItems [] e o motivo segue (sem quebrar)', async () => {
+      prismaMock.indentQuote.findUnique.mockResolvedValue(revisionQuote());
+      prismaMock.indentQuote.findFirst.mockResolvedValue(null);
+
+      const res = await portal('get', url());
+
+      expect(res.status).toBe(200);
+      expect(res.body.items.every((item: Record<string, unknown>) => item.change === null && item.previousQuantityKg === null)).toBe(true);
+      expect(res.body.removedItems).toEqual([]);
+      expect(res.body.previousOffer).toBeNull();
+      expect(res.body.revisionReason).toBe('Volume updated by SQ');
+    });
+
+    it('R1 (open) e R2 ja respondida (sent): change, previousQuantityKg, removedItems e revisionReason ficam null', async () => {
+      prismaMock.indentQuote.findFirst.mockResolvedValue(previousRow([before(21, 'Zinco', '5000')]));
+
+      for (const override of [{ revision: 1 }, { status: 'RESPONDIDA', respondedAt: new Date() }]) {
+        prismaMock.indentQuote.findUnique.mockResolvedValue(revisionQuote(override));
+        const res = await portal('get', url());
+
+        expect(res.status).toBe(200);
+        expect(res.body.state).toBe(override.revision === 1 ? 'open' : 'sent');
+        expect(res.body.removedItems).toBeNull();
+        expect(res.body.revisionReason).toBeNull();
+        expect(Object.keys(res.body.items[0]).sort()).toEqual(['cas', 'change', 'name', 'previousQuantityKg', 'quantityKg', 'quoteItemId']);
+        expect(res.body.items.every((item: Record<string, unknown>) => item.change === null && item.previousQuantityKg === null)).toBe(true);
+        expect(JSON.stringify(res.body)).not.toContain('Volume updated by SQ');
+      }
     });
   });
 
