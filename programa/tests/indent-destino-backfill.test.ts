@@ -39,9 +39,11 @@ const cotacao = (over: Partial<CotacaoDoBackfill> = {}): CotacaoDoBackfill => ({
 });
 
 describe('chaveDoPorto', () => {
-  it('caixa e espacos nao diferenciam; acento diferencia; NFC unifica a mesma letra', () => {
+  it('caixa, espacos e acento nao diferenciam; letras diferentes diferenciam; NFC/NFD sao a mesma letra', () => {
     expect(chaveDoPorto('  PortoTeste   a ')).toBe(chaveDoPorto('portoteste A'));
-    expect(chaveDoPorto('PortoTeste Ã')).not.toBe(chaveDoPorto('PortoTeste A'));
+    expect(chaveDoPorto('PortoTeste Ã')).toBe(chaveDoPorto('PortoTeste A'));
+    expect(chaveDoPorto('Itajaí')).toBe(chaveDoPorto('ITAJAI'));
+    expect(chaveDoPorto('PortoTeste A')).not.toBe(chaveDoPorto('PortoTeste B'));
     expect(chaveDoPorto('Porto\u0041\u0303')).toBe(chaveDoPorto('Porto\u00C3'));
   });
 });
@@ -74,7 +76,7 @@ describe('derivarDestino', () => {
       'PortoTeste A',
     ],
     ['caixa e espacos: texto do mais recente, trimado', cotacao({ tokens: [token(1, 'PortoTeste A'), token(2, ' portoteste  a ')] }), 'DERIVAVEL', 'portoteste  a'],
-    ['acento diferente', cotacao({ tokens: [token(1, 'PortoTeste Ã'), token(2, 'PortoTeste A')] }), 'AMBIGUO', null],
+    ['acento diferente = mesmo porto (grava o texto do token mais recente)', cotacao({ tokens: [token(1, 'PortoTeste Ã'), token(2, 'PortoTeste A')] }), 'DERIVAVEL', 'PortoTeste A'],
     ['portos diferentes', cotacao({ tokens: [token(1, 'PortoTeste A'), token(2, 'PortoTeste B')] }), 'AMBIGUO', null],
     ['81 caracteres', cotacao({ tokens: [token(1, 'X'.repeat(81))] }), 'INVALIDO', null],
     ['80 caracteres', cotacao({ tokens: [token(1, 'X'.repeat(80))] }), 'DERIVAVEL', 'X'.repeat(80)],
@@ -124,6 +126,14 @@ describe('derivarDestino', () => {
     expect(difere).toMatchObject({ classificacao: 'JA_PREENCHIDO', destinoDerivado: null, divergeDoToken: true });
     const semToken = derivarDestino(cotacao({ destination: 'PortoTeste B' }));
     expect(semToken).toMatchObject({ classificacao: 'JA_PREENCHIDO', divergeDoToken: false });
+    const soAcento = derivarDestino(cotacao({ destination: 'Itajai', tokens: [token(1, 'Itajaí')] }));
+    expect(soAcento).toMatchObject({ classificacao: 'JA_PREENCHIDO', divergeDoToken: false });
+  });
+
+  it('o limite de 80 vale para o texto gravado, nao para a chave sem acento', () => {
+    const decomposto = 'Á'.repeat(80); // 160 unidades; a chave (sem acento) teria 80
+    expect(derivarDestino(cotacao({ tokens: [token(1, decomposto)] })).classificacao).toBe('INVALIDO');
+    expect(derivarDestino(cotacao({ tokens: [token(1, 'Á'.repeat(80))] })).classificacao).toBe('DERIVAVEL');
   });
 });
 

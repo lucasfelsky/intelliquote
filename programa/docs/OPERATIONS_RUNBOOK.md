@@ -251,7 +251,7 @@ Depois da Fase 3 (rede fechada) o acesso por IP publico deixa de funcionar.
 
 ### Backfill do destino das cotacoes do Indent
 
-Cotacoes enviadas antes do #309 ficaram com `IndentQuote.destination` vazio. O script `scripts/indent-destino-backfill.ts` preenche o destino a partir de `IndentPortalToken.destinationPort` quando todos os tokens validos da cotacao apontam para o mesmo porto (regra `token-unico-v1`; token `send_failed` nao conta; caixa e espacos nao diferenciam, acento diferencia). AMBIGUO, SEM_DESTINO, INVALIDO e destino ja preenchido nao sao tocados (ficam para a tela de resposta).
+Cotacoes enviadas antes do #309 ficaram com `IndentQuote.destination` vazio. O script `scripts/indent-destino-backfill.ts` preenche o destino a partir de `IndentPortalToken.destinationPort` quando todos os tokens validos da cotacao apontam para o mesmo porto (regra `token-unico-v1`; token `send_failed` nao conta; caixa, espacos e acento nao diferenciam). AMBIGUO, SEM_DESTINO, INVALIDO e destino ja preenchido nao sao tocados (ficam para a tela de resposta).
 
 Rodar no PowerShell, cwd `programa\`, um comando por bloco, com o proxy da secao anterior em outra janela e `DATABASE_URL` setada so na sessao. CSV sempre fora do repo e do OneDrive:
 

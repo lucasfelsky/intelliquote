@@ -59,9 +59,14 @@ const CLASSES: readonly Classificacao[] = [
 ];
 const RESULTADOS: readonly Resultado[] = ['SERIA_GRAVADA', 'GRAVADA', 'PULADA_LIMITE', 'MUDOU', 'NAO_GRAVA'];
 
-/** Chave de comparacao: caixa e espacos nao diferenciam; ACENTO diferencia (NFC so unifica a mesma letra). */
+/** Chave de comparacao: caixa, espacos e acento NAO diferenciam (decisao do Lucas, 2026-12-11: "Itajai" = "Itajaí"). */
 export function chaveDoPorto(texto: string): string {
-  return texto.normalize('NFC').trim().replace(/\s+/g, ' ').toUpperCase();
+  return texto
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .trim()
+    .replace(/\s+/g, ' ')
+    .toUpperCase();
 }
 
 const maisRecentePrimeiro = (a: TokenDoBackfill, b: TokenDoBackfill): number =>
