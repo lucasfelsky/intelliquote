@@ -341,6 +341,27 @@ describe('Painel - Tela cheia', () => {
     expect(dialogo()).toBeTruthy();
   });
 
+  it('(i) editar a OBS. de uma linha nao selecionada: o clique seleciona a linha e o campo segue aberto, com foco e com o digitado', async () => {
+    mockRole = 'comprador';
+    renderPage();
+    const dlg = await abrirTelaCheia();
+    const trC = dlg.querySelector<HTMLElement>('tbody tr.fc-row[data-linha="5"]')!;
+    expect(dlg.querySelector('tbody tr.sel')?.getAttribute('data-linha')).toBe('3');
+    expect(trC.classList.contains('sel')).toBe(false);
+
+    fireEvent.click(within(dlg).getByRole('button', { name: 'Observação de PRODUTO C' }));
+    const campo = within(dlg).getByRole('textbox', { name: 'Observação de PRODUTO C' }) as HTMLInputElement;
+    expect(dlg.querySelector('tbody tr.sel')).toBe(trC);
+    expect(trC.getAttribute('aria-current')).toBe('true');
+    expect(dlg.querySelectorAll('tr.fc-resumo')).toHaveLength(1);
+    await waitFor(() => expect(document.activeElement).toBe(campo));
+
+    fireEvent.change(campo, { target: { value: 'texto digitado' } });
+    expect(within(dlg).getByRole('textbox', { name: 'Observação de PRODUTO C' })).toBe(campo);
+    expect(campo.value).toBe('texto digitado');
+    expect(put).not.toHaveBeenCalled();
+  });
+
   it.each(['viewer', 'aprovador'])('(i) %s so le: sem botoes de edicao nem a nota de editaveis', async (papel) => {
     mockRole = papel;
     renderPage();

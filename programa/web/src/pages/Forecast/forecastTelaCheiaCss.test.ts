@@ -1,5 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { foraDasRegioes, parseRules, readSource, regioes, stripComments } from '../../test/rfCss';
+import {
+  classesDoSeletor,
+  foraDasRegioes,
+  over,
+  parseColor,
+  parseRules,
+  ratioOf,
+  readSource,
+  regioes,
+  stripComments,
+  tokensDosTemas,
+  type Rgb,
+} from '../../test/rfCss';
 
 // jsdom nao avalia @media nem posicionamento: estes guardas leem o bloco `.fctc` (tela cheia do Forecast) do globals.css.
 const bruto = readSource('../styles/globals.css').replace(/\r\n/g, '\n');
@@ -78,6 +90,8 @@ describe('tela cheia do Forecast: bloco de CSS', () => {
     const permitidas = new Set([
       '--bg', '--surface', '--surface-alt', '--ink', '--ink-soft', '--primary-50', '--primary-700', '--border', '--border-strong',
       '--info', '--tone-info-bg', '--radius-sm', '--shadow', '--hover-tint', '--focus-ring-strong', '--k',
+      // chip Programacoes da barrinha da linha selecionada (tokens legados de aviso, ja declarados nos 2 temas)
+      '--tone-warning-bg-soft', '--tone-warning-fg-strong', '--tone-warning-border-strong',
     ]);
     expect([...usadas].filter((u) => !permitidas.has(u ?? ''))).toEqual([]);
     // declaracao de variavel: nenhuma
@@ -221,5 +235,148 @@ describe('tela cheia do Forecast: previa da celula, topo numa linha e Sair compa
     const media = regras.find((r) => r.prelude === '@media screen and (max-width: 1440px)');
     const interna = parseRules(media?.body ?? '').find((r) => r.prelude === '.fctc__sair-txt');
     expect(declaracao(interna?.body ?? '', 'display')).toBe('none');
+  });
+});
+
+describe('tela cheia do Forecast: linha selecionada e barrinha de somas', () => {
+  const P = '.fc-pagina .fctc .fc-grid';
+  const ESCURO = ':root[data-theme="dark"]';
+  const reduzido = () => parseRules(regras.find((r) => r.prelude === '@media (prefers-reduced-motion: reduce)')?.body ?? '');
+  const doResumoOuSel = regras.filter((r) => /fc-resumo|\.sel\b/.test(r.prelude) && !r.prelude.startsWith('@'));
+
+  it('as regras da selecao e da barrinha existem, so com o prefixo da grade da tela cheia', () => {
+    const esperadas = [
+      `${P} tr.fc-row.sel`,
+      `${ESCURO} ${P} tr.fc-row.sel`,
+      `${P} tr.fc-row.sel > td`,
+      `${P} tr.fc-row.sel > td:not(.fc-fixa--item)`,
+      `${P} tr.fc-row.sel > td.fc-fixa--n`,
+      `${P} tr.fc-resumo > td`,
+      `${ESCURO} ${P} tr.fc-resumo > td`,
+      `${P} tr.fc-resumo-par`,
+      `${P} .fc-resumo__conteudo`,
+      `${P} .fctc-anim .fc-resumo__conteudo`,
+      `${P} .fc-resumo__canto`,
+      `${P} .fc-resumo__chip`,
+      `${P} .fc-resumo__chip--soma`,
+      `${P} .fc-resumo__chip--prog`,
+      `${P} .fc-resumo__op`,
+      `${P} .fc-resumo__sep`,
+    ];
+    for (const seletor of esperadas) expect(regra(seletor), seletor).toBeDefined();
+    const filtrada = regras.find((r) => r.prelude.includes('tr.fc-row.sel') && r.prelude.includes('td.fc-cell--seg'));
+    expect(declaracao(filtrada?.body ?? '', 'background')).toBe('transparent');
+    // `acima-media` mantem o ambar na linha selecionada: nenhuma regra da `.sel` o deixa transparente
+    for (const r of regras.filter((x) => x.prelude.includes('tr.fc-row.sel'))) expect(r.prelude, r.prelude).not.toContain('acima-media');
+    expect(declaracao(regra(`${P} tr.fc-row.sel`)?.body ?? '', 'scroll-margin-bottom')).toBe('44px');
+    expect(declaracao(regra(`${P} tr.fc-resumo-par`)?.body ?? '', 'display')).toBe('none');
+    for (const r of doResumoOuSel) {
+      for (const seletor of r.prelude.split(',').map((x) => x.trim())) expect(seletor, seletor).toContain(P);
+    }
+  });
+
+  it('fidelidade ao mock: linhas clicaveis, operadores em circulo de 18 px, canto 12x12, separador 1x16 e chips com sombra leve (so tokens)', () => {
+    expect(declaracao(regra(`${P} tr.fc-row`)?.body ?? '', 'cursor')).toBe('pointer');
+    const corpo = (s: string) => regra(`${P} ${s}`)?.body ?? '';
+    const op = corpo('.fc-resumo__op');
+    expect(declaracao(op, 'width')).toBe('18px');
+    expect(declaracao(op, 'height')).toBe('18px');
+    expect(declaracao(op, 'border-radius')).toBe('999px');
+    expect(declaracao(op, 'border')).toBe('1px solid var(--border-strong)');
+    expect(declaracao(op, 'background')).toBe('var(--surface)');
+    const canto = corpo('.fc-resumo__canto');
+    expect(declaracao(canto, 'width')).toBe('12px');
+    expect(declaracao(canto, 'height')).toBe('12px');
+    expect(declaracao(canto, 'border-bottom-left-radius')).toBe('7px');
+    expect(declaracao(canto, 'margin')).toBe('-7px 3px 0 0');
+    expect(declaracao(canto, 'opacity')).toBe('0.85');
+    const sep = corpo('.fc-resumo__sep');
+    expect(declaracao(sep, 'width')).toBe('1px');
+    expect(declaracao(sep, 'height')).toBe('16px');
+    expect(declaracao(sep, 'margin')).toBe('0 5px');
+    const chip = corpo('.fc-resumo__chip');
+    expect(declaracao(chip, 'padding')).toBe('0 11px 0 8px');
+    expect(declaracao(chip, 'box-shadow')).toBe('0 1px 0 var(--hover-tint)');
+    expect(declaracao(corpo('.fc-resumo__chip svg'), 'opacity')).toBe('0.75');
+    expect(declaracao(corpo('.fc-resumo__chip--soma svg'), 'opacity')).toBe('0.9');
+    expect(declaracao(corpo('.fc-resumo__chip--soma b'), 'font-size')).toBe('14px');
+    expect(declaracao(corpo('.fc-resumo__chip--soma'), 'padding-right')).toBe('13px');
+  });
+
+  it('nada anima altura: sem transition, sem grid-template-rows; o @keyframes so mexe em opacity e transform', () => {
+    for (const r of doResumoOuSel) {
+      expect(r.body, r.prelude).not.toMatch(/transition|grid-template-rows/);
+    }
+    const k = regras.find((r) => r.prelude === '@keyframes fctc-resumo');
+    expect(k).toBeDefined();
+    for (const passo of parseRules(k?.body ?? '')) {
+      const props = [...passo.body.matchAll(/([\w-]+)\s*:/g)].map((m) => m[1]);
+      expect(props.sort(), passo.prelude).toEqual(['opacity', 'transform']);
+    }
+    const base = regra(`${P} .fc-resumo__conteudo`)?.body ?? '';
+    expect(declaracao(base, 'animation')).toContain('fctc-resumo');
+    expect(declaracao(base, 'will-change')).toBe('opacity, transform');
+    expect(declaracao(regra(`${P} .fctc-anim .fc-resumo__conteudo`)?.body ?? '', 'animation-delay')).toBe('0.6s');
+  });
+
+  it('a linha selecionada nao muda a metrica: sem font-weight (trunca numeros), sem border-width e so border-bottom-color', () => {
+    const selecionadas = regras.filter((r) => r.prelude.includes('tr.fc-row.sel'));
+    expect(selecionadas.length).toBeGreaterThan(0);
+    for (const r of selecionadas) {
+      expect(r.body, r.prelude).not.toMatch(/font-weight|border-width|(^|[;\s])border-bottom:|(^|[;\s])border:/);
+    }
+    expect(declaracao(regra(`${P} tr.fc-row.sel > td`)?.body ?? '', 'border-bottom-color')).toBe('transparent');
+  });
+
+  it('movimento reduzido desliga a animacao da barrinha', () => {
+    const r = reduzido().find((x) => x.prelude.split(',').map((s) => s.trim()).includes(`${P} .fc-resumo__conteudo`));
+    expect(r).toBeDefined();
+    expect(declaracao(r?.body ?? '', 'animation')).toBe('none');
+    expect(declaracao(r?.body ?? '', 'will-change')).toBe('auto');
+  });
+
+  it('toda classe literal da barrinha (e a sel) tem regra no bloco', () => {
+    const tsx = readSource('../pages/Forecast/ForecastResumoLinha.tsx');
+    const usadas = new Set<string>();
+    for (const m of tsx.matchAll(/className="([^"]+)"/g)) for (const c of (m[1] ?? '').split(/\s+/)) if (c) usadas.add(c);
+    expect(usadas.size).toBeGreaterThan(8);
+    const comRegra = new Set(regras.flatMap((r) => r.prelude.split(',').flatMap((s) => classesDoSeletor(s))));
+    for (const c of [...usadas, 'sel']) expect(comRegra.has(c), c).toBe(true);
+  });
+
+  describe('contraste (WCAG AA, 4,5) calculado dos tokens, com o color-mix em sRGB', () => {
+    const { claro, escuro } = tokensDosTemas(bruto);
+    const temas = { claro, escuro: { ...claro, ...escuro } } as const;
+    const percentual = (seletor: string) => Number(/color-mix\(in srgb, var\(--primary-700\) (\d+)%, var\(--surface\)\)/.exec(regra(seletor)?.body ?? '')?.[1]);
+    const rgb = (tema: Record<string, string>, nome: string, sobre: Rgb): Rgb => over(parseColor(tema[nome] ?? ''), sobre);
+    const mistura = (a: Rgb, b: Rgb, p: number): Rgb => [0, 1, 2].map((i) => Math.round((a[i] ?? 0) * p + (b[i] ?? 0) * (1 - p))) as Rgb;
+
+    for (const nome of ['claro', 'escuro'] as const) {
+      it(`tema ${nome}`, () => {
+        const t = temas[nome];
+        const surface = rgb(t, '--surface', [255, 255, 255]);
+        const primario = rgb(t, '--primary-700', surface);
+        const pct = percentual(nome === 'claro' ? `${P} tr.fc-row.sel` : `${ESCURO} ${P} tr.fc-row.sel`);
+        expect(pct).toBeGreaterThan(0);
+        const fundoSel = mistura(primario, surface, pct / 100);
+        // o resumo usa o mesmo tom da linha
+        expect(percentual(nome === 'claro' ? `${P} tr.fc-resumo > td` : `${ESCURO} ${P} tr.fc-resumo > td`)).toBe(pct);
+        expect(ratioOf(rgb(t, '--ink', surface), fundoSel)).toBeGreaterThanOrEqual(4.5);
+        expect(ratioOf(rgb(t, '--ink-soft', surface), fundoSel)).toBeGreaterThanOrEqual(4.5);
+        // chip Estoque + chegadas: --surface sobre --primary-700
+        expect(ratioOf(surface, primario)).toBeGreaterThanOrEqual(4.5);
+        // chip Programacoes: fg sobre o fundo (sobre a superficie e sobre o fundo da barrinha, pois o token do escuro e translucido)
+        const fg = rgb(t, '--tone-warning-fg-strong', surface);
+        expect(ratioOf(fg, rgb(t, '--tone-warning-bg-soft', surface))).toBeGreaterThanOrEqual(4.5);
+        expect(ratioOf(fg, rgb(t, '--tone-warning-bg-soft', fundoSel))).toBeGreaterThanOrEqual(4.5);
+        // numeros dos chips neutros
+        expect(ratioOf(rgb(t, '--ink', surface), surface)).toBeGreaterThanOrEqual(4.5);
+        // operadores + e = (circulo sobre o fundo da barrinha)
+        expect(ratioOf(rgb(t, '--ink-soft', surface), surface)).toBeGreaterThanOrEqual(4.5);
+        // celula `acima-media` mantida na linha selecionada: texto de aviso sobre o ambar da celula (que, translucido, compoe sobre o fundo da `.sel`)
+        expect(ratioOf(fg, rgb(t, '--tone-warning-bg', fundoSel))).toBeGreaterThanOrEqual(4.5);
+        expect(ratioOf(fg, rgb(t, '--tone-warning-bg', surface))).toBeGreaterThanOrEqual(4.5);
+      });
+    }
   });
 });

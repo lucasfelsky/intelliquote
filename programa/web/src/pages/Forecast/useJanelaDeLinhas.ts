@@ -56,26 +56,42 @@ export interface JanelaDeLinhas {
   trechos: Trecho[];
   /** Altura de uma linha em px CSS (dentro do `zoom`) para as espacadoras. */
   passoCss: number;
+  /** Rola ate a linha de indice `indice` ficar a vista: montada, `scrollIntoView({ block: 'nearest' })`; fora da janela, ajusta o `scrollTop` pela medida. */
+  rolarAteIndice: (indice: number) => void;
 }
+
+/** Folga abaixo da linha selecionada ao rolar sem a `tr` montada: a barrinha de somas (o CSS usa `scroll-margin-bottom: 44px` na montada). */
+const ESPACO_DA_BARRA_PX = 44;
 
 function arredondar(v: number): number {
   return Math.round(v * 64) / 64;
 }
 
-/** Altura do cabecalho e passo (px visuais) entre linhas montadas contiguas e sem a cascata (que desloca com `translateY`). */
+const LINHA_SEM_CASCATA = 'tr.fc-row:not(.fctc-linha)';
+
+/**
+ * Altura do cabecalho e passo (px visuais) entre linhas montadas contiguas e sem a cascata (que desloca com `translateY`).
+ * Uma corrida de uma linha so (a barrinha da selecao, o par dela ou uma espacadora a separam do resto) nao mede nada: continua da proxima `tr.fc-row`.
+ */
 function medirGrade(el: HTMLElement): { cabecalho: number; passo: number | null } {
   const cabecalho = el.querySelector('thead')?.getBoundingClientRect().height ?? 0;
-  const primeira = el.querySelector<HTMLElement>('tbody > tr.fc-row:not(.fctc-linha)');
-  if (!primeira) return { cabecalho, passo: null };
-  let ultima = primeira;
-  let passos = 0;
-  for (let prox = primeira.nextElementSibling; prox && prox.matches('tr.fc-row:not(.fctc-linha)'); prox = prox.nextElementSibling) {
-    ultima = prox as HTMLElement;
-    passos += 1;
+  let primeira = el.querySelector<HTMLElement>(`tbody > ${LINHA_SEM_CASCATA}`);
+  while (primeira) {
+    let ultima = primeira;
+    let passos = 0;
+    for (let prox = primeira.nextElementSibling; prox && prox.matches(LINHA_SEM_CASCATA); prox = prox.nextElementSibling) {
+      ultima = prox as HTMLElement;
+      passos += 1;
+    }
+    if (passos >= 1) {
+      const passo = (ultima.getBoundingClientRect().top - primeira.getBoundingClientRect().top) / passos;
+      return { cabecalho, passo: passo > 0 ? arredondar(passo) : null };
+    }
+    let seguinte = ultima.nextElementSibling;
+    while (seguinte && !seguinte.matches(LINHA_SEM_CASCATA)) seguinte = seguinte.nextElementSibling;
+    primeira = seguinte as HTMLElement | null;
   }
-  if (passos < 1) return { cabecalho, passo: null };
-  const passo = (ultima.getBoundingClientRect().top - primeira.getBoundingClientRect().top) / passos;
-  return { cabecalho, passo: passo > 0 ? arredondar(passo) : null };
+  return { cabecalho, passo: null };
 }
 
 /**
@@ -246,7 +262,28 @@ export function useJanelaDeLinhas({ refRolagem, total, densidade, escala, chaves
     else link.focus({ preventScroll: true });
   });
 
-  return { janelada: !tudo, trechos, passoCss: estado.passo / escala };
+  // Setas na selecao: a `tr` montada rola sozinha (o CSS deixa a margem da barrinha); sem ela, o `scrollTop` sai da medida (mesma conta do `focarLinha`).
+  const rolarAteIndice = useCallback(
+    (indice: number) => {
+      const el = refRolagem.current;
+      if (!el || indice < 0) return;
+      const montada = el.querySelector<HTMLElement>(`tbody > tr.fc-row[aria-rowindex="${indice + 3}"]`);
+      if (montada) {
+        if (typeof montada.scrollIntoView === 'function') montada.scrollIntoView({ block: 'nearest' });
+        return;
+      }
+      const { cabecalho, passo, ok } = medidas.current;
+      if (!ok) return;
+      const topo = cabecalho + indice * passo;
+      const base = topo + passo;
+      if (topo < el.scrollTop + cabecalho) el.scrollTop = Math.max(0, topo - cabecalho);
+      else if (base > el.scrollTop + el.clientHeight) el.scrollTop = base - el.clientHeight + ESPACO_DA_BARRA_PX;
+      calcularRef.current(false);
+    },
+    [refRolagem],
+  );
+
+  return { janelada: !tudo, trechos, passoCss: estado.passo / escala, rolarAteIndice };
 }
 
 /** Estilo inline do scroller quando a janela esta ligada: o scroll anchoring do Chrome nao pode "corrigir" o `scrollTop` quando a espacadora de cima muda. */

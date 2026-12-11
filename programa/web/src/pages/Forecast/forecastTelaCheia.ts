@@ -1,6 +1,7 @@
 // Funcoes puras da tela cheia do Forecast (sem React, sem Date local).
 // Datas sao manipuladas so pelo texto AAAA-MM-DD: new Date(...) / toISOString() mostram o dia anterior em BRT.
 // Larguras, rotulos curtos e tempos copiados do mock-up aprovado (mockups/forecast-tela-cheia/index.html).
+import type { ForecastLinha } from '@/services/forecast';
 import type { ColunaPainel } from './forecastPainel';
 
 /** Largura da coluna Nº na grade compacta (px). */
@@ -157,4 +158,86 @@ export function textoDaEscala(escala: number): string {
 /** O indicador "Escala NN%" so aparece quando a grade foi de fato reduzida. */
 export function mostraEscala(escala: number): boolean {
   return escala < 0.995;
+}
+
+// ---------- linha selecionada + barrinha de somas (Estoque + chegadas | Programacoes) ----------
+
+/** Colunas dos 5 meses de chegada e dos 4 de programacao (mesmos ids de `deslocamentoDoMes`). */
+export const MESES_CHEGADA = ['V', 'W', 'X', 'Y', 'Z'] as const;
+export const MESES_PROGRAMACAO = ['AC', 'AD', 'AE', 'AF'] as const;
+/** A linha selecionada que sobe (a barra de cima saiu) desliza em 280 ms. */
+export const DURACAO_DESLIZE_MS = 280;
+/** Os numeros da barra sobem de 0 ao valor em 520 ms. */
+export const DURACAO_CONTAGEM_MS = 520;
+/** Acima desta altura (px CSS) da barra o deslize nao roda (layout fora do esperado). */
+export const DESLIZE_MAXIMO_PX = 160;
+/** Anuncio da linha selecionada (aria-live): so sai este tempo depois da ultima troca (tecla segurada nao vira enxurrada). */
+export const ATRASO_ANUNCIO_MS = 250;
+
+export interface ResumoDaLinha {
+  estoque: number;
+  chegadasPorMes: number[];
+  chegadas: number;
+  estoqueMaisChegadas: number;
+  programacoesPorMes: number[];
+  programacoes: number;
+}
+
+const valorFinito = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+const somar = (valores: readonly number[]) => valores.reduce((soma, v) => soma + v, 0);
+
+/** Somas da barrinha: estoque (U), chegadas (V..Z) e programacoes (AC..AF). Posicao ausente ou nao finita vale 0; so as 5 e as 4 primeiras entram. */
+export function resumoDaLinha(l: Pick<ForecastLinha, 'U' | 'chegadas' | 'programacoes'>): ResumoDaLinha {
+  const estoque = valorFinito(l.U);
+  const chegadasPorMes = MESES_CHEGADA.map((_, i) => valorFinito(l.chegadas?.[i]));
+  const programacoesPorMes = MESES_PROGRAMACAO.map((_, i) => valorFinito(l.programacoes?.[i]));
+  const chegadas = somar(chegadasPorMes);
+  return {
+    estoque,
+    chegadasPorMes,
+    chegadas,
+    estoqueMaisChegadas: estoque + chegadas,
+    programacoesPorMes,
+    programacoes: somar(programacoesPorMes),
+  };
+}
+
+const FORMATO_RESUMO = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 0 });
+
+/** Inteiro em pt-BR com separador de milhar; 0 vira "0" (nao o "-" da celula contabil). */
+export function numeroDoResumo(v: number): string {
+  const arredondado = Math.round(valorFinito(v));
+  return FORMATO_RESUMO.format(arredondado === 0 ? 0 : arredondado);
+}
+
+/** Rotulo curto (`mmm/aa`) de cada mes de chegada e de programacao, a partir da data base; data invalida devolve a propria letra da coluna. */
+export function rotulosDoResumo(baseDate: string): { chegadas: string[]; programacoes: string[] } {
+  const curto = (id: string) => rotulosCompactos(id, id, baseDate).curto;
+  return { chegadas: MESES_CHEGADA.map(curto), programacoes: MESES_PROGRAMACAO.map(curto) };
+}
+
+/** Texto do `title` da soma: `out/26: 1.600 · nov/26: 0 · ...`. */
+export function tituloPorMes(valores: readonly number[], rotulos: readonly string[]): string {
+  return valores.map((v, i) => `${rotulos[i] ?? ''}: ${numeroDoResumo(v)}`).join(' · ');
+}
+
+/** Linha efetivamente selecionada: a atual, se ainda esta na lista; senao a 1a da lista; lista vazia = null. */
+export function selecaoValida(linhas: ReadonlyArray<Pick<ForecastLinha, 'linha'>>, atual: number | null): number | null {
+  if (linhas.length === 0) return null;
+  if (atual !== null && linhas.some((l) => l.linha === atual)) return atual;
+  return linhas[0]?.linha ?? null;
+}
+
+/** Vizinha da selecao (`delta` +1 desce, -1 sobe), limitada nas pontas; selecao fora da lista = 1a; lista vazia = null. */
+export function proximaSelecao(linhas: ReadonlyArray<Pick<ForecastLinha, 'linha'>>, atual: number | null, delta: 1 | -1): number | null {
+  if (linhas.length === 0) return null;
+  const indice = atual === null ? -1 : linhas.findIndex((l) => l.linha === atual);
+  if (indice < 0) return linhas[0]?.linha ?? null;
+  const alvo = Math.min(linhas.length - 1, Math.max(0, indice + delta));
+  return linhas[alvo]?.linha ?? null;
+}
+
+/** Anuncio da regiao aria-live: `posicao` e a posicao 1-based na lista (usada quando a linha nao tem Nº). */
+export function textoDoAnuncio(linha: Pick<ForecastLinha, 'n' | 'item'>, posicao: number, resumo: ResumoDaLinha): string {
+  return `Linha ${linha.n ?? posicao} selecionada, ${linha.item}: estoque + chegadas ${numeroDoResumo(resumo.estoqueMaisChegadas)}, programações ${numeroDoResumo(resumo.programacoes)}`;
 }
