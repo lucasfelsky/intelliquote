@@ -249,6 +249,34 @@ postgresql://USUARIO:SENHA@127.0.0.1:5433/intelliquote?schema=public
 Vale para `scripts/backup-database.ps1`, `scripts/restore-database.ps1`, `scripts/check-*.cjs`, psql e DBeaver.
 Depois da Fase 3 (rede fechada) o acesso por IP publico deixa de funcionar.
 
+### Backfill do destino das cotacoes do Indent
+
+Cotacoes enviadas antes do #309 ficaram com `IndentQuote.destination` vazio. O script `scripts/indent-destino-backfill.ts` preenche o destino a partir de `IndentPortalToken.destinationPort` quando todos os tokens validos da cotacao apontam para o mesmo porto (regra `token-unico-v1`; token `send_failed` nao conta; caixa e espacos nao diferenciam, acento diferencia). AMBIGUO, SEM_DESTINO, INVALIDO e destino ja preenchido nao sao tocados (ficam para a tela de resposta).
+
+Rodar no PowerShell, cwd `programa\`, um comando por bloco, com o proxy da secao anterior em outra janela e `DATABASE_URL` setada so na sessao. CSV sempre fora do repo e do OneDrive:
+
+```powershell
+New-Item -ItemType Directory -Force C:\backfill-indent | Out-Null
+```
+
+Dry-run (padrao, somente leitura; `DERIVAVEL` = o que seria gravado):
+
+```powershell
+node node_modules/ts-node/dist/bin.js --transpile-only scripts/indent-destino-backfill.ts --saida C:\backfill-indent\destino-dryrun.csv
+```
+
+Canario (grava so a 1a cotacao DERIVAVEL), depois a gravacao total (fora do horario comercial: trava a solicitacao por instantes):
+
+```powershell
+node node_modules/ts-node/dist/bin.js --transpile-only scripts/indent-destino-backfill.ts --apply --limit 1 --confirmo-banco 127.0.0.1:5433/intelliquote
+```
+
+```powershell
+node node_modules/ts-node/dist/bin.js --transpile-only scripts/indent-destino-backfill.ts --apply --confirmo-banco 127.0.0.1:5433/intelliquote --saida C:\backfill-indent\destino-apply.csv
+```
+
+A 2a rodada (sem `--apply`) deve mostrar `DERIVAVEL: 0`. Cada gravacao gera um `AuditLog` `indent_quote.destination_backfilled` com before/after; reverter = UPDATE manual guiado por eles. `--id N` (repetivel) restringe as cotacoes lidas. Exit 1 se houver `NAO_ENCONTRADA` ou `MUDOU`; exit 2 em argumento invalido.
+
 ### Sequencia de cutover
 
 Tudo humano (zona vermelha); nada e automatizado. Pre-requisito: Fase 0 (backup) e Fase 1 (rotacao de senha) do plano C1 concluidas.
