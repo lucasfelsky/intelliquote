@@ -406,6 +406,23 @@ describe('IndentPortalSecao - Reenviar link', () => {
     await waitFor(() => expect(document.activeElement).toBe(botaoReenviar()));
   });
 
+  it('reenvio com omitted: o texto do toast traz o aviso do motivo omitido; sem omitted fica como antes', async () => {
+    vi.mocked(api.post).mockResolvedValue({
+      results: [{ email: 'wei@supplier.example', status: 'sent' }],
+      quote: {},
+      omitted: { revisionReason: true, removedItemNames: 0 },
+    });
+    const { mostrar } = await abrir(estado());
+    fireEvent.click(botaoReenviar());
+    fireEvent.click(screen.getByRole('button', { name: 'Reenviar' }));
+
+    await waitFor(() => expect(mostrar).toHaveBeenCalledTimes(1));
+    const [tipo, titulo, texto] = mostrar.mock.calls[0] as [string, string, string];
+    expect(tipo).toBe('salvo');
+    expect(titulo).toBe('Link reenviado para wei@supplier.example');
+    expect(texto).toContain('O motivo da revisão não foi no e-mail');
+  });
+
   it('entrega parcial: o toast lista so os entregues e o texto diz "Não entregue para: ..."', async () => {
     vi.mocked(api.post).mockResolvedValue({
       results: [{ email: 'wei@supplier.example', status: 'sent' }, { email: 'sales@supplier.example', status: 'failed', error: 'caixa cheia' }],

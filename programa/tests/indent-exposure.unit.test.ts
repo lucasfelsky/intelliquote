@@ -5,7 +5,11 @@ import {
   buildIndentExposureProfile,
   findClientLeak,
   hasForbiddenBuyerPhrase,
+  isBlockedForSupplier,
+  NEUTRAL_REMOVED_ITEM_NAME,
+  neutralItemName,
   normalizeForMatch,
+  redactItemNamesForSupplier,
 } from '../src/utils/indentExposure';
 
 // Nomes e CNPJ FICTICIOS (repo publico).
@@ -156,5 +160,79 @@ describe('findClientLeak - ofuscacao nao escapa', () => {
     expect(findClientLeak({ a: chars(0x041c, 0x043e, 0x0441, 0x043a, 0x0432, 0x0430) }, terms)).toBeNull(); // "Moskva" em cirilico
     expect(findClientLeak({ a: 'Industria Quimica do Brasil', b: 'Grupo Quimica Distribuidora' }, generic)).toBeNull();
     expect(findClientLeak({ a: 'Valencia and Valverde' }, terms)).toBeNull(); // so palavra inteira
+  });
+});
+
+describe('isBlockedForSupplier', () => {
+  const terms = buildClientTerms({ name: 'Cliente Exemplo Ltda', cnpj: null });
+
+  it('com parceria nunca barra', () => {
+    expect(isBlockedForSupplier('Volume cut for Cliente Exemplo Ltda', terms, true)).toBe(false);
+    expect(isBlockedForSupplier('We are the buyer', terms, true)).toBe(false);
+  });
+
+  it('nulo, vazio e so espacos nao barram', () => {
+    expect(isBlockedForSupplier(null, terms, false)).toBe(false);
+    expect(isBlockedForSupplier(undefined, terms, false)).toBe(false);
+    expect(isBlockedForSupplier('', terms, false)).toBe(false);
+    expect(isBlockedForSupplier('   ', terms, false)).toBe(false);
+  });
+
+  it('cita o cliente ou frase de comprador (sem parceria) barra; texto neutro passa', () => {
+    expect(isBlockedForSupplier('Volume cut for Cliente Exemplo Ltda', terms, false)).toBe(true);
+    expect(isBlockedForSupplier('We are the buyer', terms, false)).toBe(true);
+    expect(isBlockedForSupplier('Volume reduced after review', terms, false)).toBe(false);
+  });
+
+  it('sem termos do cliente a frase de comprador ainda barra', () => {
+    expect(isBlockedForSupplier('We are the buyer', [], false)).toBe(true);
+    expect(isBlockedForSupplier('Volume reduced after review', [], false)).toBe(false);
+  });
+});
+
+describe('redactItemNamesForSupplier', () => {
+  const terms = buildClientTerms({ name: 'Cliente Exemplo Ltda', cnpj: '12.345.678/0001-95' });
+  const lista = [
+    { name: 'Zinc sulfate', cas: '7733-02-0', qty: 10 },
+    { name: 'Zinco para Cliente Exemplo Ltda', cas: null, qty: 20 },
+    { name: 'Citric acid', cas: '12345678000195', qty: 30 },
+  ];
+
+  it('troca so o nome que cita o cliente e zera o CAS que cita o CNPJ; preserva chaves extras e ordem', () => {
+    const r = redactItemNamesForSupplier(lista, terms, false, neutralItemName);
+    expect(r.items).toEqual([
+      { name: 'Zinc sulfate', cas: '7733-02-0', qty: 10 },
+      { name: 'Item 2', cas: null, qty: 20 },
+      { name: 'Citric acid', cas: null, qty: 30 },
+    ]);
+    expect(r.redactedKeys).toEqual(['[1].name', '[2].cas']);
+    expect(lista[1].name).toBe('Zinco para Cliente Exemplo Ltda'); // nao muta a entrada
+  });
+
+  it('devolve so chaves, nunca valores', () => {
+    const r = redactItemNamesForSupplier(lista, terms, false, neutralItemName);
+    expect(JSON.stringify(r.redactedKeys)).not.toMatch(/Cliente|Exemplo|12345678/i);
+  });
+
+  it('com parceria ou sem termos a lista sai inalterada', () => {
+    expect(redactItemNamesForSupplier(lista, terms, true, neutralItemName)).toEqual({ items: lista, redactedKeys: [] });
+    expect(redactItemNamesForSupplier(lista, [], false, neutralItemName)).toEqual({ items: lista, redactedKeys: [] });
+  });
+
+  it('o neutro recebe o indice correto', () => {
+    const r = redactItemNamesForSupplier(lista, terms, false, (i) => `N${i}`);
+    expect(r.items[1].name).toBe('N1');
+    const removidos = redactItemNamesForSupplier([{ name: 'Cliente Exemplo Ltda', cas: null }], terms, false, () => NEUTRAL_REMOVED_ITEM_NAME);
+    expect(removidos.items[0].name).toBe('A previous item');
+  });
+});
+
+describe('nomes neutros', () => {
+  it('nao citam o cliente e tem o formato esperado', () => {
+    const terms = buildClientTerms({ name: 'Cliente Exemplo Ltda', cnpj: null });
+    expect(NEUTRAL_REMOVED_ITEM_NAME).toBe('A previous item');
+    expect(neutralItemName(0)).toBe('Item 1');
+    expect(neutralItemName(4)).toBe('Item 5');
+    expect(findClientLeak({ a: NEUTRAL_REMOVED_ITEM_NAME, b: neutralItemName(0) }, terms)).toBeNull();
   });
 });

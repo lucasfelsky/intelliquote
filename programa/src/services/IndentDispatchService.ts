@@ -27,10 +27,12 @@ import {
 import { mergeCc } from '../utils/contactRecipients';
 import { HttpError } from '../utils/http';
 import {
+  NEUTRAL_REMOVED_ITEM_NAME,
   buildClientTerms,
   buildIndentExposureProfile,
   findClientLeak,
-  hasForbiddenBuyerPhrase,
+  isBlockedForSupplier,
+  redactItemNamesForSupplier,
   type IndentExposureProfile,
 } from '../utils/indentExposure';
 import { effectiveQuantityKg, formatQuoteRef } from '../utils/indentQuote';
@@ -78,11 +80,18 @@ export interface IndentSendRecipientResult {
   error?: string;
 }
 
+/** Reenvio: o que NAO foi no e-mail porque identifica o cliente (so booleano e contagem; nunca o texto). */
+export interface IndentResendOmitted {
+  revisionReason: boolean;
+  removedItemNames: number;
+}
+
 export interface IndentSendResult {
   allFailed: boolean;
   message: string | null;
   results: IndentSendRecipientResult[];
   quote: ReturnType<typeof serializeDetail>;
+  omitted?: IndentResendOmitted;
 }
 
 interface DecodedAttachment {
@@ -118,6 +127,7 @@ interface Prepared {
   };
   oldTokenIds: number[]; // reenvio: tokens ativos antes do reenvio, com o e-mail de cada um
   oldTokenEmails: Map<number, string>;
+  omitted: IndentResendOmitted | null; // so no reenvio; null no envio
 }
 
 type ClientIdentity = { name: string; cnpj: string | null };
@@ -137,6 +147,30 @@ async function revisionMailParts(tx: Prisma.TransactionClient, quote: QuoteDetai
   return {
     revisionChanges: revisionMailChanges(quote, previous),
     revisionReason: quote.revision > 1 ? (quote.revisionReason ?? null) : null,
+  };
+}
+
+// Reenvio: o motivo que seria barrado NAO vai (o reenvio nao pode editar o motivo) e o item removido que cita o cliente vai com nome neutro.
+function redactRevisionForResend(
+  revision: Awaited<ReturnType<typeof revisionMailParts>>,
+  client: ClientIdentity,
+  hasPartnership: boolean,
+) {
+  const terms = buildClientTerms(client);
+  const reasonOmitted = isBlockedForSupplier(revision.revisionReason, terms, hasPartnership);
+  const removed = revision.revisionChanges.filter((change) => change.kind === 'removed');
+  const redaction = redactItemNamesForSupplier(removed, terms, hasPartnership, () => NEUTRAL_REMOVED_ITEM_NAME);
+  let next = 0;
+
+  return {
+    safeRevision: {
+      revisionChanges: revision.revisionChanges.map((change) => (change.kind === 'removed' ? redaction.items[next++] : change)),
+      revisionReason: reasonOmitted ? null : revision.revisionReason,
+    },
+    omitted: {
+      revisionReason: reasonOmitted,
+      removedItemNames: redaction.redactedKeys.filter((key) => key.endsWith('.name')).length,
+    } satisfies IndentResendOmitted,
   };
 }
 
@@ -213,13 +247,10 @@ function checkContent(check: ContentCheck): void {
   if (hasPartnership) {
     return;
   }
-  if (check.message && (findClientLeak({ message: check.message }, terms) || hasForbiddenBuyerPhrase(check.message))) {
+  if (isBlockedForSupplier(check.message, terms, hasPartnership)) {
     throw reject(MESSAGE_LEAK_MESSAGE, 'message');
   }
-  if (
-    check.revisionReason &&
-    (findClientLeak({ revisionReason: check.revisionReason }, terms) || hasForbiddenBuyerPhrase(check.revisionReason))
-  ) {
+  if (isBlockedForSupplier(check.revisionReason, terms, hasPartnership)) {
     throw reject(REASON_LEAK_MESSAGE, 'revisionReason');
   }
   if (check.mode === 'send' && check.attachmentNames.length > 0 && !check.attachmentsConfirmed) {
@@ -647,6 +678,7 @@ export class IndentDispatchService {
         dispatches,
         oldTokenIds: [],
         oldTokenEmails: new Map(),
+        omitted: null,
         mail: {
           processNumber,
           revision: quote.revision,
@@ -739,7 +771,7 @@ export class IndentDispatchService {
       const latest = active[0];
       const recipients = Array.from(new Set(active.map((token) => token.recipientEmail)));
       const items = mailItems(quote);
-      const revision = await revisionMailParts(tx, quote);
+      const { safeRevision, omitted } = redactRevisionForResend(await revisionMailParts(tx, quote), client, supplier.hasPartnership);
       // Perfil recalculado com a parceria ATUAL: parceria desligada depois do envio some com o nome do cliente.
       const profile = buildIndentExposureProfile(supplier, latest.showClientName);
       const subject = buildIndentSubject(processNumber, quote.revision, profile.showClient ? client.name : null);
@@ -753,12 +785,16 @@ export class IndentDispatchService {
         items,
         destinationPort: latest.destinationPort,
         message: latest.message,
-        revisionReason: revision.revisionReason,
-        removedItems: revision.revisionChanges.filter((change) => change.kind === 'removed'),
+        revisionReason: safeRevision.revisionReason,
+        removedItems: safeRevision.revisionChanges.filter((change) => change.kind === 'removed'),
         showClientName: false,
         attachmentNames: [],
         attachmentsConfirmed: false,
       });
+
+      if (omitted.revisionReason || omitted.removedItemNames > 0) {
+        logger.warn({ quoteId, omitted }, 'Reenvio do Indent omitiu conteudo que identifica o cliente.');
+      }
 
       const ref = formatQuoteRef(processNumber, quote.revision);
       const dispatches = await createDispatches(tx, {
@@ -781,7 +817,15 @@ export class IndentDispatchService {
           entityId: quoteId,
           action: 'indent_quote.resent',
           performedById: user.id,
-          metadata: { via: 'email', ref, recipients, hasPartnership: profile.hasPartnership, showClientName: profile.showClient },
+          metadata: {
+            via: 'email',
+            ref,
+            recipients,
+            hasPartnership: profile.hasPartnership,
+            showClientName: profile.showClient,
+            revisionReasonOmitted: omitted.revisionReason,
+            removedItemNamesRedacted: omitted.removedItemNames,
+          },
         },
         tx,
       );
@@ -794,6 +838,7 @@ export class IndentDispatchService {
         dispatches,
         oldTokenIds: active.map((token) => token.id),
         oldTokenEmails: new Map(active.map((token) => [token.id, token.recipientEmail])),
+        omitted,
         mail: {
           processNumber,
           revision: quote.revision,
@@ -803,7 +848,7 @@ export class IndentDispatchService {
           endCustomer: profile.showClient ? client.name : null,
           supplierName: supplier.name,
           items,
-          ...revision,
+          ...safeRevision,
         },
       };
     }, TX_OPTIONS);
@@ -833,6 +878,7 @@ export class IndentDispatchService {
       message: allFailed ? NO_EMAIL_RESENT_MESSAGE : null,
       results,
       quote: await reloadDetail(quoteId, role),
+      ...(!allFailed && prepared.omitted ? { omitted: prepared.omitted } : {}),
     };
   }
 
