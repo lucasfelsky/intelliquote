@@ -22,6 +22,7 @@ import {
   portalQuote,
   portalTokenRow,
   previousItemRow,
+  persistedJson,
   previousQuoteRow,
   RAW_TOKEN,
   resetEnvioMocks,
@@ -308,22 +309,38 @@ describe('sigilo do cliente no portal publico', () => {
     expectViewClean(res.body, envioClient);
   });
 
-  it('item com o nome do cliente -> 500 generico em ingles, sem o valor nem o campo no corpo; log so com a CHAVE', async () => {
+  it('item atual com o nome do cliente, sem parceria -> 200 com o nome neutro; VIEW registrada; log so com a CHAVE', async () => {
     prismaMock.indentQuote.findUnique.mockResolvedValue(
       portalQuote({ items: [portalItem(201, 21, 'Citric acid for Industria Quimica Vale do Itajai Ltda')] }),
     );
-    const logged: string[] = [];
-    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(' ')));
+    const warned: string[] = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => void warned.push(args.map(String).join(' ')));
 
     const res = await portal('get', `/${RAW_TOKEN}`);
     spy.mockRestore();
 
-    expect(res.status).toBe(500);
-    expect(res.body).toEqual({ message: 'Something went wrong on our side. Please try again in a few minutes.' });
-    expect(res.text).not.toMatch(/vale|itajai|items\[/i);
-    // sentinela barrou ANTES de registrar a visualizacao
-    expect(prismaMock.indentPortalAccessLog.create).not.toHaveBeenCalled();
-    expect(prismaMock.indentPortalToken.update).not.toHaveBeenCalled();
+    expect(res.status).toBe(200);
+    expect(res.body.items[0].name).toBe('Item 1');
+    expect(res.body.items[0].quoteItemId).toBe(201);
+    expectViewClean(res.body, envioClient);
+    expect(res.text).not.toMatch(/vale|itajai/i);
+    expect(prismaMock.indentPortalAccessLog.create).toHaveBeenCalled();
+    expect(warned.join('\n')).toContain('items[0].name');
+    expect(warned.join('\n')).not.toContain('Vale do Itajai');
+  });
+
+  it('contraprova: com parceria o item mantem o nome original', async () => {
+    prismaMock.indentQuote.findUnique.mockResolvedValue(
+      portalQuote({
+        supplier: { name: 'Acme', hasPartnership: true, type: 'TRADING' },
+        items: [portalItem(201, 21, 'Citric acid for Industria Quimica Vale do Itajai Ltda')],
+      }),
+    );
+
+    const res = await portal('get', `/${RAW_TOKEN}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.items[0].name).toBe('Citric acid for Industria Quimica Vale do Itajai Ltda');
   });
 
   it('resposta MANUAL com o cliente num campo digitado pela Compras -> 500 (sentinela cobre a resposta tambem)', async () => {
@@ -384,7 +401,7 @@ describe('sigilo do motivo da revisao e dos itens removidos (envio)', () => {
     expect(String(sentMails()[0].html)).toContain('Note from SQ: Volume cut for Industria Quimica Vale do Itajai Ltda');
   });
 
-  it('resend sem parceria: motivo que cita o cliente -> 422 e nada enviado', async () => {
+  it('resend sem parceria: motivo barrado -> 200 sem a nota, omitted.revisionReason e auditoria sem o texto', async () => {
     const cookie = await loginAs('comprador');
     tx.indentQuote.findUnique.mockResolvedValue(
       sentWithTokens({ revision: 2, baseQuoteId: 99, revisionReason: 'We are the buyer of this lot' }),
@@ -393,8 +410,94 @@ describe('sigilo do motivo da revisao e dos itens removidos (envio)', () => {
 
     const res = await call('post', '/quotes/100/resend', cookie, {});
 
+    expect(res.status).toBe(200);
+    expect(res.body.omitted).toEqual({ revisionReason: true, removedItemNames: 0 });
+    expect(sentMails()).toHaveLength(1);
+    expect(String(sentMails()[0].html)).not.toContain('Note from SQ');
+    expect(String(sentMails()[0].text)).not.toContain('Note from SQ');
+    expect(String(sentMails()[0].html)).not.toMatch(FORBIDDEN);
+    expect(tx.indentPortalToken.create).toHaveBeenCalled();
+    const resent = tx.auditLog.create.mock.calls.find((c) => c[0].data.action === 'indent_quote.resent')?.[0].data;
+    expect(resent.metadata).toMatchObject({ revisionReasonOmitted: true, removedItemNamesRedacted: 0 });
+    expect(persistedJson()).not.toContain('We are the buyer');
+  });
+
+  it('resend sem parceria: motivo que cita o cliente -> 200 sem a nota e sem o cliente no e-mail', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentQuote.findUnique.mockResolvedValue(
+      sentWithTokens({ revision: 2, baseQuoteId: 99, revisionReason: 'Volume cut for Industria Quimica Vale do Itajai Ltda' }),
+    );
+    tx.indentPortalToken.findMany.mockResolvedValue([activeToken(11, 'wei@acme.test')]);
+
+    const res = await call('post', '/quotes/100/resend', cookie, {});
+
+    expect(res.status).toBe(200);
+    expect(res.body.omitted).toEqual({ revisionReason: true, removedItemNames: 0 });
+    expect(String(sentMails()[0].html)).not.toContain('Note from SQ');
+    expectNoClientIn(sentMails()[0], envioClient);
+    expect(persistedJson()).not.toContain('Vale do Itajai');
+  });
+
+  it('resend com parceria: o mesmo motivo vai e omitted fica zerado', async () => {
+    const cookie = await loginAs('comprador');
+    tx.indentSupplier.findUnique.mockResolvedValue(envioSupplier({ hasPartnership: true }));
+    tx.indentQuote.findUnique.mockResolvedValue(
+      sentWithTokens({ revision: 2, baseQuoteId: 99, revisionReason: 'Volume cut for Industria Quimica Vale do Itajai Ltda' }),
+    );
+    tx.indentPortalToken.findMany.mockResolvedValue([activeToken(11, 'wei@acme.test')]);
+
+    const res = await call('post', '/quotes/100/resend', cookie, {});
+
+    expect(res.status).toBe(200);
+    expect(res.body.omitted).toEqual({ revisionReason: false, removedItemNames: 0 });
+    expect(String(sentMails()[0].html)).toContain('Note from SQ: Volume cut for Industria Quimica Vale do Itajai Ltda');
+  });
+
+  it('resend sem parceria: item REMOVIDO que cita o cliente -> 200 com o nome neutro no e-mail', async () => {
+    const cookie = await loginAs('comprador');
+    mockQuoteWithPrevious(
+      sentWithTokens({ revision: 2, baseQuoteId: 99, revisionReason: null }),
+      previousQuoteRow([
+        previousItemRow(21, 'Zinco', null),
+        previousItemRow(22, 'Ácido cítrico', null),
+        previousItemRow(23, 'Acido citrico (Industria Quimica Vale do Itajai)', '1000.000'),
+      ]),
+    );
+    tx.indentPortalToken.findMany.mockResolvedValue([activeToken(11, 'wei@acme.test')]);
+    const warned: string[] = [];
+    const spy = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => void warned.push(args.map(String).join(' ')));
+
+    const res = await call('post', '/quotes/100/resend', cookie, {});
+    spy.mockRestore();
+
+    expect(res.status).toBe(200);
+    expect(res.body.omitted).toEqual({ revisionReason: false, removedItemNames: 1 });
+    expect(String(sentMails()[0].html)).toContain('No longer requested: A previous item, 1,000 kg');
+    expect(String(sentMails()[0].text)).toContain('No longer requested: A previous item, 1,000 kg');
+    expectNoClientIn(sentMails()[0], envioClient);
+    expect(res.text).not.toMatch(/vale|itajai/i);
+    expect(warned.join('\n')).not.toContain('Vale do Itajai');
+    const resent = tx.auditLog.create.mock.calls.find((c) => c[0].data.action === 'indent_quote.resent')?.[0].data;
+    expect(resent.metadata).toMatchObject({ revisionReasonOmitted: false, removedItemNamesRedacted: 1 });
+    expect(persistedJson()).not.toContain('Vale do Itajai');
+  });
+
+  it('resend sem parceria: item ATUAL que cita o cliente continua 422 (fora do escopo do PR3)', async () => {
+    const cookie = await loginAs('comprador');
+    const base = quoteItemRow(201, 21);
+    tx.indentQuote.findUnique.mockResolvedValue(
+      sentWithTokens({
+        revision: 2,
+        baseQuoteId: 99,
+        items: [{ ...base, requestItem: { ...base.requestItem, productId: null, product: null, description: 'Acido citrico (Industria Quimica Vale do Itajai)' } }],
+      }),
+    );
+    tx.indentPortalToken.findMany.mockResolvedValue([activeToken(11, 'wei@acme.test')]);
+
+    const res = await call('post', '/quotes/100/resend', cookie, {});
+
     expect(res.status).toBe(422);
-    expect(res.body.message).toBe(literal);
+    expect(res.body.message).toContain('O conteúdo do e-mail identifica o cliente');
     expect(mailerMock.sendAndLog).not.toHaveBeenCalled();
     expect(tx.indentPortalToken.create).not.toHaveBeenCalled();
   });
@@ -485,7 +588,7 @@ describe('sigilo do motivo da revisao no portal publico', () => {
     expect(res.body.revisionReason).toBe('Volume updated by SQ');
   });
 
-  it('item REMOVIDO com o nome do cliente, sem parceria: a sentinela barra (500 generico, so a chave no log)', async () => {
+  it('item REMOVIDO com o nome do cliente, sem parceria: 200 com o nome neutro e a quantidade; so a chave no log', async () => {
     prismaMock.indentQuote.findUnique.mockResolvedValue(revision('Volume updated by SQ', false));
     prismaMock.indentQuote.findFirst.mockResolvedValue({
       currency: 'USD',
@@ -505,14 +608,41 @@ describe('sigilo do motivo da revisao no portal publico', () => {
       ],
     });
     const logged: string[] = [];
-    const spy = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(' ')));
+    const spy = vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(' ')));
 
     const res = await portal('get', `/${RAW_TOKEN}`);
     spy.mockRestore();
 
-    expect(res.status).toBe(500);
-    expect(res.text).not.toMatch(/vale|itajai|removedItems/i);
+    expect(res.status).toBe(200);
+    expect(res.body.removedItems).toEqual([{ name: 'A previous item', cas: null, quantityKg: '1000.000' }]);
+    expect(res.text).not.toMatch(/vale|itajai/i);
     expect(logged.join('\n')).toContain('removedItems[0].name');
     expect(logged.join('\n')).not.toContain('Vale do Itajai');
+  });
+
+  it('contraprova: com parceria o item removido mantem o nome original', async () => {
+    prismaMock.indentQuote.findUnique.mockResolvedValue(revision('Volume updated by SQ', true));
+    prismaMock.indentQuote.findFirst.mockResolvedValue({
+      currency: 'USD',
+      productionLeadTimeDays: null,
+      paymentTerms: null,
+      validUntil: null,
+      manufacturer: null,
+      items: [
+        {
+          requestItemId: 99,
+          quantityKg: '1000',
+          packaging: null,
+          fobPricePerKg: null,
+          cfrPricePerKg: null,
+          requestItem: { quantityKg: '1000', description: 'Acido citrico (Industria Quimica Vale do Itajai)', product: null },
+        },
+      ],
+    });
+
+    const res = await portal('get', `/${RAW_TOKEN}`);
+
+    expect(res.status).toBe(200);
+    expect(res.body.removedItems[0].name).toBe('Acido citrico (Industria Quimica Vale do Itajai)');
   });
 });

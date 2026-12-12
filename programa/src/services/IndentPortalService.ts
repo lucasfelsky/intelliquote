@@ -17,7 +17,15 @@ import {
 import { logger } from '../lib/logger';
 import { prisma } from '../lib/prisma';
 import { HttpError } from '../utils/http';
-import { buildClientTerms, buildIndentExposureProfile, findClientLeak, hasForbiddenBuyerPhrase } from '../utils/indentExposure';
+import {
+  NEUTRAL_REMOVED_ITEM_NAME,
+  buildClientTerms,
+  buildIndentExposureProfile,
+  findClientLeak,
+  isBlockedForSupplier,
+  neutralItemName,
+  redactItemNamesForSupplier,
+} from '../utils/indentExposure';
 import { computeRevisionDiff, effectiveQuantityKg, formatQuoteRef, type RevisionChange, type RevisionDiff } from '../utils/indentQuote';
 import { PortalHttpError } from '../utils/portalHttpError';
 import { addDaysToKey, dateKeyToDbDate, dbDateToKey, todayKeyInSaoPaulo } from '../utils/supplierDocumentDates';
@@ -354,16 +362,12 @@ export class IndentPortalService {
     const profile = buildIndentExposureProfile(quote.supplier, token.showClientName);
     const client = quote.request.client;
     const terms = client ? buildClientTerms(client) : [];
-    const message =
-      token.message && !profile.hasPartnership && (findClientLeak({ message: token.message }, terms) || hasForbiddenBuyerPhrase(token.message))
-        ? null
-        : token.message;
+    const message = isBlockedForSupplier(token.message, terms, profile.hasPartnership) ? null : token.message;
     // Motivo da revisao: mesma checagem de sigilo da mensagem, com a parceria ATUAL (some sem erro se a parceria foi desligada).
     const reasonRaw = quote.revisionReason && quote.revisionReason.trim() !== '' ? quote.revisionReason : null;
     const answered = stored !== null || quote.respondedAt !== null;
     const state: IndentPortalView['state'] = answered ? 'sent' : quote.revision > 1 ? 'revision' : 'open';
-    const reasonLeaks =
-      reasonRaw !== null && !profile.hasPartnership && (findClientLeak({ revisionReason: reasonRaw }, terms) || hasForbiddenBuyerPhrase(reasonRaw));
+    const reasonLeaks = isBlockedForSupplier(reasonRaw, terms, profile.hasPartnership);
     const revisionReason = state === 'revision' && !reasonLeaks ? reasonRaw : null;
 
     let previousOffer: IndentPortalView['previousOffer'] = null;
@@ -479,6 +483,24 @@ export class IndentPortalService {
         maxFileBytes: INDENT_PORTAL_MAX_FILE_BYTES,
       },
     };
+
+    // Nome de item (atual ou removido) que cita o cliente vira neutro em vez de derrubar a view com 500. O `quoteItemId` e a
+    // quantidade seguem iguais; o log leva so as CHAVES.
+    const currentRedaction = redactItemNamesForSupplier(view.items, terms, profile.hasPartnership, neutralItemName);
+    view.items = currentRedaction.items;
+    const removedRedaction = view.removedItems
+      ? redactItemNamesForSupplier(view.removedItems, terms, profile.hasPartnership, () => NEUTRAL_REMOVED_ITEM_NAME)
+      : null;
+    if (removedRedaction) {
+      view.removedItems = removedRedaction.items;
+    }
+    const neutralized = [
+      ...currentRedaction.redactedKeys.map((key) => `items${key}`),
+      ...(removedRedaction?.redactedKeys ?? []).map((key) => `removedItems${key}`),
+    ];
+    if (neutralized.length > 0) {
+      logger.warn({ quoteId: quote.id, fields: neutralized }, 'Portal Indent neutralizou nome de item que identifica o cliente.');
+    }
 
     // Sentinela (so sem parceria): nenhum texto que SAI da SQ pode citar o cliente. Os textos digitados pelo proprio fornecedor no
     // portal (observacao, fabricante da resposta do portal, nomes de anexo) ficam de fora: nao ha o que vazar para quem os escreveu.

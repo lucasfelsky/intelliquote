@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { IndentPortalState } from '@/services/indentEnvio';
 import {
   EMAIL_RE,
+  avisoOmissaoReenvio,
   formatarDataBr,
   formatarTamanho,
   linkVencido,
@@ -96,6 +97,30 @@ describe('resumoEnvio', () => {
         { email: 'e@x.test', motivo: 'falha no envio' },
       ],
     });
+  });
+});
+
+describe('avisoOmissaoReenvio', () => {
+  const motivo = 'O motivo da revisão não foi no e-mail: ele cita o cliente ou diz que a SQ é a compradora, e este fornecedor não tem parceria firmada.';
+
+  it('sem omissao (undefined ou zeros): vazio', () => {
+    expect(avisoOmissaoReenvio(undefined)).toBe('');
+    expect(avisoOmissaoReenvio({ revisionReason: false, removedItemNames: 0 })).toBe('');
+  });
+
+  it('motivo omitido', () => {
+    expect(avisoOmissaoReenvio({ revisionReason: true, removedItemNames: 0 })).toBe(motivo);
+  });
+
+  it('1 e N itens removidos sem o nome (singular e plural)', () => {
+    expect(avisoOmissaoReenvio({ revisionReason: false, removedItemNames: 1 })).toBe('1 item removido foi listado sem o nome, porque o nome cita o cliente.');
+    expect(avisoOmissaoReenvio({ revisionReason: false, removedItemNames: 3 })).toBe('3 itens removidos foram listados sem o nome, porque o nome cita o cliente.');
+  });
+
+  it('os dois avisos se juntam com espaco', () => {
+    expect(avisoOmissaoReenvio({ revisionReason: true, removedItemNames: 2 })).toBe(
+      `${motivo} 2 itens removidos foram listados sem o nome, porque o nome cita o cliente.`,
+    );
   });
 });
 

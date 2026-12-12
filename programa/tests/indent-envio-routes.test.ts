@@ -1078,6 +1078,7 @@ describe('revisao (R2+): bloco "What changed" no e-mail', () => {
     const res = await call('post', '/quotes/100/send', cookie, sendBody());
 
     expect(res.status).toBe(200);
+    expect(res.body.omitted).toBeUndefined(); // so o reenvio devolve `omitted`
     expect(String(sentMails()[0].html)).not.toContain('What changed');
     expect(String(sentMails()[0].html)).toContain('Your previous offer is already filled in on the form');
   });
@@ -1104,6 +1105,7 @@ describe('revisao (R2+): bloco "What changed" no e-mail', () => {
     const res = await call('post', '/quotes/100/resend', cookie, {});
 
     expect(res.status).toBe(200);
+    expect(res.body.omitted).toEqual({ revisionReason: false, removedItemNames: 0 });
     const mail = sentMails()[0];
     for (const out of [String(mail.html), String(mail.text)]) {
       expect(out).toContain('Quantity updated: Zinco, 5,000 kg to 8,000 kg');

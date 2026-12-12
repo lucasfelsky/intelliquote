@@ -60,6 +60,7 @@ async function runAction(req: Request, res: Response, action: Action): Promise<R
       message: string | null;
       results: unknown;
       quote: unknown;
+      omitted?: unknown;
     };
 
     // Nenhum e-mail saiu: 502 com o resultado por destinatario (a tela mostra o motivo de cada um).
@@ -67,7 +68,7 @@ async function runAction(req: Request, res: Response, action: Action): Promise<R
       return res.status(502).json({ message: result.message, results: result.results });
     }
 
-    return res.status(200).json({ results: result.results, quote: result.quote });
+    return res.status(200).json({ results: result.results, quote: result.quote, ...(result.omitted ? { omitted: result.omitted } : {}) });
   } catch (error) {
     return fail(res, error);
   }

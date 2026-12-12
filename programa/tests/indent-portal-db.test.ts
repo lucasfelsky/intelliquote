@@ -402,4 +402,64 @@ describe('IQ Indent - portal do fornecedor (DB)', () => {
     expect(mail.join('\n')).toContain('Note from SQ: Volume updated by SQ');
     expect(mail.join('\n')).toContain(`No longer requested: Item Z ${runId}, 500 kg`);
   });
+
+  testDbSkip('parceria desligada depois do envio da R2: portal 200 sem o motivo e com o removido neutro; resend 200 sem o cliente', async () => {
+    const supplier = await prisma.indentSupplier.create({
+      data: { name: `Forn parceira ${runId}`, nameKey: `forn parceira ${runId}`, contactEmails: ['fornecedor@forn.test'], hasPartnership: true },
+    });
+    supplierIds.push(supplier.id);
+    const created = await api('post', '/requests', {
+      clientId,
+      items: [
+        { description: `Zinco ${runId}`, quantityKg: 25000 },
+        { description: `Item ${runId} Cliente ${runId}`, quantityKg: 500 },
+      ],
+    });
+    expect(created.status).toBe(201);
+    requestIds.push(created.body.id);
+    const generated = await api('post', `/requests/${created.body.id}/quotes`, { suppliers: [{ supplierId: supplier.id }] });
+    expect(generated.status).toBe(201);
+    const r1 = generated.body.quotes[0].id as number;
+    await manualRespond(r1);
+    const revision = await api('post', `/quotes/${r1}/revision`);
+    expect(revision.status).toBe(201);
+    const r2 = revision.body.id as number;
+    const [x] = (await prisma.indentRequestItem.findMany({ where: { requestId: created.body.id }, orderBy: { position: 'asc' } })).map((item) => item.id) as [number, number];
+
+    const reason = `Volume cut for Cliente ${runId}`;
+    const put = await api('put', `/quotes/${r2}/items`, { reason, items: [{ requestItemId: x, quantityKg: 25000 }] }); // o 2o item fica de fora (removido)
+    expect(put.status).toBe(200);
+
+    // com a parceria LIGADA o motivo e o nome do removido seguem normalmente
+    const token = await sendAndGetToken(r2);
+    const before = await pGet(token);
+    expect(before.status).toBe(200);
+    expect(before.body.revisionReason).toBe(reason);
+    expect(before.body.removedItems[0].name).toBe(`Item ${runId} Cliente ${runId}`);
+
+    // parceria DESLIGADA depois do envio
+    await prisma.indentSupplier.update({ where: { id: supplier.id }, data: { hasPartnership: false } });
+    const view = await pGet(token);
+    expect(view.status).toBe(200);
+    expect(view.body.state).toBe('revision');
+    expect(view.body.revisionReason).toBeNull();
+    expect(view.body.removedItems).toEqual([{ name: 'A previous item', cas: null, quantityKg: '500.000' }]);
+    expect(JSON.stringify(view.body)).not.toContain(`Cliente ${runId}`);
+
+    const logged: string[] = [];
+    const spy = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(' ')));
+    const resent = await api('post', `/quotes/${r2}/resend`);
+    spy.mockRestore();
+    expect(resent.status).toBe(200);
+    expect(resent.body.omitted).toEqual({ revisionReason: true, removedItemNames: 1 });
+    const mail = logged.join('\n');
+    expect(mail).toContain('No longer requested: A previous item, 500 kg');
+    expect(mail).not.toContain('Note from SQ');
+    expect(mail).not.toContain(`Cliente ${runId}`);
+
+    const audit = await prisma.auditLog.findMany({ where: { entityType: 'indent_quote', entityId: String(r2), action: 'indent_quote.resent' } });
+    expect(audit).toHaveLength(1);
+    expect(audit[0]!.metadata).toMatchObject({ revisionReasonOmitted: true, removedItemNamesRedacted: 1 });
+    expect(JSON.stringify(audit)).not.toContain(`Cliente ${runId}`);
+  });
 });

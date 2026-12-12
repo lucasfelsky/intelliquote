@@ -1,4 +1,4 @@
-import type { IndentPortalState, IndentRecipientResult } from '@/services/indentEnvio';
+import type { IndentPortalState, IndentRecipientResult, IndentSendResponse } from '@/services/indentEnvio';
 
 // IQ Indent (PR 4b): funcoes puras do envio da cotacao e da secao "Portal do fornecedor". Sem React, sem rede.
 // As regras de conteudo (sigilo, sentinela) sao do BACKEND: aqui so se valida o formato e se traduz o que ele devolve.
@@ -65,6 +65,23 @@ export function resumoEnvio(results: IndentRecipientResult[]): { entregues: stri
   }
 
   return { entregues, falhas };
+}
+
+/** Aviso do reenvio da revisao: o que o backend omitiu do e-mail por citar o cliente. Vazio quando nada foi omitido. */
+export function avisoOmissaoReenvio(omitted: IndentSendResponse['omitted']): string {
+  if (!omitted) return '';
+  const frases: string[] = [];
+
+  if (omitted.revisionReason) {
+    frases.push('O motivo da revisão não foi no e-mail: ele cita o cliente ou diz que a SQ é a compradora, e este fornecedor não tem parceria firmada.');
+  }
+  if (omitted.removedItemNames === 1) {
+    frases.push('1 item removido foi listado sem o nome, porque o nome cita o cliente.');
+  } else if (omitted.removedItemNames > 1) {
+    frases.push(`${omitted.removedItemNames} itens removidos foram listados sem o nome, porque o nome cita o cliente.`);
+  }
+
+  return frases.join(' ');
 }
 
 /** Titulo do toast do envio (mock openSend): "Cotacao 275/26 enviada para X (2 destinatarios)" + " (sem parceria)". */

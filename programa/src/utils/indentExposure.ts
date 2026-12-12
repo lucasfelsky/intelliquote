@@ -153,3 +153,51 @@ export const FORBIDDEN_BUYER_PHRASES = /\b(buyers?|purchasers?|compradora?|compr
 export function hasForbiddenBuyerPhrase(text: string): boolean {
   return FORBIDDEN_BUYER_PHRASES.test(normalizeForMatch(text));
 }
+
+/** Nome neutro do item REMOVIDO cujo nome cita o cliente (aparece como "A previous item is no longer requested."). */
+export const NEUTRAL_REMOVED_ITEM_NAME = 'A previous item';
+
+/** Nome neutro do item ATUAL cujo nome cita o cliente: posicao 1-based na lista. */
+export const neutralItemName = (index: number): string => `Item ${index + 1}`;
+
+/**
+ * Regra unica de sigilo para texto livre (mensagem e motivo da revisao): barrado quando o fornecedor NAO tem parceria
+ * e o texto cita o cliente ou diz que a SQ compra em nome de outro. Texto vazio nunca e barrado.
+ */
+export function isBlockedForSupplier(text: string | null | undefined, terms: string[], hasPartnership: boolean): boolean {
+  if (hasPartnership || typeof text !== 'string' || text.trim() === '') {
+    return false;
+  }
+  return findClientLeak({ text }, terms) !== null || hasForbiddenBuyerPhrase(text);
+}
+
+/**
+ * Troca por um nome neutro o `name` que cita o cliente e zera o `cas` que cita o cliente (sem parceria). Devolve so as
+ * CHAVES alteradas ("[i].name" / "[i].cas"), nunca os valores. Com parceria (ou sem termos) a lista sai inalterada.
+ */
+export function redactItemNamesForSupplier<T extends { name: string; cas: string | null }>(
+  items: readonly T[],
+  terms: string[],
+  hasPartnership: boolean,
+  neutral: (index: number) => string,
+): { items: T[]; redactedKeys: string[] } {
+  if (hasPartnership || terms.length === 0) {
+    return { items: [...items], redactedKeys: [] };
+  }
+
+  const redactedKeys: string[] = [];
+  const redacted = items.map((item, index) => {
+    let next = item;
+    if (findClientLeak({ name: item.name }, terms) !== null) {
+      next = { ...next, name: neutral(index) };
+      redactedKeys.push(`[${index}].name`);
+    }
+    if (findClientLeak({ cas: item.cas }, terms) !== null) {
+      next = { ...next, cas: null };
+      redactedKeys.push(`[${index}].cas`);
+    }
+    return next;
+  });
+
+  return { items: redacted, redactedKeys };
+}

@@ -12,7 +12,7 @@ import {
 } from '@/services/indentEnvio';
 import type { IndentQuoteDetail } from '@/services/indentQuotes';
 import { formatarDataHora, mensagemDoErro } from './indentFila';
-import { formatarDataBr, formatarTamanho, linkVencido, resumoEnvio } from './indentPortal';
+import { avisoOmissaoReenvio, formatarDataBr, formatarTamanho, linkVencido, resumoEnvio } from './indentPortal';
 
 // IQ Indent: secao "Portal do fornecedor" da gaveta da cotacao (mock v13 portalSec): estado do link, acesso, validade, resposta, anexos do fornecedor,
 // falhas de envio e "Reenviar link". Vive DENTRO do <form> da gaveta: todo botao e type="button". O estado e o `canResend` sao do BACKEND.
@@ -71,7 +71,8 @@ export default function IndentPortalSecao({ quote, mostrar }: Props) {
       void qc.invalidateQueries({ queryKey: ['indent', 'requests'] });
       voltarFocoRef.current = true;
       setConfirmando(false);
-      mostrar('salvo', `Link reenviado para ${entregues.join(', ')}`, falhas.length > 0 ? `Não entregue para: ${falhas.map((falha) => falha.email).join(', ')}.` : '');
+      const textoFalhas = falhas.length > 0 ? `Não entregue para: ${falhas.map((falha) => falha.email).join(', ')}.` : '';
+      mostrar('salvo', `Link reenviado para ${entregues.join(', ')}`, [textoFalhas, avisoOmissaoReenvio(resposta.omitted)].filter(Boolean).join(' '));
     },
     onError: (erro) => {
       // 409 (aceite/status), 422 (sigilo), 502 (nenhum e-mail saiu) e rede: a mensagem do backend fica DENTRO da secao e as consultas sao refeitas.

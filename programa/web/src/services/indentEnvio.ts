@@ -48,6 +48,8 @@ export interface IndentRecipientResult {
 export interface IndentSendResponse {
   results: IndentRecipientResult[];
   quote: IndentQuoteDetail;
+  /** So no reenvio: o que NAO foi no e-mail porque identifica o cliente (backend antigo nao envia). */
+  omitted?: { revisionReason: boolean; removedItemNames: number };
 }
 
 /** Corpo do 502: nenhum e-mail saiu. */
